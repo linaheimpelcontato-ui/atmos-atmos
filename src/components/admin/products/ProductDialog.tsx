@@ -522,6 +522,7 @@ export function ProductDialog({
                       <Label className="text-sm font-bold text-admin-primary uppercase tracking-wider">Parceiro / Fornecedor</Label>
                       <SupplierCombobox
                         supplierId={formSupplierId}
+                        productId={editingProduct?.id}
                         onSelect={(s) => {
                           setFormSupplierId(s?.id || null);
                           if (s) {

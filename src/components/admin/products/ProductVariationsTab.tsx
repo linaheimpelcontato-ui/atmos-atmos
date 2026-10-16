@@ -418,9 +418,10 @@ export function ProductVariationsTab({
                     <span className="text-[10px] font-bold uppercase tracking-tighter">Parceiro da Variante:</span>
                   </div>
                   <div className="flex-1 max-w-sm">
-                    <SupplierCombobox 
-                      supplierId={v.supplier_id} 
-                      onSelect={(s) => updateVariation(v.id, { supplier_id: s?.id || null })} 
+                    <SupplierCombobox
+                      supplierId={v.supplier_id}
+                      productId={product.id}
+                      onSelect={(s) => updateVariation(v.id, { supplier_id: s?.id || null })}
                     />
                   </div>
                   <p className="text-[10px] text-muted-foreground/60 italic ml-auto">

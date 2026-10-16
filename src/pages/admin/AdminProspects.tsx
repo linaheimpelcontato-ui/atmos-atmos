@@ -12,6 +12,7 @@ import BulkActionBar, { type BulkField } from "@/components/admin/BulkActionBar"
 import { PageHeader } from "@/components/admin/shared/PageHeader";
 import { AtmosCard } from "@/components/admin/shared/AtmosCard";
 import * as XLSX from "xlsx";
+import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
 
 // Modular components
 import { ProspectFilters } from "@/components/admin/prospects/ProspectFilters";
@@ -186,23 +187,24 @@ export default function AdminProspects({ segment: initialSegment }: AdminProspec
 
   const handleCreateProspect = async () => {
     const defaultSegment = activeTab === "geral" ? "b2c" : activeTab as "b2c" | "b2b";
-    
-    const { data, error } = await db.from("prospects")
-      .insert({ 
-        name: "Novo Cliente", 
+
+    try {
+      // finance-api guarantees a pipeline stage (or fails explicitly with
+      // PIPELINE_STAGE_REQUIRED) instead of leaving the client stageless and
+      // invisible in the Kanban (DEP-01).
+      const data = await financeApiCommand<{ id: string }>("/prospects", {
+        name: "Novo Cliente",
         segment: defaultSegment,
-        source: "manual"
-      })
-      .select("id")
-      .single();
-    
-    if (error) {
-      console.error("Error creating prospect:", error);
-      toast({ title: "Erro ao criar cliente", description: error.message, variant: "destructive" });
-    } else if (data) {
+      });
       toast({ title: "Cliente criado com sucesso" });
       setSelectedProspectId(data.id);
       fetchProspects().catch(error => toast({ title: "Erro ao atualizar clientes", description: error.message, variant: "destructive" }));
+    } catch (error) {
+      const description = error instanceof FinanceApiException && error.code === "PIPELINE_STAGE_REQUIRED"
+        ? "Configure ao menos uma etapa do pipeline para este segmento antes de cadastrar um cliente."
+        : error instanceof Error ? error.message : "Não foi possível criar o cliente.";
+      console.error("Error creating prospect:", error);
+      toast({ title: "Erro ao criar cliente", description, variant: "destructive" });
     }
   };
 

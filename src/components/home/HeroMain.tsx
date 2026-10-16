@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import AuthModal from "@/components/auth/AuthModal";
 import AtmosWordmark from "@/components/brand/AtmosWordmark";
 import { Button } from "@/components/ui/button";
@@ -19,9 +19,19 @@ export default function HeroMain({
   const [videoFailed, setVideoFailed] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [loaderMinimumReady, setLoaderMinimumReady] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const handleVideoError = () => {
     setVideoReady(false);
     setVideoFailed(true);
+  };
+
+  // Some browsers (notably Safari) silently refuse the `autoPlay` attribute
+  // on a heavy, not-yet-buffered video and leave it paused with a play icon.
+  // Force playback once enough data is loaded, ignoring rejections from
+  // browsers that still block it (the static frame remains as fallback).
+  const handleVideoLoadedData = () => {
+    setVideoReady(true);
+    videoRef.current?.play().catch(() => {});
   };
 
   // Keep the branded entrance long enough to feel intentional, but never block
@@ -75,12 +85,13 @@ export default function HeroMain({
       <div className="absolute inset-0 z-0">
         {/* Mobile uses the local 720p cut; desktop keeps the 4K R2 master. */}
         {!videoFailed && <video
+          ref={videoRef}
           autoPlay
           loop
           muted
           playsInline
           preload="auto"
-          onLoadedData={() => setVideoReady(true)}
+          onLoadedData={handleVideoLoadedData}
           onError={handleVideoError}
           title="Atmos Chapada dos Veadeiros Cinematic"
           className={`relative w-full h-full object-cover object-bottom transition-opacity duration-500 ${

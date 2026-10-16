@@ -58,7 +58,7 @@ function LancheRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -127,7 +127,7 @@ function GastronomiaRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -193,7 +193,7 @@ function DroneRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -264,7 +264,7 @@ function TransferRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -336,7 +336,7 @@ function StandardServiceRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />

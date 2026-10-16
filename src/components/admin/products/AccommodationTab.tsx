@@ -92,6 +92,7 @@ function AccommodationRow({
       <td className="p-3">
         <SupplierCombobox
           supplierId={product.supplier_id}
+          productId={product.id}
           supplierName={(vars.empresa as string) || ""}
           onSelect={handleSupplierSelect}
         />

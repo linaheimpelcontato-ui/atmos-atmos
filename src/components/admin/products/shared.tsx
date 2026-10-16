@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { SmartTh, useSmartFilters, type SmartFilterState } from "@/components/admin/SmartTableHead";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
+import { toast } from "sonner";
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -815,10 +817,15 @@ export function useSuppliers() {
 export function SupplierCombobox({
   supplierId,
   supplierName,
+  productId,
   onSelect,
 }: {
   supplierId?: string | null;
   supplierName?: string;
+  /** When provided, creating or picking a supplier here also records it as an
+   * alternative for this product (product_suppliers), atomically via the
+   * finance-api, instead of leaving an orphaned supplier row (FIN-02/FIN-03). */
+  productId?: string | null;
   onSelect: (supplier: Supplier | null) => void;
 }) {
   const { data: suppliers = [] } = useSuppliers();
@@ -827,6 +834,10 @@ export function SupplierCombobox({
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const invalidateProductSuppliers = () => {
+    if (productId) qc.invalidateQueries({ queryKey: ["product-suppliers", productId] });
+  };
 
   const current = supplierId ? suppliers.find((s) => s.id === supplierId) : null;
   const displayName = current?.name || supplierName || "";
@@ -838,13 +849,43 @@ export function SupplierCombobox({
   const handleCreate = async () => {
     if (!search.trim()) return;
     setCreating(true);
-    const { data, error } = await supabase.from("suppliers").insert([{ name: search.trim() }]).select().single();
-    setCreating(false);
-    if (error) return;
-    qc.invalidateQueries({ queryKey: ["admin-suppliers"] });
-    onSelect(data as Supplier);
+    try {
+      if (productId) {
+        const linked = await financeApiCommand<{ supplier_id: string }>("/suppliers/with-product-link", {
+          product_id: productId,
+          supplier: { name: search.trim() },
+        });
+        qc.invalidateQueries({ queryKey: ["admin-suppliers"] });
+        invalidateProductSuppliers();
+        onSelect({ id: linked.supplier_id, name: search.trim() } as Supplier);
+      } else {
+        // No product in context yet (e.g. a product still being created): fall
+        // back to a bare supplier row; the link is created once the product saves.
+        const { data, error } = await supabase.from("suppliers").insert([{ name: search.trim() }]).select().single();
+        if (error) return;
+        qc.invalidateQueries({ queryKey: ["admin-suppliers"] });
+        onSelect(data as Supplier);
+      }
+      setOpen(false);
+      setSearch("");
+    } catch (err) {
+      toast.error(err instanceof FinanceApiException ? err.message : "Não foi possível cadastrar o fornecedor.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleSelectExisting = async (s: Supplier) => {
+    onSelect(s);
     setOpen(false);
     setSearch("");
+    if (!productId) return;
+    try {
+      await financeApiCommand("/suppliers/with-product-link", { product_id: productId, supplier_id: s.id });
+      invalidateProductSuppliers();
+    } catch (err) {
+      toast.error(err instanceof FinanceApiException ? err.message : "Não foi possível vincular o fornecedor ao produto.");
+    }
   };
 
   return (
@@ -875,7 +916,7 @@ export function SupplierCombobox({
             <button
               key={s.id}
               className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-all flex flex-col gap-0.5 ${s.id === supplierId ? "bg-admin-primary text-white font-bold" : "hover:bg-admin-muted text-admin-primary font-semibold"}`}
-              onClick={() => { onSelect(s); setOpen(false); setSearch(""); }}
+              onClick={() => handleSelectExisting(s)}
             >
               <span className="truncate">{s.name}</span>
               {s.contact_name && (

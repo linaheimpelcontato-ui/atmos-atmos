@@ -66,6 +66,7 @@ function ExperienceRow({
       <td className="p-3">
         <SupplierCombobox
           supplierId={product.supplier_id}
+          productId={product.id}
           supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""}
           onSelect={handleSupplierSelect}
         />

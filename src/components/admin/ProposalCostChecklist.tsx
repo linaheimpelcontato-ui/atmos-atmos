@@ -1,6 +1,6 @@
-import { requireSavedCostChecks } from "@/lib/costCheckSave";
 import { formatBRL } from "@/lib/currency";
 import { boundCheckMatches, checklistSavedValues, costSnapshot, type CostIdentity } from "@/lib/verifiedCostIdentity";
+import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,7 +11,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
-import { ClipboardCheck, Save, Search, AlertTriangle, Filter } from "lucide-react";
+import { ClipboardCheck, Save, Search, AlertTriangle, Filter, Check } from "lucide-react";
+
+const money2 = (n: number) => (Number.isFinite(n) ? n : 0).toFixed(2);
 
 const db = supabase as any;
 
@@ -36,6 +38,10 @@ type CheckRow = {
   catalog_cost: number;
   proposal_cost: number;
   actual_cost: number;
+  /** Negotiated unit sale price, edited in the same context as cost (FIN-05). */
+  unit_sale: number;
+  /** Required by the v1 review command; becomes the audit note. */
+  reason: string;
   is_verified: boolean;
   notes: string;
 };
@@ -116,6 +122,18 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
     enabled: !!proposalId && open,
   });
 
+  const { data: financeVersion } = useQuery({
+    queryKey: ["proposal-finance-version", proposalId],
+    queryFn: async () => {
+      const { data, error } = await db.from("proposals").select("finance_version").eq("id", proposalId).single();
+      if (error) throw error;
+      return data.finance_version as number;
+    },
+    enabled: !!proposalId && open,
+  });
+  const [version, setVersion] = useState<number | null>(null);
+  useEffect(() => { if (open && financeVersion != null) setVersion(financeVersion); }, [open, financeVersion]);
+
   const [rows, setRows] = useState<CheckRow[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterCategories, setFilterCategories] = useState<string[]>([]);
@@ -149,6 +167,8 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
         catalog_cost: catalogCost,
         proposal_cost: proposalCostTotal,
         actual_cost: actual,
+        unit_sale: Number(item.value || 0),
+        reason: "",
         is_verified: existing?.is_verified ?? false,
         notes: existing?.notes ?? "",
       };
@@ -209,26 +229,44 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
     }));
   }, []);
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!proposalId || loadError || isLoading) throw new Error("Recarregue as conferências antes de salvar.");
-      const { data, error } = await db.rpc("save_proposal_cost_checks", { p_proposal_id: proposalId, p_checks: rows, p_release_ids: [] });
-      requireSavedCostChecks({data,error});
+  // v1 reviews one item at a time, with an explicit reason, and edits cost AND
+  // sale together (FIN-05). Each confirmed review bumps the proposal's
+  // finance_version, which the next review in this session must carry.
+  const reviewMutation = useMutation({
+    mutationFn: async ({ row, item }: { row: CheckRow; item: DayItem }) => {
+      if (!proposalId) throw new Error("Proposta não identificada.");
+      if (version == null) throw new Error("Recarregue antes de confirmar: versão da proposta ainda não carregou.");
+      if (!row.reason.trim()) throw new Error("Informe o motivo da conferência.");
+      return financeApiCommand<{ version: number }>(`/proposals/${proposalId}/cost-sale-review`, {
+        proposal_id: proposalId,
+        expected_version: version,
+        entity_kind: "item",
+        entity_id: item.id,
+        expected_snapshot: costSnapshot(item),
+        unit_cost: money2(row.actual_cost),
+        unit_sale: money2(row.unit_sale),
+        reason: row.reason.trim(),
+      });
     },
-    onError: (error: Error) => toast({ title: "Conferência não salva", description: error.message, variant: "destructive" }),
-    onSuccess: () => {
+    onError: (error: Error, { row, item }) => {
+      const description = error instanceof FinanceApiException && error.code === "VERSION_CONFLICT"
+        ? "A proposta mudou desde que você abriu a conferência. Feche e reabra o painel."
+        : error.message;
+      toast({ title: `Conferência de "${item.item_name || item.category}" não salva`, description, variant: "destructive" });
+    },
+    onSuccess: (result, { row, item }) => {
+      setVersion(result.version);
+      updateRow(row.day_number, row.item_index, { is_verified: true, reason: "" });
       qc.invalidateQueries({ queryKey: ["cost-checks", proposalId] });
-      toast({ title: "Validação de custos salva" });
-      onOpenChange(false);
+      toast({ title: `Conferência de "${item.item_name || item.category}" salva` });
     },
   });
 
+  // Checks left behind when an item's identity changed underneath them
+  // (composition edited after a conference). The v1 release command only
+  // operates on a *live, matching* item — it has no bulk cleanup for checks
+  // that no longer bind to anything, so this list is read-only history now.
   const unresolved = savedChecks.filter(c => !costItems.some(item => boundCheckMatches(item,c)));
-  const releaseMutation = useMutation({ mutationFn: async () => {
-    const { data, error } = await db.rpc("save_proposal_cost_checks", { p_proposal_id: proposalId, p_checks: [], p_release_ids: unresolved.filter(c => c.is_verified).map(c => c.id) });
-    requireSavedCostChecks({data,error});
-  }, onSuccess: () => qc.invalidateQueries({ queryKey: ["cost-checks", proposalId] }),
-    onError: (error: Error) => toast({ title: "Desmarcação não salva", description: error.message, variant: "destructive" }) });
 
   const verified = rows.filter(r => r.is_verified).length;
   const total = rows.length;
@@ -267,9 +305,8 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
 
         {loadError && <p role="alert">Erro ao carregar conferências. Reabra o painel antes de salvar.</p>}
         {unresolved.length > 0 && <div className="my-4 border p-3 text-sm">
-          <p>Conferências sem vínculo seguro ou com identidade antiga: revise manualmente. Valores e notas abaixo são históricos, não foram aplicados aos itens atuais.</p>
+          <p>Conferências sem vínculo seguro ou com identidade antiga: histórico apenas, não foram aplicadas aos itens atuais. A limpeza desse histórico legado ainda não tem um caminho pela interface v1 — fica pendente de implementação.</p>
           {unresolved.map(c => <p key={c.id}>Dia {c.day_number}, posição {c.item_index}: {formatBRL(Number(c.actual_cost))} — {c.notes || 'Sem nota'} {c.is_verified ? '(conferido antigo)' : '(não conferido)'}</p>)}
-          <Button type="button" disabled={releaseMutation.isPending || !unresolved.some(c=>c.is_verified)} onClick={()=>releaseMutation.mutate()}>Desmarcar conferências antigas preservando histórico</Button>
         </div>}
         {isLoading ? (
           <p className="text-sm text-muted-foreground mt-4">Carregando...</p>
@@ -339,7 +376,6 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
               {filteredRows.map((r) => {
                 const item = costItems.find(i => i.day_number === r.day_number && i.item_index === r.item_index);
                 if (!item) return null;
-                const diff = r.proposal_cost - r.actual_cost;
                 return (
                   <div
                     key={`${r.day_number}-${r.item_index}`}
@@ -360,11 +396,8 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <Checkbox
-                          checked={r.is_verified}
-                          onCheckedChange={(v) => updateRow(r.day_number, r.item_index, { is_verified: !!v })}
-                        />
-                        <span className="text-[10px] text-muted-foreground">Validado</span>
+                        <Checkbox checked={r.is_verified} disabled />
+                        <span className="text-[10px] text-muted-foreground">Confirmado</span>
                       </div>
                     </div>
 
@@ -375,7 +408,7 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
                           const isTotal = isTotalCostResolver ? isTotalCostResolver(item) : false;
                           const totalRevenue = isTotal && catalogSalePriceResolver
                             ? catalogSalePriceResolver(item)
-                            : Number(item.value || 0) * (item.qty || 1);
+                            : Number(r.unit_sale || 0) * (item.qty || 1);
                           const totalCost = isTotal ? (r.actual_cost || 0) : (r.actual_cost || 0) * (item.qty || 1);
                           const rawProfit = totalRevenue - totalCost;
                           const totalProfit = Math.abs(rawProfit) < 0.05 ? 0 : rawProfit;
@@ -389,17 +422,19 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
                       <div>
                         {(() => {
                           const isTotal = isTotalCostResolver ? isTotalCostResolver(item) : false;
-                          const saleValue = isTotal && catalogSalePriceResolver
-                            ? catalogSalePriceResolver(item)
-                            : isTotal
-                              ? Number(item.value || 0) * (item.qty || 1)
-                              : Number(item.value || 0);
                           return (
                             <>
                               <span className="text-muted-foreground block mb-0.5">
-                                {isTotal ? "Venda total" : "Venda /pessoa"}
+                                {isTotal ? "Venda /unidade" : "Venda /pessoa"}
                               </span>
-                              <span className="tabular-nums">{formatBRL(saleValue)}</span>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min={0}
+                                value={r.unit_sale}
+                                onChange={(e) => updateRow(r.day_number, r.item_index, { unit_sale: Math.max(0, Number(e.target.value) || 0) })}
+                                className="h-7 text-xs w-full"
+                              />
                             </>
                           );
                         })()}
@@ -436,6 +471,25 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
                         />
                       </div>
                     </div>
+
+                    <div className="flex items-center gap-2">
+                      <Input
+                        placeholder="Motivo da conferência (obrigatório para confirmar)"
+                        value={r.reason}
+                        onChange={(e) => updateRow(r.day_number, r.item_index, { reason: e.target.value })}
+                        className="h-7 text-xs flex-1"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 gap-1 text-[10px] shrink-0"
+                        disabled={!r.reason.trim() || reviewMutation.isPending || version == null}
+                        onClick={() => reviewMutation.mutate({ row: r, item })}
+                      >
+                        <Check className="h-3 w-3" />
+                        Confirmar
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
@@ -448,17 +502,6 @@ export default function ProposalCostChecklist({ proposalId, grid, open, onOpenCh
                 <p className="text-sm text-muted-foreground text-center py-6">Nenhum item com custo nesta proposta.</p>
               )}
 
-              {rows.length > 0 && (
-                <Button
-                  type="button"
-                  className="w-full mt-4 gap-2"
-                  onClick={() => saveMutation.mutate()}
-                  disabled={saveMutation.isPending || !!loadError || isLoading}
-                >
-                  <Save className="h-4 w-4" />
-                  Salvar validação
-                </Button>
-              )}
             </div>
           </div>
         )}
