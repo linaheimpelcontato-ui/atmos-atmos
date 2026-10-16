@@ -1,36 +1,20 @@
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
-import TransactionTraceabilityFields from "@/components/admin/TransactionTraceabilityFields";
-import { readTraceability, traceabilityPayload, traceabilityExport, proposalLabel } from "./finance/transactionTraceability";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { financeApiCommand, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Pencil, Trash2, Zap, Landmark, TrendingUp, AlertCircle, CheckCircle2, Search, Filter } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { Plus, Pencil, Ban, Landmark, TrendingUp, AlertCircle, CheckCircle2, Search, Filter, Wallet } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { fmt } from "./finance/financeCalcs";
 import { SmartTh, useSmartFilters } from "@/components/admin/SmartTableHead";
-import { useRowSelection } from "@/hooks/useRowSelection";
-import BulkActionBar from "@/components/admin/BulkActionBar";
 import * as XLSX from "xlsx";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -42,9 +26,16 @@ const statusBadge: Record<string, string> = {
   paid: "bg-green-100 text-green-800 border-green-200",
   overdue: "bg-red-100 text-red-800 border-red-200",
   cancelled: "bg-muted text-muted-foreground border-border",
+  canceled: "bg-muted text-muted-foreground border-border",
 };
-const statusLabels: Record<string, string> = { pending: "Pendente", paid: "Pago", overdue: "Vencido", cancelled: "Cancelado" };
+const statusLabels: Record<string, string> = { pending: "Pendente", paid: "Recebido", overdue: "Vencido", cancelled: "Cancelado", canceled: "Cancelado" };
 const typeLabels: Record<string, string> = { receivable: "Receita", commission_in: "Comissão" };
+
+/** Remaining balance for display; the server remains authoritative at settlement time. */
+function outstanding(tx: any) {
+  const paid = (tx.settlements || []).reduce((s: number, e: any) => s + (e.kind === "payment" ? Number(e.amount) : e.kind === "correction" ? -Number(e.amount) : 0), 0);
+  return Math.max(0, Number(tx.amount) - paid);
+}
 
 export default function AdminFinanceReceitas() {
   const { toast } = useToast();
@@ -53,41 +44,40 @@ export default function AdminFinanceReceitas() {
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [sellers, setSellers] = useState<any[]>([]);
   const [proposals, setProposals] = useState<any[]>([]);
-  const [unlinkedProposals, setUnlinkedProposals] = useState<any[]>([]);
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterFrom, setFilterFrom] = useState(format(new Date(new Date().getFullYear(), 0, 1), "yyyy-MM-dd"));
   const [filterTo, setFilterTo] = useState(format(new Date(), "yyyy-MM-dd"));
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    ...readTraceability(),
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({
     type: "receivable", description: "", amount: 0, due_date: format(new Date(), "yyyy-MM-dd"),
-    paid_date: "", status: "pending", account_id: "", bank_account_id: "", payment_method: "", proposal_id: "", seller_id: "", notes: "",
+    competence_date: "", account_id: "", proposal_id: "", seller_id: "", counterparty_label: "", invoice_number: "", notes: "",
   });
+  const [saving, setSaving] = useState(false);
+
+  const [editing, setEditing] = useState<any | null>(null);
+  const [editForm, setEditForm] = useState({ invoice_number: "", competence_date: "", account_id: "", notes: "" });
+
+  const [settling, setSettling] = useState<any | null>(null);
+  const [settleForm, setSettleForm] = useState({ amount: "0", effective_date: format(new Date(), "yyyy-MM-dd"), bank_account_id: "", payment_method: "pix", reference: "" });
+
+  const [cancelling, setCancelling] = useState<any | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+
   const smartFilters = useSmartFilters();
-  const selection = useRowSelection();
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
-    let q = db.from("financial_transactions").select("*")
-      .in("type", ["receivable", "commission_in"])
-      .gte("due_date", filterFrom).lte("due_date", filterTo)
-      .order("due_date", { ascending: false });
-    if (filterStatus !== "all") q = q.eq("status", filterStatus);
-
     const results = await Promise.all([
-      q,
+      db.from("financial_transactions").select("*, settlements:finance_settlements(amount, kind)")
+        .in("type", ["receivable", "commission_in"])
+        .gte("due_date", filterFrom).lte("due_date", filterTo)
+        .order("due_date", { ascending: false }),
       db.from("chart_of_accounts").select("id, code, name, type").eq("is_active", true).order("code"),
       db.from("bank_accounts").select("id, name, bank, account_number").eq("is_active", true).order("name"),
       db.from("sellers").select("id, name").eq("is_active", true).order("name"),
       db.from("proposals").select("id, title, code, total, status, prospect_id").order("created_at", { ascending: false }),
-      // Deliberately NOT date-filtered: a proposal whose existing
-      // receivable/commission falls outside [filterFrom, filterTo] must
-      // still count as "already linked" here, or it reappears below as
-      // "awaiting launch" and can be launched again (FIN-03).
-      db.from("financial_transactions").select("proposal_id").in("type", ["receivable", "commission_in"]).not("proposal_id", "is", null),
     ]);
     const error = results.find(result => result.error)?.error;
     if (error) {
@@ -95,230 +85,178 @@ export default function AdminFinanceReceitas() {
       setLoading(false);
       return;
     }
-    const [{ data: txs }, { data: accs }, { data: banks }, { data: sls }, { data: props }, { data: allLinks }] = results;
-    setTransactions(txs || []);
+    const [{ data: txs }, { data: accs }, { data: banks }, { data: sls }, { data: props }] = results;
+    setTransactions((txs || []).filter((t: any) => filterStatus === "all" || t.status === filterStatus));
     setAccounts(accs || []);
     setBankAccounts(banks || []);
     setSellers(sls || []);
     setProposals(props || []);
-
-    const linkedIds = new Set((allLinks || []).map((t: any) => t.proposal_id).filter(Boolean));
-    setUnlinkedProposals((props || []).filter((p: any) => isApprovedProposalStatus(p.status) && !linkedIds.has(p.id)));
     setLoading(false);
   }, [filterStatus, filterFrom, filterTo]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  const resetForm = () => setForm({ ...readTraceability(), type: "receivable", description: "", amount: 0, due_date: format(new Date(), "yyyy-MM-dd"), paid_date: "", status: "pending", account_id: "", bank_account_id: "", payment_method: "", proposal_id: "", seller_id: "", notes: "" });
-  const openNew = () => { resetForm(); setEditingId(null); setDialogOpen(true); };
-  const openEdit = (tx: any) => {
-    setEditingId(tx.id);
-    setForm({ ...readTraceability(tx), type: tx.type, description: tx.description, amount: tx.amount, due_date: tx.due_date, paid_date: tx.paid_date || "", status: tx.status, account_id: tx.account_id || "", bank_account_id: tx.bank_account_id || "", payment_method: tx.payment_method || "", proposal_id: tx.proposal_id || "", seller_id: tx.seller_id || "", notes: tx.notes || "" });
-    setDialogOpen(true);
-  };
+  const resetCreateForm = () => setCreateForm({ type: "receivable", description: "", amount: 0, due_date: format(new Date(), "yyyy-MM-dd"), competence_date: "", account_id: "", proposal_id: "", seller_id: "", counterparty_label: "", invoice_number: "", notes: "" });
+  const openNew = () => { resetCreateForm(); setCreateOpen(true); };
 
-  const handleSave = async () => {
-    const payload = { ...traceabilityPayload(form), type: form.type, description: form.description, amount: form.amount, due_date: form.due_date, paid_date: form.paid_date || null, status: form.status, account_id: form.account_id || null, bank_account_id: form.bank_account_id || null, payment_method: form.payment_method || null, proposal_id: form.proposal_id || null, seller_id: form.seller_id || null, notes: form.notes || null };
-    const { error } = editingId ? await db.from("financial_transactions").update(payload).eq("id", editingId) : await db.from("financial_transactions").insert(payload);
-    if (error) { toast({ title: "Erro", description: String(error.message), variant: "destructive" }); return; }
-    toast({ title: editingId ? "Receita atualizada" : "Receita criada" });
-    setDialogOpen(false);
-    fetchAll();
-  };
-
-  const handleDelete = async (id: string) => {
-    const { error } = await db.from("financial_transactions").delete().eq("id", id);
-    if (error) { toast({ title: "Não foi possível excluir", description: error.message, variant: "destructive" }); return; }
-    fetchAll();
-  };
-  const handleMarkPaid = async (id: string) => {
-    const { error } = await db.from("financial_transactions").update({ status: "paid", paid_date: format(new Date(), "yyyy-MM-dd") }).eq("id", id);
-    if (error) { toast({ title: "Não foi possível marcar como recebido", description: error.message, variant: "destructive" }); return; }
-    fetchAll();
-  };
-
-  const handleGenerateFromProposal = async (p: any) => {
-    if (generatingId) return;
-    setGeneratingId(p.id);
+  const handleCreate = async () => {
+    if (!createForm.description.trim() || createForm.amount <= 0) {
+      toast({ title: "Preencha descrição e valor", variant: "destructive" });
+      return;
+    }
+    const proposal = proposals.find(p => p.id === createForm.proposal_id);
+    if (!proposal?.prospect_id && !createForm.counterparty_label.trim()) {
+      toast({ title: "Informe a contraparte", description: "Escolha uma proposta com cliente vinculado ou preencha o campo de contraparte.", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
     try {
-      // generate_proposal_receivable (migration
-      // 20260912220000_generate_proposal_receivable.sql) does the
-      // existence check and insert atomically under a lock on the
-      // proposal row, so concurrent clicks / concurrent admins can't
-      // duplicate this receivable (FIN-03). Verified with 15 real
-      // concurrent calls against an isolated database: exactly one row
-      // created, every other caller reported the same id back.
-      const { data, error } = await db.rpc("generate_proposal_receivable", { p_proposal_id: p.id });
-      if (error) { toast({ title: "Erro", description: String(error.message), variant: "destructive" }); return; }
-      if (data?.created) {
-        toast({ title: "Receita gerada", description: `Lançamento criado para ${p.code || p.title}` });
-      } else if (data?.reason === "legacy_unlinked") {
-        toast({
-          title: "Lançamento legado encontrado",
-          description: `${p.code || p.title} já tem um recebível lançado manualmente antes deste fluxo existir. Nada foi duplicado — reconcilie manualmente se necessário.`,
-        });
-      } else {
-        toast({ title: "Já havia lançamento", description: `${p.code || p.title} já tinha um recebível gerado; nada foi duplicado.` });
-      }
+      await financeApiCommand("/transactions", {
+        type: createForm.type,
+        description: createForm.description,
+        amount: createForm.amount.toFixed(2),
+        due_date: createForm.due_date,
+        competence_date: createForm.competence_date || undefined,
+        account_id: createForm.account_id || undefined,
+        proposal_id: createForm.proposal_id || undefined,
+        prospect_id: proposal?.prospect_id || undefined,
+        seller_id: createForm.seller_id || undefined,
+        counterparty_label: !proposal?.prospect_id ? createForm.counterparty_label.trim() : undefined,
+        invoice_number: createForm.invoice_number || undefined,
+        notes: createForm.notes || undefined,
+      });
+      toast({ title: "Receita criada" });
+      setCreateOpen(false);
       fetchAll();
+    } catch (error) {
+      toast({ title: "Erro ao criar receita", description: error instanceof FinanceApiException ? error.message : String(error), variant: "destructive" });
     } finally {
-      setGeneratingId(null);
+      setSaving(false);
     }
   };
 
-  const getProposalCode = (tx: any) => {
-    const prop = proposals.find((p: any) => p.id === tx.proposal_id);
-    return prop?.code || "—";
+  const openEdit = (tx: any) => { setEditing(tx); setEditForm({ invoice_number: tx.invoice_number || "", competence_date: tx.competence_date || "", account_id: tx.account_id || "", notes: tx.notes || "" }); };
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    try {
+      await financeApiPatch(`/transactions/${editing.id}`, { ...editForm, competence_date: editForm.competence_date || undefined, account_id: editForm.account_id || undefined, expected_version: editing.finance_version });
+      toast({ title: "Detalhes atualizados" });
+      setEditing(null);
+      fetchAll();
+    } catch (error) {
+      toast({ title: "Não foi possível atualizar", description: error instanceof FinanceApiException ? error.message : String(error), variant: "destructive" });
+    }
   };
 
+  const openSettle = (tx: any) => { setSettling(tx); setSettleForm({ amount: outstanding(tx).toFixed(2), effective_date: format(new Date(), "yyyy-MM-dd"), bank_account_id: "", payment_method: "pix", reference: "" }); };
+  const handleSettle = async () => {
+    if (!settling) return;
+    if (!settleForm.bank_account_id) { toast({ title: "Escolha a conta bancária do recebimento", variant: "destructive" }); return; }
+    try {
+      await financeApiCommand(`/transactions/${settling.id}/settlements`, {
+        expected_version: settling.finance_version,
+        amount: Number(settleForm.amount).toFixed(2),
+        effective_date: settleForm.effective_date,
+        bank_account_id: settleForm.bank_account_id,
+        payment_method: settleForm.payment_method,
+        reference: settleForm.reference || undefined,
+      });
+      toast({ title: "Recebimento registrado" });
+      setSettling(null);
+      fetchAll();
+    } catch (error) {
+      const description = error instanceof FinanceApiException && error.code === "INVALID_REQUEST"
+        ? "O valor informado não pode passar do saldo em aberto deste lançamento."
+        : error instanceof FinanceApiException ? error.message : String(error);
+      toast({ title: "Não foi possível registrar o recebimento", description, variant: "destructive" });
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!cancelling || !cancelReason.trim()) return;
+    try {
+      await financeApiCommand(`/transactions/${cancelling.id}/adjustments`, { expected_version: cancelling.finance_version, cancel: true, reason: cancelReason.trim() });
+      toast({ title: "Lançamento cancelado" });
+      setCancelling(null);
+      setCancelReason("");
+      fetchAll();
+    } catch (error) {
+      const description = error instanceof FinanceApiException && error.code === "ADJUSTMENT_REQUIRED"
+        ? "Este lançamento já tem recebimento ou conciliação registrada — não pode mais ser cancelado por aqui."
+        : error instanceof FinanceApiException ? error.message : String(error);
+      toast({ title: "Não foi possível cancelar", description, variant: "destructive" });
+    }
+  };
+
+  const getProposalCode = (tx: any) => proposals.find((p: any) => p.id === tx.proposal_id)?.code || "—";
   const getBankAccountLabel = (tx: any) => {
     const bank = bankAccounts.find((account: any) => account.id === tx.bank_account_id);
     return bank ? `${bank.name}${bank.bank ? ` — ${bank.bank}` : ""}` : "Não informada";
   };
   const filteredTxs = smartFilters.applyFilters(transactions);
-  const allIds = useMemo(() => filteredTxs.map((t: any) => t.id), [filteredTxs]);
 
   const totalRecebido = transactions.filter(t => t.status === "paid").reduce((s: number, t: any) => s + Number(t.amount), 0);
   const totalPendente = transactions.filter(t => t.status === "pending").reduce((s: number, t: any) => s + Number(t.amount), 0);
   const totalVencido = transactions.filter(t => t.status === "overdue").reduce((s: number, t: any) => s + Number(t.amount), 0);
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="p-4 md:p-8 space-y-8 min-w-0"
-    >
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="p-4 md:p-8 space-y-8 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-admin-primary/10">
-              <Landmark className="h-6 w-6 text-admin-primary" />
-            </div>
+            <div className="p-2.5 rounded-2xl bg-admin-primary/10"><Landmark className="h-6 w-6 text-admin-primary" /></div>
             <h1 className="text-3xl font-black tracking-tight text-admin-primary">Receitas</h1>
           </div>
           <p className="text-muted-foreground text-sm font-medium ml-14">Controle de entradas e comissões</p>
         </div>
-        <Button 
-          size="lg" 
-          onClick={openNew}
-          className="rounded-2xl shadow-lg shadow-admin-primary/20 bg-admin-primary hover:bg-admin-primary/90 transition-all active:scale-95"
-        >
-          <Plus className="h-5 w-5 mr-2" /> 
-          Nova Receita
+        <Button size="lg" onClick={openNew} className="rounded-2xl shadow-lg shadow-admin-primary/20 bg-admin-primary hover:bg-admin-primary/90 transition-all active:scale-95">
+          <Plus className="h-5 w-5 mr-2" /> Nova Receita
         </Button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <motion.div whileHover={{ y: -4 }} className="bg-white rounded-[2rem] p-6 border border-admin-border/60 shadow-sm relative overflow-hidden group">
-          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
-            <CheckCircle2 className="h-24 w-24 text-green-600" />
-          </div>
+          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity"><CheckCircle2 className="h-24 w-24 text-green-600" /></div>
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-1">Recebido</p>
           <p className="text-3xl font-black text-green-600 tracking-tight">{fmt(totalRecebido)}</p>
-          <div className="mt-4 h-1 w-full bg-green-100 rounded-full overflow-hidden">
-            <div className="h-full bg-green-500 rounded-full w-full opacity-60" />
-          </div>
         </motion.div>
-
         <motion.div whileHover={{ y: -4 }} className="bg-white rounded-[2rem] p-6 border border-admin-border/60 shadow-sm relative overflow-hidden group">
-          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
-            <TrendingUp className="h-24 w-24 text-yellow-600" />
-          </div>
+          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity"><TrendingUp className="h-24 w-24 text-yellow-600" /></div>
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-1">Pendente</p>
           <p className="text-3xl font-black text-yellow-600 tracking-tight">{fmt(totalPendente)}</p>
-          <div className="mt-4 h-1 w-full bg-yellow-100 rounded-full overflow-hidden">
-            <div className="h-full bg-yellow-500 rounded-full w-2/3 opacity-60" />
-          </div>
         </motion.div>
-
         <motion.div whileHover={{ y: -4 }} className="bg-white rounded-[2rem] p-6 border border-admin-border/60 shadow-sm relative overflow-hidden group">
-          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
-            <AlertCircle className="h-24 w-24 text-destructive" />
-          </div>
+          <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity"><AlertCircle className="h-24 w-24 text-destructive" /></div>
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-1">Vencido</p>
           <p className="text-3xl font-black text-destructive tracking-tight">{fmt(totalVencido)}</p>
-          <div className="mt-4 h-1 w-full bg-red-100 rounded-full overflow-hidden">
-            <div className="h-full bg-destructive rounded-full w-1/3 opacity-60" />
-          </div>
         </motion.div>
       </div>
 
-      <AnimatePresence>
-        {unlinkedProposals.length > 0 && (
-          <motion.div 
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="bg-admin-primary/[0.03] border border-admin-primary/10 rounded-[2rem] p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-xl bg-admin-primary/10">
-                    <Zap className="h-5 w-5 text-admin-primary animate-pulse" />
-                  </div>
-                  <h3 className="font-black text-admin-primary uppercase tracking-wider text-sm">Propostas aceitas aguardando lançamento ({unlinkedProposals.length})</h3>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {unlinkedProposals.map((p: any) => (
-                  <motion.div 
-                    key={p.id} 
-                    whileHover={{ scale: 1.02 }}
-                    className="flex items-center justify-between bg-white rounded-2xl p-4 shadow-sm border border-admin-border/40 group"
-                  >
-                    <div className="space-y-0.5">
-                      <p className="font-bold text-admin-primary text-sm">{p.code || p.title}</p>
-                      <p className="text-xs font-black text-muted-foreground/60">{fmt(Number(p.total))}</p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={generatingId === p.id}
-                      className="h-8 rounded-xl bg-admin-primary/5 text-admin-primary hover:bg-admin-primary hover:text-white transition-all font-bold text-[10px] uppercase tracking-wider disabled:opacity-50"
-                      onClick={() => handleGenerateFromProposal(p)}
-                    >
-                      {generatingId === p.id ? "Lançando..." : "Lançar"}
-                    </Button>
-                  </motion.div>
-                ))}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div className="rounded-2xl border border-admin-border/40 bg-admin-muted/20 p-4 text-xs text-muted-foreground">
+        Gerar contas a receber automaticamente a partir de uma proposta aprovada (condições de pagamento, parcelas) ainda não está disponível aqui — depende da decisão D01/D04 com a Lina e de uma tela própria de plano financeiro. Por enquanto, lance manualmente com "Nova Receita".
+      </div>
 
       <div className="flex flex-col sm:flex-row gap-4 items-center bg-white/50 backdrop-blur-sm p-2 rounded-[2rem] border border-admin-border/40">
         <div className="relative flex-1 w-full">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input 
-            placeholder="Filtrar lançamentos..." 
-            className="pl-11 h-12 bg-transparent border-none focus-visible:ring-0 text-base" 
-            value={smartFilters.search} 
-            onChange={(e) => smartFilters.setSearch(e.target.value)} 
-          />
+          <Input placeholder="Filtrar lançamentos..." className="pl-11 h-12 bg-transparent border-none focus-visible:ring-0 text-base" value={smartFilters.search} onChange={(e) => smartFilters.setSearch(e.target.value)} />
         </div>
         <div className="flex items-center gap-2 pr-2">
-          <div className="flex items-center bg-admin-muted/40 rounded-2xl p-1 gap-1">
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="h-10 border-none bg-transparent hover:bg-white/50 rounded-xl transition-colors min-w-[120px] font-bold text-xs uppercase tracking-wider">
-                <Filter className="h-3 w-3 mr-2 opacity-40" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="rounded-2xl border-none shadow-xl">
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="pending">Pendente</SelectItem>
-                <SelectItem value="paid">Pago</SelectItem>
-                <SelectItem value="overdue">Vencido</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="h-8 w-[1px] bg-admin-border/40 mx-2" />
-          <div className="flex items-center gap-2">
-            <DatePicker size="sm" className="h-10 rounded-xl border-none bg-admin-muted/40 font-bold text-xs" value={filterFrom} onChange={setFilterFrom} />
-            <span className="text-[10px] font-black text-muted-foreground/40 uppercase">Até</span>
-            <DatePicker size="sm" className="h-10 rounded-xl border-none bg-admin-muted/40 font-bold text-xs" value={filterTo} onChange={setFilterTo} />
-          </div>
+          <Select value={filterStatus} onValueChange={setFilterStatus}>
+            <SelectTrigger className="h-10 border-none bg-admin-muted/40 rounded-xl min-w-[120px] font-bold text-xs uppercase tracking-wider">
+              <Filter className="h-3 w-3 mr-2 opacity-40" /><SelectValue />
+            </SelectTrigger>
+            <SelectContent className="rounded-2xl border-none shadow-xl">
+              <SelectItem value="all">Todos</SelectItem>
+              <SelectItem value="pending">Pendente</SelectItem>
+              <SelectItem value="paid">Recebido</SelectItem>
+              <SelectItem value="overdue">Vencido</SelectItem>
+              <SelectItem value="cancelled">Cancelado</SelectItem>
+            </SelectContent>
+          </Select>
+          <DatePicker size="sm" className="h-10 rounded-xl border-none bg-admin-muted/40 font-bold text-xs" value={filterFrom} onChange={setFilterFrom} />
+          <span className="text-[10px] font-black text-muted-foreground/40 uppercase">Até</span>
+          <DatePicker size="sm" className="h-10 rounded-xl border-none bg-admin-muted/40 font-bold text-xs" value={filterTo} onChange={setFilterTo} />
         </div>
       </div>
 
@@ -327,104 +265,56 @@ export default function AdminFinanceReceitas() {
           <Table className="w-full text-sm border-collapse">
             <TableHeader>
               <TableRow className="border-b border-admin-border/60 bg-admin-muted/30 hover:bg-transparent">
-                <th className="p-4 w-12 text-center">
-                  <Checkbox
-                    checked={allIds.length > 0 && allIds.every(id => selection.isSelected(id))}
-                    onCheckedChange={() => selection.toggleAll(allIds)}
-                    className="rounded-md border-admin-primary/20 data-[state=checked]:bg-admin-primary"
-                  />
-                </th>
                 <SmartTh label="Vencimento" sortKey="due_date" filterState={smartFilters} data={transactions} className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px]" />
                 <SmartTh label="Tipo" sortKey="type" filterState={smartFilters} data={transactions} labelMap={typeLabels} className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px]" />
                 <SmartTh label="Descrição" sortKey="description" filterState={smartFilters} data={transactions} className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px]" />
                 <SmartTh label="Proposta" sortKey="proposal" filterState={smartFilters} data={transactions} valueExtractor={(r: any) => getProposalCode(r)} className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px]" />
                 <SmartTh label="Valor" sortKey="amount" filterState={smartFilters} data={transactions} className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] text-right" />
                 <SmartTh label="Status" sortKey="status" filterState={smartFilters} data={transactions} labelMap={statusLabels} className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] text-center" />
-                <th className="p-4 w-28" />
+                <th className="p-4 w-32" />
               </TableRow>
             </TableHeader>
             <TableBody className="divide-y divide-admin-border/40">
               {loading ? (
-                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-20 font-black uppercase tracking-widest text-[10px] opacity-40">Carregando...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-20 font-black uppercase tracking-widest text-[10px] opacity-40">Carregando...</TableCell></TableRow>
               ) : filteredTxs.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-20 font-black uppercase tracking-widest text-[10px] opacity-40">Nenhuma receita encontrada</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-20 font-black uppercase tracking-widest text-[10px] opacity-40">Nenhuma receita encontrada</TableCell></TableRow>
               ) : filteredTxs.map((tx: any) => {
                 const prop = proposals.find((p: any) => p.id === tx.proposal_id);
+                const open = outstanding(tx);
+                const cancellable = tx.status === "pending" && open === Number(tx.amount);
                 return (
-                  <TableRow 
-                    key={tx.id} 
-                    className={`group transition-all duration-300 hover:bg-admin-muted/50 ${selection.isSelected(tx.id) ? "bg-admin-primary/[0.03]" : ""}`}
-                  >
-                    <TableCell className="p-4 text-center">
-                      <Checkbox 
-                        checked={selection.isSelected(tx.id)} 
-                        onCheckedChange={() => selection.toggle(tx.id)}
-                        className="rounded-md border-admin-primary/20 data-[state=checked]:bg-admin-primary"
-                      />
-                    </TableCell>
+                  <TableRow key={tx.id} className="group transition-all duration-300 hover:bg-admin-muted/50">
                     <TableCell className="p-4 font-bold text-admin-primary tabular-nums">{tx.due_date}</TableCell>
                     <TableCell className="p-4">
-                      <span className={`text-[10px] font-black uppercase tracking-wider ${tx.type === "commission_in" ? "text-purple-600" : "text-green-600"}`}>
-                        {tx.type === "commission_in" ? "Comissão" : "Receita"}
-                      </span>
+                      <span className={`text-[10px] font-black uppercase tracking-wider ${tx.type === "commission_in" ? "text-purple-600" : "text-green-600"}`}>{typeLabels[tx.type]}</span>
                     </TableCell>
                     <TableCell className="p-4 text-muted-foreground font-medium min-w-[220px]">
                       <div>{tx.description}</div>
                       <div className="mt-1 text-xs space-y-1">
                         <div>Conta financeira: {getBankAccountLabel(tx)}</div>
-                        <div>Forma de pagamento: {paymentMethodLabels[tx.payment_method] || tx.payment_method || "Não informada"}</div>
-                        <div>Proposta / grupo: {proposalLabel(tx.proposal_id, proposals) || "Sem vínculo"}</div>
+                        <div>Contraparte: {tx.counterparty_label || "Cliente da proposta"}</div>
                         <div>NF: {tx.invoice_number || "Não informada"}</div>
                         <div>Competência: {tx.competence_date || "Não informada"}</div>
+                        {open < Number(tx.amount) && <div className="font-bold text-admin-primary">Saldo em aberto: {fmt(open)}</div>}
                       </div>
                     </TableCell>
                     <TableCell className="p-4 text-[11px] font-mono text-muted-foreground/60">{prop?.code || "—"}</TableCell>
                     <TableCell className="p-4 text-right font-black text-admin-primary tabular-nums text-base">{fmt(Number(tx.amount))}</TableCell>
                     <TableCell className="p-4 text-center">
-                      <Badge variant="outline" className={`rounded-lg border px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${statusBadge[tx.status]}`}>
-                        {statusLabels[tx.status]}
-                      </Badge>
+                      <Badge variant="outline" className={`rounded-lg border px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${statusBadge[tx.status]}`}>{statusLabels[tx.status]}</Badge>
                     </TableCell>
                     <TableCell className="p-4">
                       <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-                        {tx.status === "pending" && (
-                          <Button 
-                            size="sm" 
-                            variant="ghost" 
-                            className="h-8 px-2 rounded-xl bg-green-50 text-green-600 hover:bg-green-600 hover:text-white transition-all font-bold text-[9px] uppercase tracking-wider"
-                            onClick={() => handleMarkPaid(tx.id)}
-                          >
-                            Receber
+                        {open > 0 && tx.status !== "cancelled" && tx.status !== "canceled" && (
+                          <Button size="sm" variant="ghost" className="h-8 px-2 rounded-xl bg-green-50 text-green-600 hover:bg-green-600 hover:text-white transition-all font-bold text-[9px] uppercase tracking-wider" onClick={() => openSettle(tx)}>
+                            <Wallet className="h-3.5 w-3.5 mr-1" /> Receber
                           </Button>
                         )}
-                        <Button size="icon" variant="ghost" className="h-8 w-8 rounded-xl hover:bg-admin-primary/10 hover:text-admin-primary" onClick={() => openEdit(tx)}>
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-8 w-8 rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive">
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent className="rounded-[2rem]">
-                            <AlertDialogHeader>
-                              <AlertDialogTitle className="text-2xl font-black text-admin-primary">Excluir Lançamento?</AlertDialogTitle>
-                              <AlertDialogDescription className="text-base">
-                                Esta ação excluirá permanentemente o lançamento <strong>{tx.description}</strong> de {fmt(tx.amount)}.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel className="rounded-xl border-none bg-admin-muted text-admin-primary font-bold">Cancelar</AlertDialogCancel>
-                              <AlertDialogAction 
-                                onClick={() => handleDelete(tx.id)}
-                                className="bg-destructive text-white hover:bg-destructive/90 rounded-xl font-bold"
-                              >
-                                Confirmar Exclusão
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
+                        <Button size="icon" variant="ghost" className="h-8 w-8 rounded-xl hover:bg-admin-primary/10 hover:text-admin-primary" onClick={() => openEdit(tx)}><Pencil className="h-4 w-4" /></Button>
+                        {cancellable && (
+                          <Button size="icon" variant="ghost" className="h-8 w-8 rounded-xl text-destructive hover:bg-destructive/10" onClick={() => setCancelling(tx)}><Ban className="h-4 w-4" /></Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -435,188 +325,147 @@ export default function AdminFinanceReceitas() {
         </div>
       </div>
 
-      <BulkActionBar
-        count={selection.count}
-        onClear={selection.clear}
-        onDelete={async () => {
-          const ids = [...selection.selectedIds];
-          const { error } = await db.from("financial_transactions").delete().in("id", ids);
-          if (error) { toast({ title: "Falha ao excluir lançamentos", description: error.message, variant: "destructive" }); return; }
-          toast({ title: `${ids.length} receita(s) excluída(s)` });
-          selection.clear();
-          fetchAll();
-        }}
-        onExport={() => {
-          const rows = filteredTxs.filter((t: any) => selection.selectedIds.has(t.id));
-          const ws = XLSX.utils.json_to_sheet(rows.map((t: any) => ({
-            ...traceabilityExport(t, proposals),
-            Vencimento: t.due_date, Tipo: typeLabels[t.type], Descrição: t.description, Valor: t.amount, Status: statusLabels[t.status],
-          })));
-          const wb = XLSX.utils.book_new();
-          XLSX.utils.book_append_sheet(wb, ws, "Receitas");
-          XLSX.writeFile(wb, "receitas.xlsx");
-        }}
-        bulkFields={[
-          { key: "due_date", label: "Vencimento (AAAA-MM-DD)", type: "text" },
-          { key: "type", label: "Tipo", type: "select", options: [{ value: "receivable", label: "Receita" }, { value: "commission_in", label: "Comissão" }] },
-          { key: "description", label: "Descrição", type: "text" },
-          { key: "amount", label: "Valor (R$)", type: "number" },
-          { key: "status", label: "Status", type: "select", options: [{ value: "paid", label: "Recebido" }, { value: "pending", label: "Pendente" }, { value: "cancelled", label: "Cancelado" }] },
-          { key: "payment_method", label: "Forma Pgto", type: "select", options: [{ value: "pix", label: "PIX" }, { value: "boleto", label: "Boleto" }, { value: "cartao", label: "Cartão" }, { value: "transferencia", label: "Transferência" }, { value: "dinheiro", label: "Dinheiro" }] },
-          { key: "notes", label: "Observações", type: "text" },
-        ]}
-        onBulkUpdate={async (field, value) => {
-          const ids = [...selection.selectedIds];
-          const parsed = field === "amount" ? (parseFloat(String(value)) || 0) : value;
-          const update: any = { [field]: parsed };
-          if (field === "status" && value === "paid") update.paid_date = format(new Date(), "yyyy-MM-dd");
-          const { error } = await db.from("financial_transactions").update(update).in("id", ids);
-          if (error) { toast({ title: "Falha ao atualizar lançamentos", description: error.message, variant: "destructive" }); return; }
-          toast({ title: `${ids.length} receita(s) atualizada(s)` });
-          selection.clear();
-          fetchAll();
-        }}
-      />
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      {/* Create */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-3 text-2xl font-black text-admin-primary">
-              <div className="p-2 rounded-xl bg-admin-primary/10">
-                {editingId ? <Pencil className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
-              </div>
-              {editingId ? "Editar Receita" : "Nova Receita"}
-            </DialogTitle>
-          </DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-3 text-2xl font-black text-admin-primary"><Plus className="h-5 w-5" /> Nova Receita</DialogTitle></DialogHeader>
           <div className="space-y-6 pt-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Tipo de Lançamento</Label>
-                <Select value={form.type} onValueChange={v => setForm({ ...form, type: v })}>
-                  <SelectTrigger className="h-12 rounded-xl bg-admin-muted/50 border-none font-bold text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent className="rounded-xl border-none shadow-xl">
-                    <SelectItem value="receivable">A Receber</SelectItem>
-                    <SelectItem value="commission_in">Comissão a Receber</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Status Atual</Label>
-                <Select value={form.status} onValueChange={v => setForm({ ...form, status: v })}>
-                  <SelectTrigger className="h-12 rounded-xl bg-admin-muted/50 border-none font-bold text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent className="rounded-xl border-none shadow-xl">
-                    <SelectItem value="pending">Pendente</SelectItem>
-                    <SelectItem value="paid">Pago</SelectItem>
-                    <SelectItem value="overdue">Vencido</SelectItem>
-                    <SelectItem value="cancelled">Cancelado</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
             <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Descrição do Lançamento *</Label>
-              <Input 
-                className="h-12 rounded-xl bg-admin-muted/50 border-none focus-visible:ring-admin-primary/20" 
-                value={form.description} 
-                onChange={e => setForm({ ...form, description: e.target.value })} 
-                placeholder="Ex: Recebimento Pacote Chapada"
-              />
-            </div>
-
-            <div className="bg-admin-muted/30 p-6 rounded-3xl space-y-6">
-              <div className="grid grid-cols-3 gap-4">
-                <div className="space-y-2 col-span-1">
-                  <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-admin-primary/40 ml-1">Valor (R$)</Label>
-                  <Input 
-                    className="h-11 rounded-xl bg-white border-none font-black text-admin-primary text-base tabular-nums" 
-                    type="number" 
-                    step="0.01" 
-                    min={0} 
-                    value={form.amount} 
-                    onChange={e => setForm({ ...form, amount: parseFloat(e.target.value) || 0 })} 
-                  />
-                </div>
-                <div className="space-y-2 col-span-1">
-                  <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-admin-primary/40 ml-1">Vencimento</Label>
-                  <DatePicker size="sm" className="h-11 rounded-xl bg-white border-none text-xs font-bold" value={form.due_date} onChange={v => setForm({ ...form, due_date: v })} />
-                </div>
-                <div className="space-y-2 col-span-1">
-                  <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-admin-primary/40 ml-1">Data Pagto</Label>
-                  <DatePicker size="sm" className="h-11 rounded-xl bg-white border-none text-xs font-bold" value={form.paid_date} onChange={v => setForm({ ...form, paid_date: v })} />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Conta Contábil</Label>
-                <Select value={form.account_id || "none"} onValueChange={v => setForm({ ...form, account_id: v === "none" ? "" : v })}>
-                  <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar..." /></SelectTrigger>
-                  <SelectContent className="rounded-xl border-none shadow-xl">{accounts.map((a: any) => <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>)}<SelectItem value="none">Nenhuma</SelectItem></SelectContent>
-                </Select>
-              </div>
-
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Vendedor Responsável</Label>
-              <Select value={form.seller_id || "none"} onValueChange={v => setForm({ ...form, seller_id: v === "none" ? "" : v })}>
-                <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar..." /></SelectTrigger>
-                <SelectContent className="rounded-xl border-none shadow-xl">{sellers.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}<SelectItem value="none">Nenhum</SelectItem></SelectContent>
+              <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Tipo</Label>
+              <Select value={createForm.type} onValueChange={v => setCreateForm({ ...createForm, type: v })}>
+                <SelectTrigger className="h-12 rounded-xl bg-admin-muted/50 border-none font-bold text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent className="rounded-xl border-none shadow-xl">
+                  <SelectItem value="receivable">A Receber</SelectItem>
+                  <SelectItem value="commission_in">Comissão a Receber</SelectItem>
+                </SelectContent>
               </Select>
             </div>
-
+            <div className="space-y-2">
+              <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Descrição *</Label>
+              <Input className="h-12 rounded-xl bg-admin-muted/50 border-none" value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} placeholder="Ex: Recebimento Pacote Chapada" />
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Conta financeira</Label>
-                <Select value={form.bank_account_id || "none"} onValueChange={v => setForm({ ...form, bank_account_id: v === "none" ? "" : v })}>
-                  <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar conta..." /></SelectTrigger>
-                  <SelectContent className="rounded-xl border-none shadow-xl">
-                    {bankAccounts.map((account: any) => <SelectItem key={account.id} value={account.id}>{account.name}{account.bank ? ` — ${account.bank}` : ""}</SelectItem>)}
-                    <SelectItem value="none">Não informada</SelectItem>
-                  </SelectContent>
+                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-admin-primary/40 ml-1">Valor (R$) *</Label>
+                <Input className="h-11 rounded-xl bg-admin-muted/50 border-none font-black tabular-nums" type="number" step="0.01" min={0} value={createForm.amount} onChange={e => setCreateForm({ ...createForm, amount: parseFloat(e.target.value) || 0 })} />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-admin-primary/40 ml-1">Vencimento *</Label>
+                <DatePicker size="sm" className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold" value={createForm.due_date} onChange={v => setCreateForm({ ...createForm, due_date: v })} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Proposta vinculada</Label>
+              <Select value={createForm.proposal_id || "none"} onValueChange={v => setCreateForm({ ...createForm, proposal_id: v === "none" ? "" : v })}>
+                <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar..." /></SelectTrigger>
+                <SelectContent className="rounded-xl border-none shadow-xl max-h-[250px]"><SelectItem value="none">Sem vínculo</SelectItem>{proposals.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.code || p.title}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            {!proposals.find(p => p.id === createForm.proposal_id)?.prospect_id && (
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Contraparte (quem paga) *</Label>
+                <Input className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold" value={createForm.counterparty_label} onChange={e => setCreateForm({ ...createForm, counterparty_label: e.target.value })} placeholder="Nome do cliente/empresa pagadora" />
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Conta contábil</Label>
+                <Select value={createForm.account_id || "none"} onValueChange={v => setCreateForm({ ...createForm, account_id: v === "none" ? "" : v })}>
+                  <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar..." /></SelectTrigger>
+                  <SelectContent className="rounded-xl border-none shadow-xl"><SelectItem value="none">Nenhuma</SelectItem>{accounts.map((a: any) => <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Forma de pagamento</Label>
-                <Select value={form.payment_method || "none"} onValueChange={v => setForm({ ...form, payment_method: v === "none" ? "" : v })}>
+                <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Vendedor</Label>
+                <Select value={createForm.seller_id || "none"} onValueChange={v => setCreateForm({ ...createForm, seller_id: v === "none" ? "" : v })}>
                   <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar..." /></SelectTrigger>
-                  <SelectContent className="rounded-xl border-none shadow-xl">
-                    {Object.entries(paymentMethodLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-                    <SelectItem value="none">Não informada</SelectItem>
-                  </SelectContent>
+                  <SelectContent className="rounded-xl border-none shadow-xl"><SelectItem value="none">Nenhum</SelectItem>{sellers.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </div>
-
-            <TransactionTraceabilityFields
-              value={form}
-              onChange={patch => setForm(current => ({ ...current, ...patch }))}
-              proposals={proposals}
-            />
-
             <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Observações Internas</Label>
-              <Textarea 
-                className="rounded-2xl bg-admin-muted/50 border-none focus-visible:ring-admin-primary/20 p-4 min-h-[80px]" 
-                rows={2} 
-                value={form.notes} 
-                onChange={e => setForm({ ...form, notes: e.target.value })} 
-                placeholder="Anotações sobre a transação..."
-              />
+              <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Observações</Label>
+              <Textarea className="rounded-2xl bg-admin-muted/50 border-none p-4 min-h-[80px]" rows={2} value={createForm.notes} onChange={e => setCreateForm({ ...createForm, notes: e.target.value })} />
             </div>
-
             <DialogFooter className="pt-4 border-t border-admin-border/40">
-              <Button variant="ghost" onClick={() => setDialogOpen(false)} className="rounded-xl font-bold">Cancelar</Button>
-              <Button 
-                onClick={handleSave}
-                className="rounded-xl bg-admin-primary text-white hover:bg-admin-primary/90 px-8 font-black shadow-lg shadow-admin-primary/20"
-              >
-                {editingId ? "Salvar Alterações" : "Criar Receita"}
-              </Button>
+              <Button variant="ghost" onClick={() => setCreateOpen(false)} className="rounded-xl font-bold">Cancelar</Button>
+              <Button onClick={handleCreate} disabled={saving} className="rounded-xl bg-admin-primary text-white hover:bg-admin-primary/90 px-8 font-black shadow-lg shadow-admin-primary/20">{saving ? "Criando..." : "Criar Receita"}</Button>
             </DialogFooter>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit (limited fields — amount/due date/status are server-derived in v1) */}
+      <Dialog open={!!editing} onOpenChange={(v) => !v && setEditing(null)}>
+        <DialogContent className="sm:max-w-md rounded-[2rem] border-none shadow-2xl">
+          <DialogHeader><DialogTitle className="text-2xl font-black text-admin-primary">Editar detalhes</DialogTitle></DialogHeader>
+          <div className="space-y-4 pt-2">
+            <p className="text-xs text-muted-foreground">Valor, vencimento e status não são editáveis diretamente — eles vêm do recebimento registrado. Para corrigir um valor, cancele e lance de novo; para registrar o pagamento, use "Receber".</p>
+            <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Nota Fiscal</Label><Input className="h-11 rounded-xl bg-admin-muted/50 border-none" value={editForm.invoice_number} onChange={e => setEditForm({ ...editForm, invoice_number: e.target.value })} /></div>
+            <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Competência</Label><DatePicker size="sm" className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold" value={editForm.competence_date} onChange={v => setEditForm({ ...editForm, competence_date: v })} /></div>
+            <div className="space-y-2">
+              <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Conta contábil</Label>
+              <Select value={editForm.account_id || "none"} onValueChange={v => setEditForm({ ...editForm, account_id: v === "none" ? "" : v })}>
+                <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue /></SelectTrigger>
+                <SelectContent className="rounded-xl border-none shadow-xl"><SelectItem value="none">Nenhuma</SelectItem>{accounts.map((a: any) => <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Observações</Label><Textarea className="rounded-2xl bg-admin-muted/50 border-none p-4" rows={2} value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} /></div>
+            <DialogFooter className="pt-4 border-t border-admin-border/40">
+              <Button variant="ghost" onClick={() => setEditing(null)} className="rounded-xl font-bold">Cancelar</Button>
+              <Button onClick={handleSaveEdit} className="rounded-xl bg-admin-primary text-white px-8 font-black">Salvar</Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Settle */}
+      <Dialog open={!!settling} onOpenChange={(v) => !v && setSettling(null)}>
+        <DialogContent className="sm:max-w-md rounded-[2rem] border-none shadow-2xl">
+          <DialogHeader><DialogTitle className="text-2xl font-black text-admin-primary">Registrar recebimento</DialogTitle></DialogHeader>
+          {settling && (
+            <div className="space-y-4 pt-2">
+              <p className="text-sm text-muted-foreground">{settling.description} — saldo em aberto <strong>{fmt(outstanding(settling))}</strong></p>
+              <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Valor recebido *</Label><Input type="number" step="0.01" min={0} className="h-11 rounded-xl bg-admin-muted/50 border-none font-black tabular-nums" value={settleForm.amount} onChange={e => setSettleForm({ ...settleForm, amount: e.target.value })} /></div>
+              <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Data do recebimento *</Label><DatePicker size="sm" className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold" value={settleForm.effective_date} onChange={v => setSettleForm({ ...settleForm, effective_date: v })} /></div>
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Conta bancária *</Label>
+                <Select value={settleForm.bank_account_id} onValueChange={v => setSettleForm({ ...settleForm, bank_account_id: v })}>
+                  <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar..." /></SelectTrigger>
+                  <SelectContent className="rounded-xl border-none shadow-xl">{bankAccounts.map((b: any) => <SelectItem key={b.id} value={b.id}>{b.name}{b.bank ? ` — ${b.bank}` : ""}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Forma de pagamento *</Label>
+                <Select value={settleForm.payment_method} onValueChange={v => setSettleForm({ ...settleForm, payment_method: v })}>
+                  <SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue /></SelectTrigger>
+                  <SelectContent className="rounded-xl border-none shadow-xl">{Object.entries(paymentMethodLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Referência</Label><Input className="h-11 rounded-xl bg-admin-muted/50 border-none" value={settleForm.reference} onChange={e => setSettleForm({ ...settleForm, reference: e.target.value })} placeholder="Nº do comprovante, opcional" /></div>
+              <DialogFooter className="pt-4 border-t border-admin-border/40">
+                <Button variant="ghost" onClick={() => setSettling(null)} className="rounded-xl font-bold">Cancelar</Button>
+                <Button onClick={handleSettle} className="rounded-xl bg-green-600 text-white hover:bg-green-700 px-8 font-black">Confirmar recebimento</Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel */}
+      <Dialog open={!!cancelling} onOpenChange={(v) => !v && setCancelling(null)}>
+        <DialogContent className="sm:max-w-md rounded-[2rem] border-none shadow-2xl">
+          <DialogHeader><DialogTitle className="text-2xl font-black text-destructive">Cancelar lançamento?</DialogTitle></DialogHeader>
+          {cancelling && (
+            <div className="space-y-4 pt-2">
+              <p className="text-sm text-muted-foreground">{cancelling.description} — {fmt(Number(cancelling.amount))}. Só é possível cancelar enquanto não houver recebimento registrado.</p>
+              <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Motivo *</Label><Textarea className="rounded-2xl bg-admin-muted/50 border-none p-4" rows={2} value={cancelReason} onChange={e => setCancelReason(e.target.value)} /></div>
+              <DialogFooter className="pt-4 border-t border-admin-border/40">
+                <Button variant="ghost" onClick={() => setCancelling(null)} className="rounded-xl font-bold">Voltar</Button>
+                <Button onClick={handleCancel} disabled={!cancelReason.trim()} className="rounded-xl bg-destructive text-white hover:bg-destructive/90 px-8 font-black">Confirmar cancelamento</Button>
+              </DialogFooter>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </motion.div>

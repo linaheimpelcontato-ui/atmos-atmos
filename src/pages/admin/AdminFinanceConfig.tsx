@@ -24,25 +24,28 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { fmt } from "./finance/financeCalcs";
 import { motion, AnimatePresence } from "framer-motion";
+import { financeApiCommand, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
 
 const db = supabase as any;
 
-type Account = { id: string; code: string; name: string; type: string; parent_id: string | null; is_active: boolean };
-type BankAccount = { id: string; name: string; bank: string; agency: string; account_number: string; account_type: string; initial_balance: number; is_active: boolean };
+type Account = { id: string; code: string; name: string; type: string; parent_id: string | null; is_active: boolean; finance_version: number };
+type BankAccount = { id: string; name: string; bank: string; agency: string; account_number: string; account_type: string; initial_balance: number; is_active: boolean; finance_version: number };
 type Branch = { id: string; name: string; cnpj: string; address: string; is_active: boolean };
 
+// v1 only classifies accounts as income/expense (backend/docs/API.md). "Custo"
+// and "Comissão" from the old model collapse into "Despesa" until D10 defines
+// the real chart of accounts with Lina/contabilidade.
 const typeOptions = [
-  { value: "revenue", label: "Receita", color: "text-green-600", bg: "bg-green-50" },
-  { value: "cost", label: "Custo", color: "text-orange-600", bg: "bg-orange-50" },
+  { value: "income", label: "Receita", color: "text-green-600", bg: "bg-green-50" },
   { value: "expense", label: "Despesa", color: "text-destructive", bg: "bg-red-50" },
-  { value: "commission", label: "Comissão", color: "text-admin-primary", bg: "bg-admin-primary/5" },
 ];
 
+// v1 bank account types (no "digital"); mapped to the closest equivalent.
 const bankTypeOptions = [
   { value: "checking", label: "Conta Corrente" },
   { value: "savings", label: "Poupança" },
   { value: "investment", label: "Investimento" },
-  { value: "digital", label: "Conta Digital" },
+  { value: "cash", label: "Caixa" },
 ];
 
 export default function AdminFinanceConfig() {
@@ -61,7 +64,7 @@ export default function AdminFinanceConfig() {
   const [loadingBanks, setLoadingBanks] = useState(true);
   const [bankDialogOpen, setBankDialogOpen] = useState(false);
   const [bankEditingId, setBankEditingId] = useState<string | null>(null);
-  const [bankForm, setBankForm] = useState({ name: "", bank: "", agency: "", account_number: "", account_type: "checking", initial_balance: "0", is_active: true });
+  const [bankForm, setBankForm] = useState({ name: "", bank: "", agency: "", account_number: "", account_type: "checking", is_active: true });
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(true);
@@ -109,13 +112,30 @@ export default function AdminFinanceConfig() {
   const openEditAcc = (a: Account) => { setAccEditingId(a.id); setAccForm({ code: a.code, name: a.name, type: a.type, parent_id: a.parent_id || "", is_active: a.is_active }); setAccDialogOpen(true); };
   const handleSaveAcc = async () => {
     const payload = { code: accForm.code, name: accForm.name, type: accForm.type, parent_id: accForm.parent_id || null, is_active: accForm.is_active };
-    const { error } = accEditingId ? await db.from("chart_of_accounts").update(payload).eq("id", accEditingId) : await db.from("chart_of_accounts").insert(payload);
-    if (error) { toast({ title: "Erro", description: String(error.message), variant: "destructive" }); return; }
-    toast({ title: accEditingId ? "Conta atualizada" : "Conta criada" });
-    setAccDialogOpen(false);
-    fetchAccounts();
+    try {
+      if (accEditingId) {
+        const current = accounts.find(a => a.id === accEditingId);
+        await financeApiPatch(`/chart-of-accounts/${accEditingId}`, { ...payload, expected_version: current?.finance_version });
+      } else {
+        await financeApiCommand("/chart-of-accounts", payload);
+      }
+      toast({ title: accEditingId ? "Conta atualizada" : "Conta criada" });
+      setAccDialogOpen(false);
+      fetchAccounts();
+    } catch (error) {
+      toast({ title: "Erro", description: error instanceof FinanceApiException ? error.message : String(error), variant: "destructive" });
+    }
   };
-  const handleDeleteAcc = async (id: string) => { const { error } = await db.from("chart_of_accounts").delete().eq("id", id); if (error) { toast({ title: "Não foi possível excluir a conta", description: error.message, variant: "destructive" }); return; } fetchAccounts(); };
+  // v1 has no delete command for chart of accounts (a used/referenced account
+  // can't be removed safely) — inactivating is the supported path.
+  const handleToggleAccActive = async (a: Account) => {
+    try {
+      await financeApiPatch(`/chart-of-accounts/${a.id}`, { is_active: !a.is_active, expected_version: a.finance_version });
+      fetchAccounts();
+    } catch (error) {
+      toast({ title: "Não foi possível atualizar a conta", description: error instanceof FinanceApiException ? error.message : String(error), variant: "destructive" });
+    }
+  };
 
   const getDepth = (a: Account): number => {
     if (!a.parent_id) return 0;
@@ -123,18 +143,35 @@ export default function AdminFinanceConfig() {
     return parent ? 1 + getDepth(parent) : 0;
   };
 
-  const resetBankForm = () => setBankForm({ name: "", bank: "", agency: "", account_number: "", account_type: "checking", initial_balance: "0", is_active: true });
+  const resetBankForm = () => setBankForm({ name: "", bank: "", agency: "", account_number: "", account_type: "checking", is_active: true });
   const openNewBank = () => { resetBankForm(); setBankEditingId(null); setBankDialogOpen(true); };
-  const openEditBank = (b: BankAccount) => { setBankEditingId(b.id); setBankForm({ name: b.name, bank: b.bank, agency: b.agency, account_number: b.account_number, account_type: b.account_type, initial_balance: String(b.initial_balance), is_active: b.is_active }); setBankDialogOpen(true); };
+  const openEditBank = (b: BankAccount) => { setBankEditingId(b.id); setBankForm({ name: b.name, bank: b.bank, agency: b.agency, account_number: b.account_number, account_type: b.account_type, is_active: b.is_active }); setBankDialogOpen(true); };
   const handleSaveBank = async () => {
-    const payload = { name: bankForm.name, bank: bankForm.bank, agency: bankForm.agency, account_number: bankForm.account_number, account_type: bankForm.account_type, initial_balance: Number(bankForm.initial_balance) || 0, is_active: bankForm.is_active };
-    const { error } = bankEditingId ? await db.from("bank_accounts").update(payload).eq("id", bankEditingId) : await db.from("bank_accounts").insert(payload);
-    if (error) { toast({ title: "Erro", description: String(error.message), variant: "destructive" }); return; }
-    toast({ title: bankEditingId ? "Conta bancária atualizada" : "Conta bancária criada" });
-    setBankDialogOpen(false);
-    fetchBanks();
+    // initial_balance isn't part of the v1 bank-account contract (balances are
+    // derived from settlements now, not a free-entry starting number).
+    const payload = { name: bankForm.name, bank: bankForm.bank, agency: bankForm.agency, account_number: bankForm.account_number, account_type: bankForm.account_type, is_active: bankForm.is_active };
+    try {
+      if (bankEditingId) {
+        const current = bankAccounts.find(b => b.id === bankEditingId);
+        await financeApiPatch(`/bank-accounts/${bankEditingId}`, { ...payload, expected_version: current?.finance_version });
+      } else {
+        await financeApiCommand("/bank-accounts", payload);
+      }
+      toast({ title: bankEditingId ? "Conta bancária atualizada" : "Conta bancária criada" });
+      setBankDialogOpen(false);
+      fetchBanks();
+    } catch (error) {
+      toast({ title: "Erro", description: error instanceof FinanceApiException ? error.message : String(error), variant: "destructive" });
+    }
   };
-  const handleDeleteBank = async (id: string) => { const { error } = await db.from("bank_accounts").delete().eq("id", id); if (error) { toast({ title: "Não foi possível excluir a conta bancária", description: error.message, variant: "destructive" }); return; } fetchBanks(); };
+  const handleToggleBankActive = async (b: BankAccount) => {
+    try {
+      await financeApiPatch(`/bank-accounts/${b.id}`, { is_active: !b.is_active, expected_version: b.finance_version });
+      fetchBanks();
+    } catch (error) {
+      toast({ title: "Não foi possível atualizar a conta bancária", description: error instanceof FinanceApiException ? error.message : String(error), variant: "destructive" });
+    }
+  };
 
   const resetBranchForm = () => setBranchForm({ name: "", cnpj: "", address: "", is_active: true });
   const openNewBranch = () => { resetBranchForm(); setBranchEditingId(null); setBranchDialogOpen(true); };
@@ -236,15 +273,7 @@ export default function AdminFinanceConfig() {
                         <TableCell className="p-4">
                           <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-all transform translate-x-2 group-hover:translate-x-0">
                             <Button size="sm" variant="ghost" className="h-8 w-8 rounded-xl bg-admin-muted/40 text-admin-primary" onClick={() => openEditAcc(a)}><Pencil className="h-4 w-4" /></Button>
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button size="sm" variant="ghost" className="h-8 w-8 rounded-xl bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent className="rounded-[2rem] border-none shadow-2xl">
-                                <AlertDialogHeader><AlertDialogTitle className="text-xl font-black text-admin-primary uppercase tracking-tight">Excluir Conta?</AlertDialogTitle><AlertDialogDescription>Tem certeza que deseja excluir <strong>{a.name}</strong>? Esta ação é irreversível.</AlertDialogDescription></AlertDialogHeader>
-                                <AlertDialogFooter className="mt-4"><AlertDialogCancel className="rounded-xl font-bold uppercase tracking-widest text-[10px]">Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => handleDeleteAcc(a.id)} className="bg-destructive text-white hover:bg-destructive/90 rounded-xl font-black uppercase tracking-widest text-[10px]">Excluir</AlertDialogAction></AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
+                            <Button size="sm" variant="ghost" title={a.is_active ? "Inativar conta" : "Ativar conta"} className="h-8 w-8 rounded-xl bg-destructive/10 text-destructive" onClick={() => handleToggleAccActive(a)}><Trash2 className="h-4 w-4" /></Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -269,7 +298,7 @@ export default function AdminFinanceConfig() {
                     <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4">Identificação</TableHead>
                     <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4">Agência/Conta</TableHead>
                     <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-center">Tipo</TableHead>
-                    <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-right">Saldo Inicial</TableHead>
+                    <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-right">Saldo Inicial (histórico)</TableHead>
                     <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-center">Status</TableHead>
                     <TableHead className="w-24 p-4"></TableHead>
                   </TableRow>
@@ -300,15 +329,7 @@ export default function AdminFinanceConfig() {
                       <TableCell className="p-4">
                         <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-all transform translate-x-2 group-hover:translate-x-0">
                           <Button size="sm" variant="ghost" className="h-8 w-8 rounded-xl bg-admin-muted/40 text-admin-primary" onClick={() => openEditBank(b)}><Pencil className="h-4 w-4" /></Button>
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button size="sm" variant="ghost" className="h-8 w-8 rounded-xl bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent className="rounded-[2rem] border-none shadow-2xl">
-                              <AlertDialogHeader><AlertDialogTitle className="text-xl font-black text-admin-primary uppercase tracking-tight">Excluir Conta Bancária?</AlertDialogTitle><AlertDialogDescription>Tem certeza que deseja excluir <strong>{b.name}</strong>?</AlertDialogDescription></AlertDialogHeader>
-                              <AlertDialogFooter className="mt-4"><AlertDialogCancel className="rounded-xl font-bold uppercase tracking-widest text-[10px]">Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => handleDeleteBank(b.id)} className="bg-destructive text-white hover:bg-destructive/90 rounded-xl font-black uppercase tracking-widest text-[10px]">Excluir</AlertDialogAction></AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
+                          <Button size="sm" variant="ghost" title={b.is_active ? "Inativar conta bancária" : "Ativar conta bancária"} className="h-8 w-8 rounded-xl bg-destructive/10 text-destructive" onClick={() => handleToggleBankActive(b)}><Trash2 className="h-4 w-4" /></Button>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -478,7 +499,6 @@ export default function AdminFinanceConfig() {
               <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Agência</Label><Input className="h-12 bg-admin-muted/40 border-none rounded-2xl font-black font-mono" value={bankForm.agency} onChange={e => setBankForm({ ...bankForm, agency: e.target.value })} /></div>
               <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Número</Label><Input className="h-12 bg-admin-muted/40 border-none rounded-2xl font-black font-mono" value={bankForm.account_number} onChange={e => setBankForm({ ...bankForm, account_number: e.target.value })} /></div>
             </div>
-            <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Saldo Inicial</Label><div className="relative"><DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input type="number" className="h-12 bg-admin-muted/40 border-none rounded-2xl pl-11 font-black tabular-nums" value={bankForm.initial_balance} onChange={e => setBankForm({ ...bankForm, initial_balance: e.target.value })} /></div></div>
             <div className="flex items-center gap-4 bg-admin-muted/20 p-4 rounded-2xl border border-admin-border/10"><Switch checked={bankForm.is_active} onCheckedChange={v => setBankForm({ ...bankForm, is_active: v })} /><div className="flex-1"><Label className="text-[10px] font-black uppercase tracking-widest text-admin-primary/80">Conta Ativa</Label></div></div>
             <Button onClick={handleSaveBank} className="w-full h-12 rounded-xl bg-admin-primary text-white font-black uppercase tracking-widest text-[10px] shadow-lg shadow-admin-primary/20">{bankEditingId ? "Atualizar Banco" : "Cadastrar Conta Bancária"}</Button>
           </div>
