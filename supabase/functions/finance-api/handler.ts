@@ -116,6 +116,9 @@ function route(
     "/payment-methods": "payment.methods",
     "/category-accounts": "category.accounts",
     "/proposal-parameters": "proposal.parameters",
+    "/projects": "projects",
+    "/signed-contracts": "signed.contracts",
+    "/pendencies": "pendencies",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -133,6 +136,23 @@ function route(
       query: true,
       action: "proposal.result",
       payload: { proposal_id: match[1] },
+    };
+  }
+  if (
+    method === "GET" &&
+    (match = path.match(/^\/proposals\/([^/]+)\/financial-draft$/))
+  ) {
+    return {
+      query: true,
+      action: "proposal.financial_draft",
+      payload: { proposal_id: match[1] },
+    };
+  }
+  if (method === "GET" && (match = path.match(/^\/projects\/([^/]+)$/))) {
+    return {
+      query: true,
+      action: "project.detail",
+      payload: { project_id: match[1] },
     };
   }
   if (
@@ -200,6 +220,13 @@ function route(
       payload: { ...body, id: match[2] },
     };
   }
+  if (method === "PATCH" && (match = path.match(/^\/projects\/([^/]+)$/))) {
+    return {
+      query: false,
+      action: "project.save",
+      payload: { ...body, id: match[1] },
+    };
+  }
   if (method === "PATCH" && path === "/proposal-parameters") {
     return { query: false, action: "proposal_parameters.save", payload: body };
   }
@@ -215,6 +242,7 @@ function route(
     "/payment-methods": "payment_method.save",
     "/category-map": "category_map.save",
     "/prospects": "prospect.create",
+    "/projects": "project.save",
   };
   if (method === "POST" && commands[path]) {
     return { query: false, action: commands[path], payload: body };

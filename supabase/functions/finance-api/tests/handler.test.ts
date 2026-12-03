@@ -338,3 +338,38 @@ Deno.test("payment method and category routes map to their v1 actions", async ()
     seen.join(","),
   );
 });
+
+Deno.test("project, signed contract and pendency routes map to their actions", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    const p = body.p_payload ?? {};
+    seen.push(`${body.p_action}:${p.id ?? p.project_id ?? p.proposal_id ?? ""}`);
+    return Response.json({ data: { rows: [] }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  const id = "55555555-5555-4555-8555-555555555555";
+  const calls: [string, string, unknown][] = [
+    [`/proposals/${id}/financial-draft`, "GET", undefined],
+    ["/projects", "GET", undefined],
+    [`/projects/${id}`, "GET", undefined],
+    ["/signed-contracts", "GET", undefined],
+    ["/pendencies", "GET", undefined],
+    ["/projects", "POST", { name: "Pré-produção" }],
+    [`/projects/${id}`, "PATCH", { expected_version: 1, notes: "x" }],
+  ];
+  for (const [path, method, body] of calls) {
+    const response = await handler(
+      request(path, method, body, method === "GET" ? {} : { "idempotency-key": `fixture-project-${seen.length}` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") ===
+      `proposal.financial_draft:${id},projects:,project.detail:${id},signed.contracts:,pendencies:,project.save:,project.save:${id}`,
+    seen.join(","),
+  );
+});
