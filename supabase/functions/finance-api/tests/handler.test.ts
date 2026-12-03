@@ -64,6 +64,12 @@ Deno.test("preflight has a restricted origin and no credentials", async () => {
       options.allowedOrigins[0],
   );
   assert(!response.headers.has("access-control-allow-credentials"));
+  // supabase.functions.invoke (src/lib/financeApi.ts) always sends X-Client-Info.
+  assert(
+    response.headers.get("access-control-allow-headers")?.split(/,\s*/)
+      .includes("x-client-info"),
+    "preflight must allow x-client-info",
+  );
 });
 
 Deno.test("command forwards the user JWT and idempotency key, never a service credential", async () => {
@@ -268,4 +274,65 @@ Deno.test("upload authorization and idempotency precede XLSX processing", async 
     ),
   );
   assert(response.status === 403 && calls === 2);
+});
+
+Deno.test("registry delete routes map to chart.delete and bank.account.delete with the path id", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    assert(body.p_payload.id === "33333333-3333-4333-8333-333333333333");
+    assert(body.p_payload.expected_version === 2);
+    seen.push(body.p_action);
+    return Response.json({ data: { deleted: true }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  for (const base of ["chart-of-accounts", "bank-accounts"]) {
+    const response = await handler(
+      request(
+        `/${base}/33333333-3333-4333-8333-333333333333/delete`,
+        "POST",
+        { expected_version: 2 },
+        { "idempotency-key": `fixture-delete-${base}` },
+      ),
+    );
+    assert(response.status === 200, `status ${response.status}`);
+  }
+  assert(seen.join(",") === "chart.delete,bank.account.delete", seen.join(","));
+});
+
+Deno.test("payment method and category routes map to their v1 actions", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    seen.push(`${body.p_action}:${body.p_payload?.id ?? ""}`);
+    return Response.json({ data: { rows: [] }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  const id = "44444444-4444-4444-8444-444444444444";
+  const calls: [string, string, unknown][] = [
+    ["/payment-methods", "GET", undefined],
+    ["/category-accounts", "GET", undefined],
+    ["/payment-methods", "POST", { name: "Pix" }],
+    [`/payment-methods/${id}`, "PATCH", { expected_version: 1 }],
+    [`/payment-methods/${id}/delete`, "POST", { expected_version: 1 }],
+    [`/category-accounts/${id}`, "PATCH", { expected_version: 1, account_id: null }],
+    ["/category-map", "POST", { product_type: "service", category_key: null }],
+  ];
+  for (const [path, method, body] of calls) {
+    const response = await handler(
+      request(path, method, body, method === "GET" ? {} : { "idempotency-key": `fixture-${method}-${seen.length}` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") ===
+      `payment.methods:,category.accounts:,payment_method.save:,payment_method.save:${id},payment_method.delete:${id},category_account.save:${id},category_map.save:`,
+    seen.join(","),
+  );
 });

@@ -113,6 +113,8 @@ function route(
     "/bank-lines": "bank.lines",
     "/branches": "branches",
     "/settings": "settings",
+    "/payment-methods": "payment.methods",
+    "/category-accounts": "category.accounts",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -183,11 +185,17 @@ function route(
   }
   if (
     method === "PATCH" &&
-    (match = path.match(/^\/(chart-of-accounts|bank-accounts)\/([^/]+)$/))
+    (match = path.match(/^\/(chart-of-accounts|bank-accounts|payment-methods|category-accounts)\/([^/]+)$/))
   ) {
+    const saveActions: Record<string, string> = {
+      "chart-of-accounts": "chart.save",
+      "bank-accounts": "bank.account.save",
+      "payment-methods": "payment_method.save",
+      "category-accounts": "category_account.save",
+    };
     return {
       query: false,
-      action: match[1] === "bank-accounts" ? "bank.account.save" : "chart.save",
+      action: saveActions[match[1]],
       payload: { ...body, id: match[2] },
     };
   }
@@ -200,6 +208,8 @@ function route(
     "/exports": "export.create",
     "/chart-of-accounts": "chart.save",
     "/bank-accounts": "bank.account.save",
+    "/payment-methods": "payment_method.save",
+    "/category-map": "category_map.save",
     "/prospects": "prospect.create",
   };
   if (method === "POST" && commands[path]) {
@@ -258,6 +268,9 @@ function route(
     [/^\/bank-imports\/([^/]+)\/confirm$/, "bank.queue", "batch_id"],
     [/^\/bank-lines\/([^/]+)\/matches$/, "bank.match", "line_id"],
     [/^\/matches\/([^/]+)\/undo$/, "bank.undo", "match_id"],
+    [/^\/chart-of-accounts\/([^/]+)\/delete$/, "chart.delete", "id"],
+    [/^\/bank-accounts\/([^/]+)\/delete$/, "bank.account.delete", "id"],
+    [/^\/payment-methods\/([^/]+)\/delete$/, "payment_method.delete", "id"],
   ];
   if (method === "POST") {
     for (const [pattern, action, key] of patterns) {
@@ -297,7 +310,8 @@ export function createHandler(
       headers.set("Access-Control-Allow-Origin", origin);
       headers.set(
         "Access-Control-Allow-Headers",
-        "authorization, apikey, content-type, idempotency-key",
+        // x-client-info: supabase-js sends it on every functions.invoke call.
+        "authorization, apikey, content-type, idempotency-key, x-client-info",
       );
       headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS");
       headers.set(

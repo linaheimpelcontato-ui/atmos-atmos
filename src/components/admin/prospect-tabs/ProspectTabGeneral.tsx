@@ -73,6 +73,7 @@ export default function ProspectTabGeneral({ prospect, stages, segment, onUpdate
     seller_id: "",
     segment: "b2c",
     city: "",
+    fiscal_address: "",
   });
   const [priorityScore, setPriorityScore] = useState(3);
   const [sellers, setSellers] = useState<{ id: string; name: string }[]>([]);
@@ -118,6 +119,7 @@ export default function ProspectTabGeneral({ prospect, stages, segment, onUpdate
         seller_id: prospect.seller_id ?? "",
         segment: prospect.segment ?? segment,
         city: prospect.city ?? "",
+        fiscal_address: prospect.fiscal_address ?? "",
       });
       setPriorityScore(priorityToScore(prospect.priority));
     }
@@ -154,6 +156,7 @@ export default function ProspectTabGeneral({ prospect, stages, segment, onUpdate
       seller_id: form.seller_id || null,
       segment: form.segment,
       city: form.city || null,
+      fiscal_address: form.fiscal_address.trim() || null,
     });
   };
 
@@ -345,6 +348,11 @@ export default function ProspectTabGeneral({ prospect, stages, segment, onUpdate
         <div className="space-y-2">
           <Label htmlFor="prospect-city" className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Localização (Cidade)</Label>
           <Input id="prospect-city" value={form.city} onChange={e => set("city", e.target.value)} placeholder="Ex: São Paulo" className="h-12 rounded-xl border-admin-border/60 bg-white font-medium" />
+        </div>
+
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor="prospect-fiscal-address" className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Endereço fiscal</Label>
+          <Input id="prospect-fiscal-address" value={form.fiscal_address} onChange={e => set("fiscal_address", e.target.value)} placeholder="Rua, número, bairro, cidade/UF, CEP (para a nota fiscal)" className="h-12 rounded-xl border-admin-border/60 bg-white font-medium" />
         </div>
 
         <div className="space-y-2">

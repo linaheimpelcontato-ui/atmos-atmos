@@ -1514,6 +1514,7 @@ export type Database = {
       }
       prospects: {
         Row: {
+          fiscal_address: string | null
           annual_volume: number | null
           birth_date: string | null
           brazil_destinations: string | null
@@ -1557,6 +1558,7 @@ export type Database = {
           website: string | null
         }
         Insert: {
+          fiscal_address?: string | null
           annual_volume?: number | null
           birth_date?: string | null
           brazil_destinations?: string | null
@@ -1600,6 +1602,7 @@ export type Database = {
           website?: string | null
         }
         Update: {
+          fiscal_address?: string | null
           annual_volume?: number | null
           birth_date?: string | null
           brazil_destinations?: string | null

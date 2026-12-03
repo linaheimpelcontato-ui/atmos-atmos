@@ -41,3 +41,6 @@ public/assets/produtos/
 backend/.local/
 backend/.venv/
 backend/**/__pycache__/
+
+# Claude Code (pessoal)
+.claude/settings.local.json

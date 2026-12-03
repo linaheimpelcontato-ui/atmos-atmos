@@ -46,6 +46,17 @@ describe("client classification inside a dialog", () => {
     expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ city: null }));
   });
 
+  it("edits the client's fiscal address (decisão #7) and clears it to null", () => {
+    const onUpdate = renderForm();
+    const address = screen.getByRole("textbox", { name: "Endereço fiscal" });
+    fireEvent.change(address, { target: { value: "Rua A, 1, Centro, Alto Paraíso de Goiás/GO" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ fiscal_address: "Rua A, 1, Centro, Alto Paraíso de Goiás/GO" }));
+    fireEvent.change(address, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ fiscal_address: null }));
+  });
+
   it("can submit a legacy client with no city", () => {
     const onUpdate = renderForm();
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));

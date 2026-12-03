@@ -33,7 +33,40 @@ export type Supplier = {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  // Dados fiscais (decisão #7). NULL = a verificar.
+  person_type?: "PF" | "PJ" | null;
+  legal_name?: string | null;
+  cpf?: string | null;
+  city?: string | null;
+  fiscal_address?: string | null;
+  issues_invoice?: boolean | null;
+  document_required?: boolean | null;
+  /** Calculado no banco: CPF/CNPJ do titular da conta ≠ do fornecedor. */
+  bank_third_party?: boolean | null;
 };
+
+/** Dados bancários do fornecedor: tabela própria, só administrador completo lê e grava. */
+export type SupplierBankAccount = {
+  supplier_id: string;
+  holder_name: string | null;
+  holder_document: string | null;
+  bank_name: string | null;
+  bank_agency: string | null;
+  bank_account: string | null;
+  account_kind: string | null;
+  pix_key_type: string | null;
+  pix_key: string | null;
+};
+
+const docDigits = (v?: string | null) => (v ?? "").replace(/\D/g, "");
+
+/** Mesmo critério do banco: sem documento do titular ou do fornecedor → null (a verificar). */
+export function isThirdPartyAccount(cpf?: string | null, cnpj?: string | null, holderDocument?: string | null): boolean | null {
+  const holder = docDigits(holderDocument);
+  const own = [docDigits(cpf), docDigits(cnpj)].filter(Boolean);
+  if (!holder || own.length === 0) return null;
+  return !own.includes(holder);
+}
 
 export type ProductVariation = {
   id: string;
