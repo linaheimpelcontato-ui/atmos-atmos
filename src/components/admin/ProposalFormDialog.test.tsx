@@ -21,9 +21,11 @@ vi.mock("@/lib/financeApi", async importOriginal => ({
   financeApiCommand: mocks.command,
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
-vi.mock("@/components/admin/ProposalCostChecklist", () => ({ default: () => null, ProposalCostChecklistButton: () => null }));
 
-beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
+});
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.command.mockResolvedValue({ id: "local-proposal", version: 1 });
@@ -119,6 +121,31 @@ describe("proposal editor scrolling and exit", () => {
     for (const field of ["status", "contract_status", "payment_status", "subtotal", "total"]) expect(sent).not.toHaveProperty(field);
     expect(mocks.rpc).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("sends general trip items (day 0) with client visibility and cost validation", async () => {
+    mount();
+    fireEvent.change(titleInput(), { target: { value: "Itens gerais" } });
+    const service = screen.getByRole("textbox", { name: "Valor do serviço por pessoa/dia" });
+    fireEvent.change(service, { target: { value: "100" } });
+    fireEvent.blur(service);
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar item geral" }));
+    const name = screen.getByPlaceholderText("Nome do item");
+    fireEvent.change(name, { target: { value: "Seguro aventura" } });
+    fireEvent.blur(name);
+    const cost = screen.getByRole("textbox", { name: "Custo unitário do item geral" });
+    fireEvent.change(cost, { target: { value: "35" } });
+    fireEvent.blur(cost);
+    const general = screen.getByRole("button", { name: "Remover item geral" }).closest("div")!.parentElement!;
+    fireEvent.click(within(general).getByRole("checkbox", { name: "Mostrar ao cliente" }));
+    fireEvent.click(within(general).getByRole("checkbox", { name: "Custo validado" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalled());
+    const items = mocks.command.mock.calls[0][1].items;
+    expect(items).toEqual([expect.objectContaining({
+      day_number: 0, category: "Itens gerais", item_name: "Seguro aventura", quantity: 1,
+      cost_price: 35, value: 0, show_to_client: false, cost_validation: "new",
+    })]);
   });
 
   it("keeps the editor and entered values when saving fails", async () => {

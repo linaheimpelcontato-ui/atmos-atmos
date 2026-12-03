@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { 
   InlinePrice, InlineText, InlineNumber, InlineSelect,
-  getProductRegion, getProductSubcategory, regionLabels, difficultyLabels, seasonalityLabels 
+  getProductRegion, getProductSubcategory, regionLabels, difficultyLabels, seasonalityLabels ,
+  pricingTypeLabels,
 } from "./shared";
 import { type Product, type ColumnKey, type UpdatePayload } from "./shared";
 
@@ -163,7 +164,7 @@ export function ProductTableRow({
         return (
           <InlineSelect 
             value={vars.pricingType || "por_pessoa"} 
-            options={{ por_pessoa: "Por Pessoa", total: "Valor Total" }} 
+            options={pricingTypeLabels} 
             onSave={(v) => onUpdateVariables(p.id, { pricingType: v })} 
           />
         );

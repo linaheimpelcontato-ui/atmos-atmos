@@ -162,6 +162,16 @@ export const serviceTypeLabels: Record<string, string> = {
   drone: "Registro Drone",
   transfer: "Transfer",
   especial: "Especial",
+  extra: "Serviço Extra",
+};
+
+// "Como cobrar" (§5.14 item 2.1, decisão #10): define a quantidade da linha na proposta.
+// "total" é o antigo "Valor total" = por grupo.
+export const pricingTypeLabels: Record<string, string> = {
+  por_pessoa: "Por pessoa",
+  total: "Por grupo",
+  por_dia: "Por dia",
+  por_pessoa_dia: "Por pessoa/dia",
 };
 
 // Tipos que têm tabs dedicadas com componentes específicos
@@ -398,7 +408,7 @@ export const seasonalityLabels: Record<string, string> = {
 };
 
 export const PRICING_TYPE_FIELDS: FieldDef[] = [
-  { key: "pricingType", label: "Tipo de Preço", type: "select", options: { por_pessoa: "Por Pessoa", total: "Valor Total" } },
+  { key: "pricingType", label: "Tipo de Preço", type: "select", options: pricingTypeLabels },
   { key: "limitPeople", label: "Limite de Pessoas", type: "number" },
 ];
 

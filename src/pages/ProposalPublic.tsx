@@ -412,8 +412,9 @@ export default function ProposalPublic() {
       setProposal(finalProp);
       proposalIdRef.current = finalProp.id;
 
+      // Itens gerais da viagem (dia 0) não viram um "Dia 0" no roteiro; onde mostrá-los fica para a Etapa 2.4 (§5.14 item 8).
       const sortedItems = (finalProp.proposal_day_items || [])
-        .slice()
+        .filter((item) => item.day_number > 0)
         .sort((a, b) => {
           if (a.day_number !== b.day_number) return a.day_number - b.day_number;
           return (a.item_index || 0) - (b.item_index || 0);

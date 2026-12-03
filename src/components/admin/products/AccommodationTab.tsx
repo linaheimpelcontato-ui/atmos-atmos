@@ -5,7 +5,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Product, UpdatePayload, ProductTable, InlinePrice, InlineText, InlineNumber, InlineSelect,
   regionLabels, SupplierCombobox, buildExtractors, type Supplier, type ColumnDef,
-  getProductRegion, getProductSubcategory
+  getProductRegion, getProductSubcategory,
+  pricingTypeLabels,
 } from "./shared";
 import { ProductImageCell } from "./ProductImageCell";
 import { useSmartFilters } from "@/components/admin/SmartTableHead";
@@ -113,7 +114,7 @@ function AccommodationRow({
         <InlineNumber value={(vars.comissao as number) || 0} onSave={(v) => saveVar("comissao", v)} suffix="%" inputClassName="w-16" />
       </td>
       <td className="p-3">
-        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={{ por_pessoa: "Por Pessoa", total: "Total" }} onSave={(v) => saveVar("pricingType", v)} />
+        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={pricingTypeLabels} onSave={(v) => saveVar("pricingType", v)} />
       </td>
       <td className="p-3">
         <InlineNumber value={(vars.limitPeople as number) || 0} onSave={(v) => saveVar("limitPeople", v)} inputClassName="w-14" />
@@ -147,7 +148,7 @@ const columnDefs: ColumnDef[] = [
   { label: "Instagram", sortKey: "_instagram", valueExtractor: (r: any) => (r.variables?.instagram as string) || "" },
   { label: "Site", sortKey: "_site", valueExtractor: (r: any) => (r.variables?.site as string) || "" },
   { label: "Comissão (%)", sortKey: "_comissao", valueExtractor: (r: any) => (r.variables?.comissao as number) || 0 },
-  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: { por_pessoa: "Por Pessoa", total: "Total" } },
+  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: pricingTypeLabels },
   { label: "Limite", sortKey: "_limitPeople", valueExtractor: (r: any) => (r.variables?.limitPeople as number) || 0 },
   { label: "Custo (R$)", sortKey: "cost_price" },
   { label: "Venda (R$)", sortKey: "unit_price" },

@@ -77,9 +77,9 @@ DO $$ DECLARE f record;r jsonb;d jsonb;items jsonb;payload jsonb;old_items jsonb
  PERFORM pg_temp.check_true(r->>'default_tax_percent'='11.00' AND r->>'min_profit_percent'='20.00','parâmetros semeados: '||r::text);
  r:=public.finance_command_v1('proposal_parameters.save',jsonb_build_object('expected_version',(r->>'version')::bigint,'min_profit_percent','25'),'pc-params-1');
  PERFORM pg_temp.check_true(r#>>'{data,min_profit_percent}'='25.00','lucro mínimo alterado: '||r::text);
- r:=public.finance_command_v1('proposal_parameters.save',jsonb_build_object('expected_version',1,'min_profit_percent','30'),'pc-params-stale');
+ r:=public.finance_command_v1('proposal_parameters.save',jsonb_build_object('expected_version',(SELECT finance_version-1 FROM public.finance_proposal_parameters),'min_profit_percent','30'),'pc-params-stale');
  PERFORM pg_temp.check_true(r#>>'{error,code}'='VERSION_CONFLICT','versão antiga recusada: '||r::text);
- r:=public.finance_command_v1('proposal_parameters.save',jsonb_build_object('expected_version',2,'default_tax_percent','100'),'pc-params-bad');
+ r:=public.finance_command_v1('proposal_parameters.save',jsonb_build_object('expected_version',(SELECT finance_version FROM public.finance_proposal_parameters),'default_tax_percent','100'),'pc-params-bad');
  PERFORM pg_temp.check_true(r#>>'{error,code}'='INVALID_REQUEST','imposto inválido recusado: '||r::text);
  PERFORM pg_temp.check_true((SELECT min_profit_percent=25 FROM public.finance_proposal_parameters),'editor lê os parâmetros direto');
 END $$;

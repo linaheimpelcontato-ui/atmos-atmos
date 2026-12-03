@@ -1,4 +1,3 @@
-import { assertVerifiedCostIdentity, verifiedCheckForCell, type CostIdentity, type CostCheck } from "@/lib/verifiedCostIdentity";
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
 import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
@@ -23,7 +22,6 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import ProposalCostChecklist, { ProposalCostChecklistButton } from "@/components/admin/ProposalCostChecklist";
 import ManualWishlistForm from "@/components/admin/ManualWishlistForm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -40,6 +38,7 @@ import { addDays, format, parse, isValid, eachDayOfInterval, differenceInDays } 
 import { ptBR } from "date-fns/locale";
 import ProposalAccommodationsSection, { calcAccommodationTotals, getAccommodationVariants, type ProposalAccommodation, type ProposalRoom } from "@/components/admin/proposals/ProposalAccommodationsSection";
 import { normalizeRoomConfigs } from "@/components/admin/products/RoomModalitiesEditor";
+import { pricingTypeLabels } from "@/components/admin/products/shared";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
 // Formatos aceitos pela finance-api: valor unitário com até 8 casas, % com até 2.
@@ -192,7 +191,36 @@ type DayItem = {
   vehicle_type?: string;
   qty: number;
   supplier_id?: string | null;
+  // Etapa 2.2 (decisão #10)
+  show_to_client?: boolean; // Mostrar ao cliente (padrão = produto Ativo)
+  account_id?: string | null; // conta do plano (itens gerais)
+  validated_at?: string | null; // custo validado (gravado no item)
+  validation_change?: "new" | "clear"; // pedido ao servidor no próximo salvamento
 };
+
+// Itens gerais da viagem (§5.14 4.1) = itens com dia 0.
+const GENERAL_DAY = 0;
+const GENERAL_CATEGORY = "Itens gerais";
+const LODGING_CATEGORY = "Hospedagens";
+const itemPlace = (c: { day_number: number }) => c.day_number === GENERAL_DAY ? "Itens gerais" : `D${c.day_number}`;
+// "Como cobrar" do catálogo (decisão #10): por pessoa, por grupo ("total"), por dia, por pessoa/dia.
+const pricingTypeOf = (product: any): string => {
+  const pt = product?.variables?.pricingType as string | undefined;
+  if (pt) return pt;
+  return product?.category === "transfer" || product?.category === "drone" ? "total" : "por_pessoa";
+};
+const chargeQty = (pricingType: string, people: number, days: number, general: boolean) => {
+  const p = Math.max(people, 1);
+  if (pricingType === "total") return 1;
+  if (pricingType === "por_dia") return general ? Math.max(days, 1) : 1;
+  if (pricingType === "por_pessoa_dia") return general ? p * Math.max(days, 1) : p;
+  return p;
+};
+// Linha "por grupo" antiga: valor dividido pelo grupo (qtd = pessoas). As novas usam qtd 1.
+const isLegacyGroupSplit = (cell: { qty: number }) => (cell.qty || 1) > 1;
+// Colunas da linha do orçamento: Produto · Variação · Qtd · Custo un. · Venda un. · Custo total · Venda total · Lucro · NF · Cliente · ✓
+const LINE_COLS = "grid-cols-[minmax(150px,1.3fr)_minmax(120px,1fr)_52px_100px_108px_88px_88px_100px_30px_30px_30px]";
+const pctLabel = (pct: number | null) => pct == null ? "—" : `${pct.toFixed(1).replace(".", ",")}%`;
 
 type CostItem = {
   id?: string;
@@ -306,6 +334,7 @@ const newDayItem = (dayNum: number, cat: string, itemIdx: number, numPeople: num
   item_name: "", value: 0, cost: 0, comissao: 0, value_text: "", description: "",
   catalog_item_id: null, variation_id: null, item_index: itemIdx, qty: numPeople,
   _uid: Math.random().toString(36).substr(2, 9),
+  show_to_client: true, account_id: null, validated_at: null,
 });
 
 // ─── Sortable Item Component ──────────────────────────────────────
@@ -447,7 +476,6 @@ export default function ProposalFormDialog({
   const [storedCalc, setStoredCalc] = useState<{ version: CalculationVersion; locked: boolean; status: string; total: number } | null>(null);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [grid, setGrid] = useState<DayItem[]>([]);
-  const [originalCostItems, setOriginalCostItems] = useState<CostIdentity[]>([]);
   const [identityLoadedFor, setIdentityLoadedFor] = useState<string | null>(null);
   const [newCategory, setNewCategory] = useState("");
   const [language, setLanguage] = useState("pt");
@@ -457,7 +485,8 @@ export default function ProposalFormDialog({
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [openDays, setOpenDays] = useState<Record<number, boolean>>({});
   const [itineraryType, setItineraryType] = useState<"personalizado" | "pronto">("personalizado");
-  const [costCheckOpen, setCostCheckOpen] = useState(false);
+  const [onlyPendingValidation, setOnlyPendingValidation] = useState(false);
+  const [pendingValidationConfirm, setPendingValidationConfirm] = useState(false);
   const [selectedItineraryId, setSelectedItineraryId] = useState<string | null>(null);
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
   const [wishlistSheetOpen, setWishlistSheetOpen] = useState(false);
@@ -483,7 +512,7 @@ export default function ProposalFormDialog({
   const [partnerCommission, setPartnerCommission] = useState(0);
   const [costItems, setCostItems] = useState<CostItem[]>([]);
   const [costAccounts, setCostAccounts] = useState<{ id: string; code: string; name: string }[]>([]);
-  const [costSuppliers, setCostSuppliers] = useState<{ id: string; name: string; is_active?: boolean }[]>([]);
+  const [costSuppliers, setCostSuppliers] = useState<{ id: string; name: string; is_active?: boolean; issues_invoice?: boolean | null }[]>([]);
 
   const [atmosService, setAtmosService] = useState<AtmosService>({
     price_per_person_day: 0,
@@ -554,10 +583,29 @@ export default function ProposalFormDialog({
     db.from("chart_of_accounts").select("id, code, name").eq("is_active", true).order("code").then(({ data }: any) => {
       setCostAccounts(data || []);
     });
-    db.from("suppliers").select("id, name, is_active").order("name").then(({ data }: any) => {
+    db.from("suppliers").select("id, name, is_active, issues_invoice").order("name").then(({ data }: any) => {
       setCostSuppliers(data || []);
     });
   }, []);
+
+  // Conta padrão pela categoria do produto (Configurações → Contas por categoria).
+  const { data: categoryAccountMap = new Map<string, string | null>() } = useQuery({
+    queryKey: ["finance-category-account-map"],
+    queryFn: async () => {
+      const [{ data: map }, { data: cats }] = await Promise.all([
+        db.from("finance_product_category_map").select("product_type, product_category, category_key"),
+        db.from("finance_category_accounts").select("key, account_id"),
+      ]);
+      const accountByKey = new Map<string, string | null>((cats || []).map((c: any) => [c.key, c.account_id]));
+      return new Map<string, string | null>((map || []).map((m: any) => [`${m.product_type}|${m.product_category || ""}`, accountByKey.get(m.category_key) ?? null]));
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const defaultAccountFor = (product: any): string | null => {
+    if (!product) return null;
+    const key = `${product.type}|${product.type === "service" ? (product.category || "") : ""}`;
+    return categoryAccountMap.get(key) ?? null;
+  };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: guides = [] } = useQuery<any[]>({
@@ -593,17 +641,6 @@ export default function ProposalFormDialog({
     }
   }, [startDate, endDate]);
 
-  // Cost checks — used to resolve effective cost (validated actual_cost vs catalog cost)
-  const { data: costChecks = [], isPending: costChecksPending, error: costChecksError } = useQuery<CostCheck[]>({
-    queryKey: ["cost-checks", proposalId],
-    enabled: !!proposalId,
-    queryFn: async () => {
-      const { data, error } = await db.from("proposal_cost_checks").select("*").eq("proposal_id", proposalId);
-      if (error) throw error;
-      return (data || []) as any[];
-    },
-  });
-
   const toggleFeedbackResolved = async (feedbackId: string, resolved: boolean) => {
     await db.from("proposal_feedback").update({ is_resolved: resolved }).eq("id", feedbackId);
     qc.invalidateQueries({ queryKey: ["proposal-feedback-messages", proposalId] });
@@ -617,32 +654,8 @@ export default function ProposalFormDialog({
     return m;
   }, [guideWaterfallPrices]);
 
-  const costIdentityGrid = useMemo(() => grid.map(c => ({ ...c, vehicle_type: dayVehicleType[c.day_number] || "carroTurista" })), [grid, dayVehicleType]);
-  const costIdentityError = useMemo(() => {
-    try { assertVerifiedCostIdentity(originalCostItems, costIdentityGrid, costChecks); return null; }
-    catch (error) { return (error as Error).message; }
-  }, [originalCostItems, costIdentityGrid, costChecks]);
-
   const getEffectiveCost = useCallback((cell: DayItem) => {
-    // 1. Checklist verified → definitive source of truth
-    const check = verifiedCheckForCell({ ...cell, vehicle_type: dayVehicleType[cell.day_number] || "carroTurista" }, originalCostItems, costIdentityGrid, costChecks);
-    if (check) {
-      // For "total" pricing items, actual_cost is the group total
-      // Normalize to per-unit so downstream code (× qty) works correctly
-      if (cell.catalog_item_id) {
-        const product = catalogItems.find((c: any) => c.id === cell.catalog_item_id);
-        if (product) {
-          const vars = (product.variables || {}) as Record<string, unknown>;
-          const isTransferOrDrone = product.category === "transfer" || product.category === "drone";
-          const pricingType = (vars.pricingType as string) || (isTransferOrDrone ? "total" : "");
-          if (pricingType === "total" && (cell.qty || 1) > 0) {
-            return (Number(check.actual_cost) / (cell.qty || 1));
-          }
-        }
-      }
-      return Number(check.actual_cost);
-    }
-
+    // Validação de custo agora fica no próprio item (decisão #10): não existe "custo real" separado.
     // 2. Proposal's own cost → source of truth for existing proposals
     const savedCost = recordedCost(cell.cost);
     if (savedCost !== undefined) return savedCost;
@@ -689,7 +702,7 @@ export default function ProposalFormDialog({
 
     // 4. Final fallback
     return cell.cost;
-  }, [costChecks, originalCostItems, costIdentityGrid, catalogItems, gwpMap, dayVehicleType, numPeople, grid]);
+  }, [catalogItems, gwpMap, dayVehicleType, numPeople, grid]);
 
   // Build lookup: productId → Set of guideIds that serve it
   const waterfallGuideMap = useMemo(() => {
@@ -740,7 +753,7 @@ export default function ProposalFormDialog({
       setStartDate(""); setEndDate("");
       setDiscountPercent(0); setDiscountFixed(0); setTaxPercent(Number(proposalParams?.default_tax_percent ?? 0)); setStoredCalc(null); setFinanceVersion(null); setLoadedLifecycle(null);
       setCategories(DEFAULT_CATEGORIES);
-      setGrid([]); setOriginalCostItems([]); setDayVehicleType({});
+      setGrid([]); setDayVehicleType({});
       setPartnerCommission(0);
       setLanguage("pt"); setShareToken(null); setSavedSlug(null); setCopied(false);
       setCostItems([]);
@@ -803,14 +816,13 @@ export default function ProposalFormDialog({
         toast({ title: "Não foi possível carregar a identidade dos itens", description: "Reabra a proposta antes de salvar.", variant: "destructive" });
         return;
       }
-      setOriginalCostItems(dayItems.map((d: any) => ({ ...d })));
       setIdentityLoadedFor(proposalId);
       if (dayItems.length === 0) { setGrid([]); setDayVehicleType({}); }
       if (dayItems.length > 0) {
         const cats = [...new Set(dayItems.map((d: any) => d.category))] as string[];
         // Map legacy categories to new names
         const mappedCats = cats.map((c) => LEGACY_CATEGORY_MAP[c] || c);
-        const merged = [...new Set([...mappedCats, ...DEFAULT_CATEGORIES])];
+        const merged = [...new Set([...mappedCats, ...DEFAULT_CATEGORIES])].filter(c => c !== GENERAL_CATEGORY);
         setCategories(merged);
         const vtMap: Record<number, string> = {};
         dayItems.forEach((d: any) => {
@@ -837,6 +849,9 @@ export default function ProposalFormDialog({
           vehicle_type: d.vehicle_type || undefined,
           qty: d.quantity || 1,
           supplier_id: d.supplier_id || null,
+          show_to_client: d.show_to_client !== false,
+          account_id: d.account_id || null,
+          validated_at: d.cost_validated_at || null,
         }));
         gridJustLoadedRef.current = true;
         // Detect manually-edited values: compare saved value vs catalog expected value
@@ -972,6 +987,13 @@ export default function ProposalFormDialog({
     let limitWarning = false;
     setGrid((g) =>
       g.map((cell) => {
+        const product = cell.catalog_item_id ? catalogItems.find((c: any) => c.id === cell.catalog_item_id) : null;
+        const general = cell.day_number === GENERAL_DAY;
+        // Quantidade segue "Como cobrar": por grupo e por dia não mudam com o grupo; item geral livre fica como está.
+        if (product && cell.category !== "Guia ATMOS" && !(isTotalCostResolver(cell) && isLegacyGroupSplit(cell) && !general)) {
+          return { ...cell, qty: chargeQty(pricingTypeOf(product), numPeople, numDays, general) };
+        }
+        if (!product && general) return cell;
         const skipQtySync = cell.category === "Guia ATMOS";
         const updated = skipQtySync ? { ...cell } : { ...cell, qty: numPeople };
 
@@ -1047,6 +1069,25 @@ export default function ProposalFormDialog({
     setPrevNumPeople(numPeople);
   }, [numPeople, catalogItems]);
 
+  // Itens gerais cobrados por dia ou por pessoa/dia acompanham o nº de dias.
+  useEffect(() => {
+    setGrid((g) => {
+      let changed = false;
+      const next = g.map((cell) => {
+        if (cell.day_number !== GENERAL_DAY || !cell.catalog_item_id) return cell;
+        const product = catalogItems.find((c: any) => c.id === cell.catalog_item_id);
+        const pt = pricingTypeOf(product);
+        if (!product || (pt !== "por_dia" && pt !== "por_pessoa_dia")) return cell;
+        const qty = chargeQty(pt, numPeople, numDays, true);
+        if (qty === cell.qty) return cell;
+        changed = true;
+        return { ...cell, qty };
+      });
+      return changed ? next : g;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando muda o nº de dias
+  }, [numDays]);
+
   // ─── Cell operations ──────────────────────────────────────────────
   const updateCell = (dayNum: number, cat: string, itemIdx: number, patch: Partial<DayItem>, isUserEdit = false) => {
     setIsDirty(true);
@@ -1059,14 +1100,21 @@ export default function ProposalFormDialog({
         if (cell.day_number !== dayNum || cell.category !== cat || cell.item_index !== itemIdx) return cell;
         const updated = { ...cell, ...patch };
 
-        // When user manually changes qty on a "total" priced item, recalculate value & cost per new qty
-        if (isUserEdit && 'qty' in patch && cell.catalog_item_id && isTotalCostResolver(cell)) {
+        // When user manually changes qty on a legacy "total" priced item (valor dividido pelo grupo), recalculate value & cost per new qty
+        if (isUserEdit && 'qty' in patch && cell.catalog_item_id && isTotalCostResolver(cell) && isLegacyGroupSplit(cell) && cell.day_number !== GENERAL_DAY) {
           Object.assign(updated, resizeFixedPrice(cell.value, cell.cost, cell.qty, updated.qty));
 
           // If the user changed the qty of a total-priced item, they are essentially changing the group size
           if (updated.qty !== numPeople) {
             setTimeout(() => setNumPeople(updated.qty), 0);
           }
+        }
+        // Validação cai se mudar custo, produto, variação ou fornecedor (o servidor garante o mesmo).
+        const identityChanged = (["cost", "catalog_item_id", "variation_id", "supplier_id"] as const)
+          .some(k => k in patch && (k === "cost" ? Math.abs((Number(updated.cost) || 0) - (Number(cell.cost) || 0)) > 1e-9 : (updated[k] ?? null) !== (cell[k] ?? null)));
+        if (identityChanged && !("validation_change" in patch)) {
+          updated.validated_at = null;
+          updated.validation_change = undefined;
         }
         return updated;
       })
@@ -1223,27 +1271,13 @@ export default function ProposalFormDialog({
     const v = variations.find(x => x.id === vId);
     if (!v) return;
 
-    const vars = (product.variables || {}) as Record<string, unknown>;
-    const isTransferOrDrone = (product.category === "transfer" || product.category === "drone");
-    const pricingType = (vars.pricingType as string) || (isTransferOrDrone ? "total" : "");
-    
-    const unitPrice = Number(v.unit_price);
-    const costPrice = Number(v.cost_price) || 0;
-    
-    const saleValue = pricingType === "total" && numPeople > 0
-      ? (unitPrice / numPeople)
-      : unitPrice;
-    
-    const costValue = pricingType === "total" && numPeople > 0
-      ? (costPrice / numPeople)
-      : costPrice;
-
     const cleanName = v.name.split(" - R$")[0];
     updateCell(dayNum, cat, itemIdx, {
       variation_id: vId,
       item_name: cleanName,
-      value: saleValue,
-      cost: costValue,
+      value: Number(v.unit_price) || 0,
+      cost: Number(v.cost_price) || 0,
+      qty: chargeQty(pricingTypeOf(product), numPeople, numDays, dayNum === GENERAL_DAY),
       supplier_id: v.supplier_id || product.supplier_id
     });
   };
@@ -1274,7 +1308,7 @@ export default function ProposalFormDialog({
     if (cat === "Cachoeira/Ingressos") {
       const item = catalogItems.find((c: any) => c.id === catalogId);
       if (!item) return;
-      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: item.name, value: Number(item.unit_price), cost: Number(item.unit_price) });
+      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: item.name, value: Number(item.unit_price), cost: Number(item.unit_price), show_to_client: item.is_active !== false });
       // Recalculate guide prices for this day
       const guiaItems = grid.filter((c) => c.day_number === dayNum && c.category === "Guia ATMOS");
       guiaItems.forEach((gi) => {
@@ -1294,32 +1328,25 @@ export default function ProposalFormDialog({
     if (item) {
       // Handle variations if present
       const variations = (item.variables?.variations || []) as any[];
+      // Linha no padrão da §5.14 2.1: preço e custo unitários do cadastro; quantidade pelo "Como cobrar".
+      const general = dayNum === GENERAL_DAY;
+      const lineDefaults = {
+        qty: chargeQty(pricingTypeOf(item), numPeople, numDays, general),
+        show_to_client: item.is_active !== false,
+        ...(general ? { account_id: defaultAccountFor(item) } : {}),
+      };
       if (variations.length > 0) {
         const v = variations[0];
-        const vars = (item.variables || {}) as Record<string, unknown>;
-        const isTransferOrDrone = (item.category === "transfer" || item.category === "drone");
-        const pricingType = (vars.pricingType as string) || (isTransferOrDrone ? "total" : "");
-        
-        const unitPrice = Number(v.unit_price);
-        const costPrice = Number(v.cost_price) || 0;
-        
-        const saleValue = pricingType === "total" && numPeople > 0
-          ? (unitPrice / numPeople)
-          : unitPrice;
-        
-        const costValue = pricingType === "total" && numPeople > 0
-          ? (costPrice / numPeople)
-          : costPrice;
-
         const cleanName = v.name.split(" - R$")[0];
         updateCell(dayNum, cat, itemIdx, {
           catalog_item_id: catalogId,
           variation_id: v.id,
           item_name: cleanName,
-          value: saleValue,
-          cost: costValue,
+          value: Number(v.unit_price) || 0,
+          cost: Number(v.cost_price) || 0,
           comissao: Number(item.variables?.comissao) || 0,
-          supplier_id: v.supplier_id || item.supplier_id
+          supplier_id: v.supplier_id || item.supplier_id,
+          ...lineDefaults,
         });
         return;
       }
@@ -1331,20 +1358,12 @@ export default function ProposalFormDialog({
         return;
       }
 
-      const isTransferOrDrone = (item.category === "transfer" || item.category === "drone");
-      const pricingType = (vars.pricingType as string) || (isTransferOrDrone ? "total" : "");
-      const unitPrice = Number(item.unit_price);
-      const costPrice = Number(item.cost_price) || 0;
-      const costBase = costPrice;
-      const saleValue = pricingType === "total" && numPeople > 0
-        ? (unitPrice / numPeople)
-        : unitPrice;
-      const itemCost = pricingType === "total" && numPeople > 0
-        ? (costBase / numPeople)
-        : costBase;
-
       const comissao = Number(vars.comissao) || 0;
-      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: item.name, value: saleValue, cost: itemCost, comissao });
+      updateCell(dayNum, cat, itemIdx, {
+        catalog_item_id: catalogId, item_name: item.name, variation_id: null,
+        value: Number(item.unit_price) || 0, cost: Number(item.cost_price) || 0, comissao,
+        supplier_id: item.supplier_id || null, ...lineDefaults,
+      });
     }
   };
 
@@ -1482,30 +1501,6 @@ export default function ProposalFormDialog({
   // Base per person WITHOUT accommodation (for variant calculation)
   const basePerPerson = numPaying > 0 ? (afterDiscount + atmosRevenue) / numPaying : 0;
 
-  const catalogCostResolver = useCallback((item: DayItem) => {
-    // If it's a guide/GWP product
-    if (item.category === "Serviços") {
-      const waterfallId = getWaterfallForDay(item.day_number);
-      if (waterfallId) {
-        const gwp = gwpMap.get(`${item.catalog_item_id}__${waterfallId}`);
-        if (gwp) {
-          const vt = dayVehicleType[item.day_number] || "carroTurista";
-          return getGuidePrice(gwp, vt, item.qty);
-        }
-      }
-      return item.cost;
-    }
-    // For other items: look up cost_price from products table
-    if (item.catalog_item_id) {
-      const product = catalogItems.find((c: any) => c.id === item.catalog_item_id);
-      if (product) {
-        let cost = Number(product.cost_price) || 0;
-        return cost > 0 ? cost : item.cost;
-      }
-    }
-    return item.cost;
-  }, [catalogItems, dayVehicleType, gwpMap, getWaterfallForDay, getGuidePrice]);
-
   const isTotalCostResolver = useCallback((item: DayItem) => {
     if (!item.catalog_item_id) return false;
     const product = catalogItems.find((c: any) => c.id === item.catalog_item_id);
@@ -1514,21 +1509,6 @@ export default function ProposalFormDialog({
     const isTransferOrDrone = product.category === "transfer" || product.category === "drone";
     const pricingType = (vars.pricingType as string) || (isTransferOrDrone ? "total" : "");
     return pricingType === "total";
-  }, [catalogItems]);
-
-  const catalogSalePriceResolver = useCallback((item: DayItem) => {
-    if (!item.catalog_item_id) return Number(item.value || 0) * (item.qty || 1);
-    const product = catalogItems.find((c: any) => c.id === item.catalog_item_id);
-    if (!product) return Number(item.value || 0) * (item.qty || 1);
-    const vars = (product.variables || {}) as Record<string, unknown>;
-    const isTransferOrDrone = product.category === "transfer" || product.category === "drone";
-    const pricingType = (vars.pricingType as string) || (isTransferOrDrone ? "total" : "");
-    if (pricingType === "total") {
-      // Find variation price if it exists
-      const variation = (vars.variations as any[])?.find(v => v.id === (item as any).variation_id);
-      return variation ? (Number(variation.unit_price) || 0) : (Number(product.unit_price) || 0);
-    }
-    return Number(item.value || 0) * (item.qty || 1);
   }, [catalogItems]);
 
   // Preserve the full group amount; courtesies only change its distribution.
@@ -1607,12 +1587,49 @@ export default function ProposalFormDialog({
   const totalCostsWithTax = moneySum(totalCosts, taxValue);
   const atmosInsufficient = atmosRevenue < totalCostsWithTax && totalCostsWithTax > 0;
 
+  // ─── Validação de custo e linhas do orçamento (§5.14 itens 2.1 e 5) ──
+  const isFilledLine = (c: DayItem) => !!(c.catalog_item_id || c.item_name?.trim() || c.value > 0);
+  const isValidated = (c: DayItem) => c.validation_change === "new" || (!!c.validated_at && c.validation_change !== "clear");
+  const filledLines = grid.filter(isFilledLine);
+  const pendingValidation = filledLines.filter(c => !isValidated(c));
+  const toggleValidated = (c: DayItem, on: boolean) => updateCell(c.day_number, c.category, c.item_index,
+    on ? { validation_change: "new" } : { validation_change: "clear", validated_at: null });
+  // Preço/custo unitário do cadastro, para destacar quando a linha difere (guia fica de fora: tarifa própria).
+  const catalogUnit = (c: DayItem): { sale: number; cost: number } | null => {
+    if (!c.catalog_item_id || c.category === "Guia ATMOS") return null;
+    const product = catalogItems.find((x: any) => x.id === c.catalog_item_id);
+    if (!product) return null;
+    const variation = c.variation_id ? ((product.variables?.variations || []) as any[]).find(v => v.id === c.variation_id) : null;
+    let sale = Number(variation?.unit_price ?? product.unit_price) || 0;
+    let cost = Number(variation?.cost_price ?? product.cost_price) || 0;
+    if (product.type === "waterfall" && !cost) cost = sale;
+    if (pricingTypeOf(product) === "total" && isLegacyGroupSplit(c) && c.day_number !== GENERAL_DAY) { sale /= c.qty; cost /= c.qty; }
+    return { sale, cost };
+  };
+  const differs = (a: number, b: number) => b > 0 && Math.abs(a - b) > 0.005;
+  const lineFigures = (c: DayItem) => {
+    const unitCost = getEffectiveCost(c);
+    const revenue = lineTotal(c.value, c.qty);
+    const cost = lineTotal(unitCost, c.qty);
+    const profit = moneySum(revenue, -cost);
+    return { unitCost, revenue, cost, profit, pct: revenue > 0 ? (profit / revenue) * 100 : null };
+  };
+  const supplierIssuesInvoice = (c: DayItem): boolean | null => {
+    const product = c.catalog_item_id ? catalogItems.find((x: any) => x.id === c.catalog_item_id) : null;
+    const supplierId = c.supplier_id || product?.supplier_id || null;
+    if (!supplierId) return null;
+    const supplier = costSuppliers.find(x => x.id === supplierId);
+    return supplier?.issues_invoice ?? null;
+  };
+  const servicePerDay = moneyProduct(atmosService.price_per_person_day, numPeople);
+  const approvingWithPending = pendingValidation.length > 0 && (
+    (status === "approved" && loadedLifecycle?.status !== "approved")
+    || (!!contractStatus && ["sent", "signed"].includes(contractStatus) && contractStatus !== loadedLifecycle?.contract));
+
   // ─── Save ─────────────────────────────────────────────────────────
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (proposalId && (costChecksPending || costChecksError || identityLoadedFor !== proposalId)) throw new Error("Não foi possível validar as conferências de custo. Recarregue antes de salvar.");
-      // Validate the exact retained items before any effective-cost/payload calculation.
-      assertVerifiedCostIdentity(originalCostItems, costIdentityGrid.filter(c => c.value > 0 || c.item_name?.trim()), costChecks);
+      if (proposalId && identityLoadedFor !== proposalId) throw new Error("Os itens da proposta ainda não carregaram. Recarregue antes de salvar.");
       if (pricing.error) throw new Error(pricing.error);
       splitGroupTotal(nfBase, numPeople, numCourtesies);
       // Generate slug from title
@@ -1659,6 +1676,9 @@ export default function ProposalFormDialog({
         variation_id: c.variation_id || null, item_index: c.item_index,
         vehicle_type: dayVehicleType[c.day_number] || "carroTurista", quantity: c.qty,
         cost_price: unitAmount(getEffectiveCost(c)), commission_percent: percentAmount(c.comissao), supplier_id: c.supplier_id || null,
+        show_to_client: c.show_to_client !== false, account_id: c.account_id || null,
+        // Validação (decisão #10): "new" valida agora; null desmarca; omitido mantém se nada da identidade mudou.
+        ...(c.validation_change === "new" ? { cost_validation: "new" } : c.validation_change === "clear" ? { cost_validation: null } : {}),
       }));
       const costsPayload = costItems.filter(c => c.amount > 0 || c.description).map(c => ({
         id: c.id || crypto.randomUUID(), description: c.description, amount: money(c.amount), account_id: c.account_id || null,
@@ -1811,6 +1831,12 @@ export default function ProposalFormDialog({
     const dayItems = grid.filter((c) => c.day_number === dayNum).sort((a, b) => a.item_index - b.item_index);
     const filledCategories = [...new Set(dayItems.filter((it) => it.item_name || it.value > 0).map((it) => it.category))];
     const hasWaterfall = !!getWaterfallForDay(dayNum);
+    const dayFilled = dayItems.filter(isFilledLine);
+    const dayValidated = dayFilled.filter(isValidated).length;
+    const dayProfit = moneySum(servicePerDay, ...dayFilled.map(c => lineFigures(c).profit));
+    const dayDate = startDate ? addDays(parse(startDate, "yyyy-MM-dd", new Date()), dayNum - 1) : null;
+    const dayLodging = dayDate ? proposalAccommodations.filter(a => a.is_selected && a.checkin_date && a.checkout_date
+      && format(dayDate, "yyyy-MM-dd") >= a.checkin_date && format(dayDate, "yyyy-MM-dd") < a.checkout_date) : [];
 
     // Build blocks of consecutive same-category items
     type Block = { category: string; items: DayItem[] };
@@ -1895,13 +1921,17 @@ export default function ProposalFormDialog({
                     onApply={(targetDays) => targetDays.forEach(d => handleVehicleTypeChange(d, dayVehicleType[dayNum] || "carroTurista"))}
                   />
                 </div>
+                <div className="text-right text-[10px] tabular-nums leading-tight">
+                  <div className={dayProfit < 0 ? "text-destructive font-semibold" : "text-green-700 font-semibold"}>Lucro do dia {formatBRL(dayProfit)}</div>
+                  <div className={dayFilled.length > 0 && dayValidated < dayFilled.length ? "text-amber-700" : "text-muted-foreground"}>{dayValidated}/{dayFilled.length} validados</div>
+                </div>
                 <div className="text-right">
                   <Badge variant="outline" className="tabular-nums text-xs">
-                    Total: {formatBRL(dayTotal)}
+                    Total: {formatBRL(moneySum(dayTotal, servicePerDay))}
                   </Badge>
                   {numPeople > 1 && (
                     <div className="text-[10px] text-muted-foreground tabular-nums mt-0.5">
-                      {formatBRL((numPaying > 0 ? dayTotal / numPaying : 0))}/pessoa
+                      {formatBRL((numPaying > 0 ? moneySum(dayTotal, servicePerDay) / numPaying : 0))}/pagante
                     </div>
                   )}
                 </div>
@@ -1919,16 +1949,29 @@ export default function ProposalFormDialog({
                 onChange={(e) => setDayDescriptions(prev => ({ ...prev, [dayNum]: e.target.value }))}
               />
 
+              {dayItems.length > 0 && (
+                <div className={`grid ${LINE_COLS} gap-2 pl-6 pr-[34px] text-[10px] text-muted-foreground`}>
+                  <span>Produto</span><span>Variação / detalhe</span><span className="text-center">Qtd</span>
+                  <span className="text-right">Custo un.</span><span className="text-right">Venda un.</span>
+                  <span className="text-right">Custo total</span><span className="text-right">Venda total</span><span className="text-right">Lucro</span>
+                  <span className="text-center" title="Fornecedor emite NF">NF</span>
+                  <span className="text-center" title="Mostrar ao cliente">Cliente</span>
+                  <span className="text-center" title="Custo validado">✓</span>
+                </div>
+              )}
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                 <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
                   {blocks.map((block, blockIdx) => {
                     const cat = block.category;
-                    const cellItems = block.items;
+                    const allBlockItems = block.items;
+                    const cellItems = onlyPendingValidation ? allBlockItems.filter(c => isFilledLine(c) && !isValidated(c)) : allBlockItems;
+                    if (cellItems.length === 0) return null;
                     const isGuia = cat === "Guia ATMOS";
                     const catCatalog = isGuia ? [] : catalogForCategory(cat);
                     const dayGuides = isGuia ? guidesForDay(dayNum) : [];
                     const catColor = CATEGORY_COLORS[cat] || "bg-muted-foreground";
-                    const lastItemIndex = cellItems[cellItems.length - 1].item_index;
+                    const lastItemIndex = allBlockItems[allBlockItems.length - 1].item_index;
+                    const isLodging = cat === LODGING_CATEGORY;
 
                     return (
                       <div key={blockIdx} className="space-y-2">
@@ -1940,21 +1983,23 @@ export default function ProposalFormDialog({
                               <AlertCircle className="h-3 w-3" /> Escolha a Cachoeira primeiro
                             </span>
                           )}
+                          {isLodging && (
+                            <span className="text-[10px] rounded px-1.5 py-0.5 bg-amber-50 text-amber-800 border border-amber-200">
+                              Mover para Hospedagens do Roteiro
+                            </span>
+                          )}
                         </div>
-                        {blockIdx === 0 && cellItems.length > 0 && (
-                          <div className="grid grid-cols-[1fr_1fr_60px_140px] gap-2 pl-6 pr-[60px]">
-                            <span className="text-[10px] text-muted-foreground">Produto</span>
-                            <span className="text-[10px] text-muted-foreground">Detalhe</span>
-                            <span className="text-[10px] text-muted-foreground text-center">Qtd</span>
-                            <span className="text-[10px] text-muted-foreground text-right">Valor R$</span>
-                          </div>
-                        )}
 
-                        {cellItems.map((cell) => (
+                        {cellItems.map((cell) => {
+                          const fig = lineFigures(cell);
+                          const ref = catalogUnit(cell);
+                          const nf = supplierIssuesInvoice(cell);
+                          const costAbove = fig.revenue > 0 && fig.cost > fig.revenue;
+                          return (
                           <SortableItem key={cell._uid} id={cell._uid}>
                             <div className="space-y-1">
                               <div className="flex items-center gap-1">
-                                <div className="grid grid-cols-[1fr_1fr_60px_140px] gap-2 items-center flex-1">
+                                <div className={`grid ${LINE_COLS} gap-2 items-center flex-1`}>
                                 {isGuia ? (
                                   hasWaterfall ? (
                                     <SearchableCatalogCombobox
@@ -2041,10 +2086,20 @@ export default function ProposalFormDialog({
                                   }}
                                 />
 
+                                <CurrencyInput
+                                  className={cn("h-8 text-xs text-right tabular-nums", ref && differs(fig.unitCost, ref.cost) && "bg-amber-50 border-amber-300")}
+                                  aria-label="Custo unitário"
+                                  title={ref && differs(fig.unitCost, ref.cost) ? `Cadastro: ${formatBRL(ref.cost)}` : undefined}
+                                  placeholder="R$ 0,00"
+                                  value={fig.unitCost}
+                                  commitOnBlur
+                                  onValueChange={(raw) => updateCell(dayNum, cat, cell.item_index, { cost: raw }, true)}
+                                />
                                 <div className="space-y-0.5">
                                   <CurrencyInput
-                                    className="h-8 text-sm text-right tabular-nums"
+                                    className={cn("h-8 text-xs text-right tabular-nums", ref && differs(cell.value, ref.sale) && "bg-amber-50 border-amber-300")}
                                     aria-label="Valor do item"
+                                    title={ref && differs(cell.value, ref.sale) ? `Cadastro: ${formatBRL(ref.sale)}` : undefined}
                                     placeholder="R$ 0,00"
                                     value={cell.value}
                                     commitOnBlur
@@ -2057,16 +2112,31 @@ export default function ProposalFormDialog({
                                       updateCell(dayNum, cat, cell.item_index, { value: v }, true);
                                     }}
                                   />
-                                  {cell.catalog_item_id && (
+                                  {cell.catalog_item_id && !isGuia && (
                                     <div className="text-[9px] text-muted-foreground text-right leading-none pr-1">
-                                      {(() => {
-                                        const p = catalogItems.find(x => x.id === cell.catalog_item_id);
-                                        const v = (p?.variables || {}) as any;
-                                        const isT = v.pricingType === "total" || p?.category === "transfer" || p?.category === "drone";
-                                        return isT ? "Total grupo" : "Por pessoa";
-                                      })()}
+                                      {pricingTypeLabels[pricingTypeOf(catalogItems.find(x => x.id === cell.catalog_item_id))] ?? ""}
                                     </div>
                                   )}
+                                </div>
+                                <span className="text-xs text-right tabular-nums text-muted-foreground">{formatBRL(fig.cost)}</span>
+                                <span className="text-xs text-right tabular-nums">{formatBRL(fig.revenue)}</span>
+                                <span className={cn("text-xs text-right tabular-nums leading-tight", fig.profit < 0 || costAbove ? "text-destructive font-semibold" : "text-green-700")}
+                                  title={costAbove ? "Custo maior que a venda" : undefined}>
+                                  {costAbove && <AlertTriangle className="inline h-3 w-3 mr-0.5" />}{formatBRL(fig.profit)}
+                                  <span className="block text-[9px] text-muted-foreground">{pctLabel(fig.pct)}</span>
+                                </span>
+                                <span className={cn("text-[9px] font-bold text-center rounded px-0.5", nf === true ? "text-green-700" : nf === false ? "text-amber-700" : "text-muted-foreground")}
+                                  title={nf === true ? "Fornecedor emite NF" : nf === false ? "Fornecedor não emite NF" : "NF: a verificar"}>
+                                  {nf === true ? "NF" : nf === false ? "s/NF" : "—"}
+                                </span>
+                                <div className="flex justify-center">
+                                  <Checkbox aria-label="Mostrar ao cliente" checked={cell.show_to_client !== false}
+                                    onCheckedChange={(v) => updateCell(dayNum, cat, cell.item_index, { show_to_client: v === true })} />
+                                </div>
+                                <div className="flex justify-center">
+                                  <Checkbox aria-label="Custo validado" checked={isValidated(cell)} disabled={!isFilledLine(cell)}
+                                    title={cell.validated_at && cell.validation_change !== "clear" ? `Validado em ${format(new Date(cell.validated_at), "dd/MM/yy HH:mm")}` : undefined}
+                                    onCheckedChange={(v) => toggleValidated(cell, v === true)} />
                                 </div>
                                 </div>
 
@@ -2097,20 +2167,43 @@ export default function ProposalFormDialog({
                               />
                             </div>
                           </SortableItem>
-                    ))}
+                          );
+                        })}
 
-                        <button
-                          type="button"
-                          className="text-xs text-primary hover:underline pl-4"
-                          onClick={() => addCellItem(dayNum, cat, lastItemIndex)}
-                        >
-                          + adicionar item
-                        </button>
+                        {!isLodging && (
+                          <button
+                            type="button"
+                            className="text-xs text-primary hover:underline pl-4"
+                            onClick={() => addCellItem(dayNum, cat, lastItemIndex)}
+                          >
+                            + adicionar item
+                          </button>
+                        )}
                       </div>
                     );
                   })}
                 </SortableContext>
               </DndContext>
+
+              {/* Serviço ATMOS: linha automática em todo dia (calculada, não gravada) — §5.14 2.1 */}
+              {servicePerDay > 0 && (
+                <div className={`grid ${LINE_COLS} gap-2 items-center pl-6 pr-[34px] py-1.5 rounded-md bg-primary/[0.05] text-xs`}>
+                  <span className="font-medium">Serviço ATMOS</span>
+                  <span className="text-muted-foreground text-[10px]">por pessoa/dia · automático</span>
+                  <span className="text-center tabular-nums">{numPeople}</span>
+                  <span className="text-right tabular-nums text-muted-foreground">{formatBRL(0)}</span>
+                  <span className="text-right tabular-nums">{formatBRL(atmosService.price_per_person_day)}</span>
+                  <span className="text-right tabular-nums text-muted-foreground">{formatBRL(0)}</span>
+                  <span className="text-right tabular-nums">{formatBRL(servicePerDay)}</span>
+                  <span className="text-right tabular-nums text-green-700">{formatBRL(servicePerDay)}</span>
+                  <span /><span /><span />
+                </div>
+              )}
+              {dayLodging.length > 0 && (
+                <div className="text-[11px] text-muted-foreground rounded-md border border-dashed border-border px-3 py-1.5">
+                  Hospedagem: {dayLodging.map(a => a.product_name).join(" · ")} — valores no bloco Hospedagens do Roteiro
+                </div>
+              )}
 
               {/* Add item dropdown — creates a NEW block at the end */}
               <DropdownMenu>
@@ -2120,7 +2213,7 @@ export default function ProposalFormDialog({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-56">
-                  {categories.map((cat) => (
+                  {categories.filter(cat => cat !== LODGING_CATEGORY && cat !== GENERAL_CATEGORY).map((cat) => (
                     <DropdownMenuItem key={cat} onClick={() => addCellItem(dayNum, cat)}>
                       <span className={`w-2 h-2 rounded-full ${CATEGORY_COLORS[cat] || "bg-muted-foreground"} shrink-0 mr-2`} />
                       {cat}
@@ -2308,6 +2401,132 @@ export default function ProposalFormDialog({
       </table>
     </div>
   );
+
+  // ─── Itens gerais da viagem (dia 0) — §5.14 4.1, decisão #10 ────────
+  const generalOptions = useMemo(() => catalogItems
+    .filter((c: any) => c.type !== "accommodation")
+    .sort((a: any, b: any) => Number(b.category === "extra") - Number(a.category === "extra") || String(a.name).localeCompare(String(b.name)))
+    .map((c: any) => ({ id: c.id, label: `${c.name}${!c.is_active ? " (Rascunho)" : ""}`, price: Number(c.unit_price) })), [catalogItems]);
+  const addGeneralItem = () => {
+    setIsDirty(true);
+    setGrid((prev) => {
+      const general = prev.filter(c => c.day_number === GENERAL_DAY);
+      const maxIdx = general.length > 0 ? Math.max(...general.map(e => e.item_index)) : -1;
+      return [...prev, { ...newDayItem(GENERAL_DAY, GENERAL_CATEGORY, maxIdx + 1, numPeople), day_label: GENERAL_CATEGORY, qty: 1 }];
+    });
+  };
+  const renderGeneralItems = () => {
+    const items = grid.filter(c => c.day_number === GENERAL_DAY).sort((a, b) => a.item_index - b.item_index);
+    const shown = onlyPendingValidation ? items.filter(c => isFilledLine(c) && !isValidated(c)) : items;
+    const totals = items.filter(isFilledLine).map(lineFigures);
+    return (
+      <div className="rounded-[2rem] p-6 md:p-8 space-y-4 bg-white shadow-sm border border-black/[0.04]">
+        <div className="flex items-center justify-between">
+          <h4 className="font-black text-sm uppercase tracking-widest flex items-center gap-2">
+            <ClipboardList className="h-4 w-4 text-primary" />
+            Itens gerais da viagem
+          </h4>
+          <span className="text-[11px] text-muted-foreground">{items.filter(isFilledLine).filter(isValidated).length}/{items.filter(isFilledLine).length} validados</span>
+        </div>
+        <p className="text-xs text-muted-foreground">Seguro, staff, equipe, verba de segurança e outros custos da viagem toda. "Cliente" desmarcado: entra no preço, mas não aparece listado na proposta.</p>
+        {shown.length > 0 && (
+          <div className={`grid ${LINE_COLS} gap-2 pr-[34px] text-[10px] text-muted-foreground`}>
+            <span>Produto</span><span>Nome / detalhe</span><span className="text-center">Qtd</span>
+            <span className="text-right">Custo un.</span><span className="text-right">Venda un.</span>
+            <span className="text-right">Custo total</span><span className="text-right">Venda total</span><span className="text-right">Lucro</span>
+            <span className="text-center">NF</span><span className="text-center">Cliente</span><span className="text-center">✓</span>
+          </div>
+        )}
+        {shown.map((cell) => {
+          const fig = lineFigures(cell);
+          const ref = catalogUnit(cell);
+          const nf = supplierIssuesInvoice(cell);
+          const product = cell.catalog_item_id ? catalogItems.find((x: any) => x.id === cell.catalog_item_id) : null;
+          const upd = (patch: Partial<DayItem>, userEdit = false) => updateCell(GENERAL_DAY, cell.category, cell.item_index, patch, userEdit);
+          return (
+            <div key={cell._uid} className="space-y-1 border-b border-border/50 pb-2">
+              <div className="flex items-center gap-1">
+                <div className={`grid ${LINE_COLS} gap-2 items-center flex-1`}>
+                  <SearchableCatalogCombobox
+                    value={cell.catalog_item_id}
+                    placeholder="Selecionar do catálogo"
+                    options={[{ id: "custom", label: "Fora do catálogo" }, ...generalOptions]}
+                    onSelect={(v) => v === "custom"
+                      ? upd({ catalog_item_id: null, variation_id: null })
+                      : selectCatalogItem(GENERAL_DAY, cell.category, cell.item_index, v)}
+                  />
+                  {cell.catalog_item_id && (product?.variables?.variations || []).length > 0 ? (
+                    <VariationSelect productId={cell.catalog_item_id} value={cell.variation_id}
+                      onSelect={(vId) => selectVariation(GENERAL_DAY, cell.category, cell.item_index, vId)} catalogItems={catalogItems} />
+                  ) : (
+                    <TextCell className="h-8 text-xs" placeholder="Nome do item" value={cell.item_name} onCommit={(v) => upd({ item_name: v })} />
+                  )}
+                  <NumericCell className="h-8 text-xs tabular-nums text-center" inputMode="numeric" title="Qtd" value={cell.qty}
+                    onCommit={(q) => upd({ qty: Math.max(Math.round(q), 1) }, true)} />
+                  <CurrencyInput className={cn("h-8 text-xs text-right tabular-nums", ref && differs(fig.unitCost, ref.cost) && "bg-amber-50 border-amber-300")}
+                    aria-label="Custo unitário do item geral" placeholder="R$ 0,00" value={fig.unitCost} commitOnBlur
+                    title={ref && differs(fig.unitCost, ref.cost) ? `Cadastro: ${formatBRL(ref.cost)}` : undefined}
+                    onValueChange={(raw) => upd({ cost: raw }, true)} />
+                  <div className="space-y-0.5">
+                    <CurrencyInput className={cn("h-8 text-xs text-right tabular-nums", ref && differs(cell.value, ref.sale) && "bg-amber-50 border-amber-300")}
+                      aria-label="Venda unitária do item geral" placeholder="R$ 0,00" value={cell.value} commitOnBlur
+                      title={ref && differs(cell.value, ref.sale) ? `Cadastro: ${formatBRL(ref.sale)}` : undefined}
+                      onValueChange={(raw) => upd({ value: raw }, true)} />
+                    {product && <div className="text-[9px] text-muted-foreground text-right leading-none pr-1">{pricingTypeLabels[pricingTypeOf(product)] ?? ""}</div>}
+                  </div>
+                  <span className="text-xs text-right tabular-nums text-muted-foreground">{formatBRL(fig.cost)}</span>
+                  <span className="text-xs text-right tabular-nums">{formatBRL(fig.revenue)}</span>
+                  <span className={cn("text-xs text-right tabular-nums leading-tight", fig.profit < 0 ? "text-destructive font-semibold" : "text-green-700")}>
+                    {formatBRL(fig.profit)}<span className="block text-[9px] text-muted-foreground">{pctLabel(fig.pct)}</span>
+                  </span>
+                  <span className={cn("text-[9px] font-bold text-center", nf === true ? "text-green-700" : nf === false ? "text-amber-700" : "text-muted-foreground")}>
+                    {nf === true ? "NF" : nf === false ? "s/NF" : "—"}
+                  </span>
+                  <div className="flex justify-center">
+                    <Checkbox aria-label="Mostrar ao cliente" checked={cell.show_to_client !== false} onCheckedChange={(v) => upd({ show_to_client: v === true })} />
+                  </div>
+                  <div className="flex justify-center">
+                    <Checkbox aria-label="Custo validado" checked={isValidated(cell)} disabled={!isFilledLine(cell)} onCheckedChange={(v) => toggleValidated(cell, v === true)} />
+                  </div>
+                </div>
+                <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-destructive shrink-0" aria-label="Remover item geral"
+                  onClick={() => removeCellItem(GENERAL_DAY, cell.category, cell.item_index)}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-2 pr-[34px]">
+                <Select value={cell.account_id || "none"} onValueChange={(v) => upd({ account_id: v === "none" ? null : v })}>
+                  <SelectTrigger className="h-7 text-[11px]" aria-label="Conta do plano"><SelectValue placeholder="Conta" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Conta: a verificar</SelectItem>
+                    {costAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.code} {a.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={cell.supplier_id || "none"} onValueChange={(v) => upd({ supplier_id: v === "none" ? null : v })}>
+                  <SelectTrigger className="h-7 text-[11px]" aria-label="Fornecedor"><SelectValue placeholder="Fornecedor" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Fornecedor não informado</SelectItem>
+                    {costSuppliers.map((sup) => <SelectItem key={sup.id} value={sup.id}>{sup.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <TextCell className="h-7 text-[11px] text-muted-foreground" placeholder="Observações" value={cell.description || ""} onCommit={(v) => upd({ description: v })} />
+              </div>
+            </div>
+          );
+        })}
+        <Button type="button" size="sm" variant="outline" onClick={addGeneralItem}>
+          <Plus className="h-3.5 w-3.5 mr-1" /> Adicionar item geral
+        </Button>
+        {totals.length > 0 && (
+          <div className="flex justify-end gap-6 text-xs font-semibold pt-2 border-t border-border tabular-nums">
+            <span>Custo {formatBRL(moneySum(...totals.map(t => t.cost)))}</span>
+            <span>Venda {formatBRL(moneySum(...totals.map(t => t.revenue)))}</span>
+            <span>Lucro {formatBRL(moneySum(...totals.map(t => t.profit)))}</span>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderPricingControls = () => (
 <div className="grid grid-cols-3 gap-2 pt-2">
@@ -2508,7 +2727,7 @@ export default function ProposalFormDialog({
                 const itemsWithCostNoSale = countedItems.filter(c => getEffectiveCost(c) > 0 && c.value === 0);
                 return (
                   <>
-                    {categories.filter(cat => (costsByCategory[cat] || 0) > 0).map(cat => (
+                    {Object.keys(costsByCategory).filter(cat => (costsByCategory[cat] || 0) > 0).map(cat => (
                       <div key={cat} className="flex justify-between text-xs text-destructive">
                         <span className="flex items-center gap-1.5">
                           <span className={`w-2 h-2 rounded-full ${CATEGORY_COLORS[cat] || "bg-muted-foreground"}`} />
@@ -2552,7 +2771,7 @@ export default function ProposalFormDialog({
                         </div>
                         <ul className="list-disc list-inside pl-1 space-y-0.5">
                           {itemsWithZeroCost.map((c, idx) => (
-                            <li key={idx}>D{c.day_number} — {c.item_name || c.category}</li>
+                            <li key={idx}>{itemPlace(c)} — {c.item_name || c.category}</li>
                           ))}
                         </ul>
                       </div>
@@ -2565,7 +2784,7 @@ export default function ProposalFormDialog({
                         </div>
                         <ul className="list-disc list-inside pl-1 space-y-0.5">
                           {itemsCostAboveSale.map((p, idx) => (
-                            <li key={idx}>D{p.cell.day_number} — {p.cell.item_name || p.cell.category} (custo {formatBRL(p.cost)} × venda {formatBRL(p.revenue)})</li>
+                            <li key={idx}>{itemPlace(p.cell)} — {p.cell.item_name || p.cell.category} (custo {formatBRL(p.cost)} × venda {formatBRL(p.revenue)})</li>
                           ))}
                         </ul>
                       </div>
@@ -2578,7 +2797,7 @@ export default function ProposalFormDialog({
                         </div>
                         <ul className="list-disc list-inside pl-1 space-y-0.5">
                           {itemsWithCostNoSale.map((c, idx) => (
-                            <li key={idx}>D{c.day_number} — {c.item_name || c.category} (custo: {formatBRL(lineTotal(getEffectiveCost(c), c.qty))})</li>
+                            <li key={idx}>{itemPlace(c)} — {c.item_name || c.category} (custo: {formatBRL(lineTotal(getEffectiveCost(c), c.qty))})</li>
                           ))}
                         </ul>
                       </div>
@@ -2610,6 +2829,12 @@ export default function ProposalFormDialog({
               <span>= Lucro antes da comissão</span>
               <span className="tabular-nums">{formatBRL(profitBeforeSeller)}</span>
             </div>
+            {segment === "b2b" && (
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <Label htmlFor="seller-commission" className="text-xs text-muted-foreground">Comissão do vendedor (%)</Label>
+                <Input id="seller-commission" className="h-7 w-20 text-xs tabular-nums text-right" type="number" step="0.1" min={0} max={100} value={partnerCommission || ""} onChange={(e) => setPartnerCommission(parseFloat(e.target.value) || 0)} />
+              </div>
+            )}
             {(partnerCommission > 0 || commissionValue > 0) && (
               <div className="flex justify-between text-destructive text-xs">
                 <span>− Comissão do vendedor ({partnerCommission}%{isV2 ? " do lucro antes da comissão" : " do total cobrado — regra antiga"})</span>
@@ -2858,8 +3083,7 @@ export default function ProposalFormDialog({
         {/* Relative positioning contains Radix's absolute native controls inside this
             scroller instead of allowing them to expand/scroll the dialog itself. */}
         <div data-proposal-scroll className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 md:px-8 py-6 bg-stone-50">
-        <form id={proposalFormId} ref={proposalFormRef} className="space-y-5" onChangeCapture={() => setIsDirty(true)} onSubmit={(e) => { e.preventDefault(); saveMutation.mutate(); }}>
-          {costIdentityError && <p role="alert" className="text-destructive">{costIdentityError}</p>}
+        <form id={proposalFormId} ref={proposalFormRef} className="space-y-5" onChangeCapture={() => setIsDirty(true)} onSubmit={(e) => { e.preventDefault(); if (approvingWithPending) { setPendingValidationConfirm(true); return; } saveMutation.mutate(); }}>
 
           {/* ── Section 1: Dados Gerais ─────────────────────────── */}
           <div className="space-y-4 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-black/[0.04]">
@@ -3097,6 +3321,19 @@ export default function ProposalFormDialog({
           <div className="space-y-4 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-black/[0.04]">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xs font-black text-foreground/80 uppercase tracking-widest">Itens do Roteiro</h3>
+              <div className="flex items-center gap-3 ml-auto mr-3 text-xs">
+                <span className={pendingValidation.length > 0 ? "text-amber-700 font-medium" : "text-green-700"}>
+                  {pendingValidation.length > 0
+                    ? `${pendingValidation.length} ${pendingValidation.length === 1 ? "custo pendente" : "custos pendentes"} de validação (${formatBRL(moneySum(...pendingValidation.map(c => lineFigures(c).cost)))})`
+                    : filledLines.length > 0 ? "Todos os custos validados" : ""}
+                </span>
+                {(pendingValidation.length > 0 || onlyPendingValidation) && (
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <Checkbox checked={onlyPendingValidation} onCheckedChange={(v) => setOnlyPendingValidation(v === true)} aria-label="Mostrar só pendentes" />
+                    Só pendentes
+                  </label>
+                )}
+              </div>
               <div className="flex items-center gap-1 border border-border rounded-md p-0.5">
                 <button
                   type="button"
@@ -3169,13 +3406,17 @@ export default function ProposalFormDialog({
             )}
           </div>
 
-          {/* ── Section 5: Custos Operacionais ──────── */}
+          {/* ── Itens gerais da viagem (§5.14 4.1, decisão #10) ── */}
+          {renderGeneralItems()}
+
+          {/* ── Custos operacionais antigos: só em proposta travada que ainda os tem (decisão #10) ── */}
+          {costItems.length > 0 && (
           <div className="rounded-[2rem] p-6 md:p-8 space-y-5 bg-white shadow-sm border border-black/[0.04]">
             <h4 className="font-black text-sm uppercase tracking-widest flex items-center gap-2 mb-2">
               <TrendingUp className="h-4 w-4 text-primary" />
-              Custos Operacionais
-              <ProposalCostChecklistButton proposalId={proposalId} grid={costIdentityGrid} onClick={() => setCostCheckOpen(true)} />
+              Custos Operacionais (antigos)
             </h4>
+            <p className="text-xs text-muted-foreground">Proposta aprovada ou com contrato assinado: os custos operacionais antigos ficam como estavam. Em propostas novas, use "Itens gerais da viagem".</p>
 
             <div className="space-y-2">
               {costItems.length > 0 && (
@@ -3223,25 +3464,15 @@ export default function ProposalFormDialog({
                   <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => setCostItems(costItems.filter((_, i) => i !== idx))}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               ))}
-              <Button type="button" size="sm" variant="outline" onClick={() => setCostItems([...costItems, { description: "", amount: 0, days: 1, unit_amount: 0, account_id: null, supplier_id: null }])}>
-                <Plus className="h-3.5 w-3.5 mr-1" /> Adicionar custo
-              </Button>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-              {segment === "b2b" && (
-                <div className="space-y-1">
-                  <Label className="text-xs">Comissão Vendedor (%)</Label>
-                  <Input className="h-8 text-sm tabular-nums" type="number" step="0.1" min={0} max={100} value={partnerCommission || ""} onChange={(e) => setPartnerCommission(parseFloat(e.target.value) || 0)} />
-                </div>
-              )}
-            </div>
 
             <div className="flex justify-between font-semibold text-sm pt-2 border-t border-border">
               <span>Total custos operacionais</span>
               <span className="tabular-nums">{formatBRL(totalCosts)}</span>
             </div>
           </div>
+          )}
 
           {/* ── Orçamento do Cliente (inline) ──────────────────── */}
           {renderFinancialSummary()}
@@ -3305,15 +3536,29 @@ export default function ProposalFormDialog({
         </div>
       </DialogContent>
 
-      <ProposalCostChecklist
-        proposalId={proposalId}
-        grid={costIdentityGrid}
-        open={costCheckOpen}
-        onOpenChange={setCostCheckOpen}
-        catalogCostResolver={catalogCostResolver}
-        isTotalCostResolver={isTotalCostResolver}
-        catalogSalePriceResolver={catalogSalePriceResolver}
-      />
+      {/* Aprovar ou enviar contrato com custo pendente de validação (§5.14 item 5) */}
+      <AlertDialog open={pendingValidationConfirm} onOpenChange={setPendingValidationConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Há custos não validados</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                <p>{pendingValidation.length} {pendingValidation.length === 1 ? "item ainda não teve o custo validado" : "itens ainda não tiveram o custo validado"}:</p>
+                <ul className="list-disc list-inside max-h-48 overflow-y-auto text-xs">
+                  {pendingValidation.map((c) => (
+                    <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category} ({formatBRL(lineFigures(c).cost)})</li>
+                  ))}
+                </ul>
+                <p>Deseja {status === "approved" ? "aprovar" : "enviar o contrato"} mesmo assim?</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar e validar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setPendingValidationConfirm(false); saveMutation.mutate(); }}>Salvar mesmo assim</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {/* Wishlist Sheet */}
       <Sheet open={wishlistSheetOpen} onOpenChange={setWishlistSheetOpen}>
         <SheetContent className="w-full sm:max-w-md overflow-y-auto">
