@@ -17,7 +17,8 @@ DO $$ DECLARE result jsonb; payload jsonb; items jsonb; rejected boolean; BEGIN
     AND subtotal=51000 AND total=93000) THEN RAISE EXCEPTION 'Browser supplied totals were trusted'; END IF;
   items := jsonb_set(items,'{0,id}',result#>'{child_ids,items,0}');
   result := public.save_proposal_bundle((SELECT proposal_id FROM pricing_context),payload||'{"tax_percent":6,"discount_percent":10}',items,'[]','[]','[]','[]');
-  IF (SELECT total FROM public.proposals WHERE id=(SELECT proposal_id FROM pricing_context)) IS DISTINCT FROM 93510.64 THEN
+  IF (SELECT total FROM public.proposals WHERE id=(SELECT proposal_id FROM pricing_context)) IS DISTINCT FROM 89042.55 THEN
+    -- v2 (§5.14 item 6): desconto sobre a receita bruta 93.000 → 83.700 ÷ 0,94.
     RAISE EXCEPTION 'Discount/tax calculation differs from the pricing rule';
   END IF;
   rejected := false;
@@ -31,7 +32,11 @@ DO $$ DECLARE result jsonb; payload jsonb; items jsonb; rejected boolean; BEGIN
   END IF;
   result := public.proposal_pricing_from_bundle('{"num_people":1,"num_days":1,"discount_percent":10,"tax_percent":6,"atmos_service":{"price_per_person_day":20}}',
     '[{"value":100.05,"quantity":1}]','[{"is_selected":true,"payment_type":"atmos","num_nights":1,"rooms":[{"rooms":[{"price":30,"units":1,"capacity":1,"available":true}]}]}]');
-  IF (result->>'total')::numeric IS DISTINCT FROM 148.98 THEN RAISE EXCEPTION 'Cent rounding differs from frontend'; END IF;
+  IF (result->>'total')::numeric IS DISTINCT FROM 143.66 THEN RAISE EXCEPTION 'Cent rounding differs from frontend'; END IF;
+  -- Regra antiga continua igual para propostas travadas.
+  result := public.proposal_pricing_from_bundle('{"calculation_version":"atmos-2026-09-v1","num_people":1,"num_days":1,"discount_percent":10,"tax_percent":6,"atmos_service":{"price_per_person_day":20}}',
+    '[{"value":100.05,"quantity":1}]','[{"is_selected":true,"payment_type":"atmos","num_nights":1,"rooms":[{"rooms":[{"price":30,"units":1,"capacity":1,"available":true}]}]}]');
+  IF (result->>'total')::numeric IS DISTINCT FROM 148.98 THEN RAISE EXCEPTION 'v1 cent rounding changed'; END IF;
   -- Same lodging amount paid directly to supplier must not enter the ATMOS invoice.
   result := public.proposal_pricing_from_bundle('{"num_people":3,"num_days":1,"atmos_service":{"price_per_person_day":0.145}}','[]','[]');
   IF (result->>'total')::numeric IS DISTINCT FROM 0.44 THEN RAISE EXCEPTION 'Subcent service operands rounded before multiplication'; END IF;
@@ -49,8 +54,8 @@ SELECT set_config('request.jwt.claims','{}',true);
 SET LOCAL ROLE anon;
 DO $$ DECLARE result jsonb; BEGIN
   result:=public.get_public_proposal('local-pricing-fixture');
-  IF (result->>'total')::numeric IS DISTINCT FROM 93510.64 THEN RAISE EXCEPTION 'Public total differs from saved total'; END IF;
-  IF (result->>'net_per_person')::numeric IS DISTINCT FROM 93510.64/18 THEN RAISE EXCEPTION 'Public rateio did not use 18 paying travelers'; END IF;
+  IF (result->>'total')::numeric IS DISTINCT FROM 89042.55 THEN RAISE EXCEPTION 'Public total differs from saved total'; END IF;
+  IF (result->>'net_per_person')::numeric IS DISTINCT FROM 89042.55/18 THEN RAISE EXCEPTION 'Public rateio did not use 18 paying travelers'; END IF;
 END $$;
 RESET ROLE;
 ROLLBACK;

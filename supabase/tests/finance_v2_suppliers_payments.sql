@@ -87,7 +87,7 @@ DO $$ DECLARE f record;r jsonb;mid uuid;cid uuid;aid uuid;v bigint;BEGIN SELECT 
  r:=public.finance_command_v1('chart.delete',jsonb_build_object('id',aid,'expected_version',1),'sp-chart-del');
  PERFORM pg_temp.check_true(r#>>'{error,code}'='ADJUSTMENT_REQUIRED','default account cannot be deleted');
  r:=public.finance_command_v1('chart.save',jsonb_build_object('id',aid,'expected_version',1,'is_active',false),'sp-chart-off');
- r:=public.finance_command_v1('category_account.save',jsonb_build_object('id',cid,'expected_version',2,'account_id',aid),'sp-cat-inactive');
+ r:=public.finance_command_v1('category_account.save',jsonb_build_object('id',cid,'expected_version',v+1,'account_id',aid),'sp-cat-inactive');
  PERFORM pg_temp.check_true(r#>>'{error,code}'='INVALID_REQUEST','inactive account rejected');
  r:=public.finance_command_v1('category_map.save',jsonb_build_object('product_type','service','product_category','especial','category_key','servicos_extras'),'sp-map-add');
  PERFORM pg_temp.check_true(r->'error' IS NULL AND public.finance_query_v1('category.accounts','{}')::text LIKE '%"product_category": "especial"%','map added');

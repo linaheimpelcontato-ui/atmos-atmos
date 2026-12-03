@@ -1,10 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { money, moneySum, moneyProduct, proposalDiscount, lineTotal, operatingProfit, proposalPriceTotals, resizeFixedPrice, splitGroupTotal, supplierCommission } from "./proposalCalcs";
+import { CALC_V2, money, moneySum, moneyProduct, proposalDiscount, lineTotal, operatingProfit, proposalPriceTotals, proposalResultV2, resizeFixedPrice, splitGroupTotal, supplierCommission } from "./proposalCalcs";
 import { calcProposalProfit, calcCategoryBreakdown, calcProductRanking, calcGuideRanking } from "@/pages/admin/finance/financeCalcs";
 import type { Proposal, DayItem } from "@/pages/admin/finance/useFinanceData";
 
 const proposal = (patch: Partial<Proposal> = {}): Proposal => ({ id: "p", title: "Grupo", code: null, total: 2000, subtotal: 2000, atmos_service: {}, created_at: "2026-01-01", num_people: 20, num_days: 1, segment: "b2c", status: "accepted", start_date: null, prospect_id: null, seller_id: null, ...patch });
 const item = (patch: Partial<DayItem> = {}): DayItem => ({ id: "i", proposal_id: "p", category: "Passeio", catalog_item_id: null, item_name: "Passeio", value: 100, cost_price: 100, quantity: 20, day_number: 1, commission_percent: 0, ...patch });
+
+describe("proposal DRE v2 (§5.14 item 6)", () => {
+  it("Melhor aos 50: desconto sobre a receita bruta, comissão sobre o lucro antes, % sobre a receita líquida", () => {
+    const price = proposalPriceTotals({ subtotal: 51000, serviceRevenue: 42000, accommodationRevenue: 0,
+      discountPercent: 5, discountFixed: 0, taxPercent: 11 }, CALC_V2);
+    expect(price).toMatchObject({ grossRevenue: 93000, discountValue: 4650, netRevenue: 88350, taxValue: 10919.66, total: 99269.66 });
+    const result = proposalResultV2({ netRevenue: price.netRevenue, costs: 51950, paymentFees: 0, supplierCommissions: 0, sellerCommissionPercent: 10 });
+    expect(result).toMatchObject({ profitBeforeSeller: 36400, sellerCommission: 3640, profit: 32760 });
+    expect(result.marginPercent.toFixed(1)).toBe("37.1");
+    expect(splitGroupTotal(price.total, 20, 2).perPerson.toFixed(2)).toBe("5514.98");
+  });
+  it("matches the server's cent rounding (same fixture as the SQL suite)", () => {
+    expect(proposalPriceTotals({ subtotal: 100.05, serviceRevenue: 20, accommodationRevenue: 30,
+      discountPercent: 10, discountFixed: 0, taxPercent: 6 }, CALC_V2)).toMatchObject({ discountValue: 15.01, base: 135.04, total: 143.66 });
+    expect(proposalPriceTotals({ subtotal: 100, serviceRevenue: 100, accommodationRevenue: 0,
+      discountPercent: 0, discountFixed: 150, taxPercent: 0 }, CALC_V2).total).toBe(50);
+    expect(() => proposalPriceTotals({ subtotal: 100, serviceRevenue: 0, accommodationRevenue: 0,
+      discountPercent: 0, discountFixed: 101, taxPercent: 0 }, CALC_V2)).toThrow("receita bruta");
+  });
+  it("não cobra comissão do vendedor sobre prejuízo", () => {
+    expect(proposalResultV2({ netRevenue: 1000, costs: 1500, paymentFees: 0, supplierCommissions: 100, sellerCommissionPercent: 10 }))
+      .toMatchObject({ profitBeforeSeller: -400, sellerCommission: 0, profit: -400 });
+  });
+});
 
 describe("group pricing", () => {
   it("reproduces the observed Melhor aos 50 itinerary without removing courtesy revenue", () => {
@@ -18,7 +42,7 @@ describe("group pricing", () => {
   it("rounds discount and grossed-up tax before saving and allocating", () => {
     const price = proposalPriceTotals({ subtotal: 100.05, serviceRevenue: 20, accommodationRevenue: 30,
       discountPercent: 10, discountFixed: 0, taxPercent: 6 });
-    expect(price).toEqual({ discountValue: 10.01, afterDiscount: 90.04, base: 140.04, total: 148.98, taxValue: 8.94 });
+    expect(price).toMatchObject({ discountValue: 10.01, afterDiscount: 90.04, base: 140.04, total: 148.98, taxValue: 8.94 });
   });
   it.each([{taxPercent:100}, {taxPercent:101}, {taxPercent:-1}, {taxPercent:6.123},
     {discountPercent:101}, {discountFixed:101}, {subtotal:NaN}, {serviceRevenue:Infinity}])("rejects invalid monetary inputs %o", patch => {
@@ -87,7 +111,7 @@ describe("finance matches saved proposal components", () => {
 describe("decimal parity with PostgreSQL numeric", () => {
   it("matches the review's SQL result for 100.75 with a 10% discount", () => {
     expect(proposalPriceTotals({ subtotal: 100.75, serviceRevenue: 0, accommodationRevenue: 0,
-      discountPercent: 10, discountFixed: 0, taxPercent: 0 })).toEqual({
+      discountPercent: 10, discountFixed: 0, taxPercent: 0 })).toMatchObject({
       discountValue: 10.08, afterDiscount: 90.67, base: 90.67, total: 90.67, taxValue: 0,
     });
     const result = calcProposalProfit(proposal({ subtotal: 100.75, total: 90.67, discount_percent: 10 }),

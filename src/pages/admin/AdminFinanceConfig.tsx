@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Plus, Pencil, Trash2, Power, BookOpen, RefreshCw, Landmark, Building2, ChevronRight, Settings2, ShieldCheck, Wallet, MapPin, DollarSign, Activity, CreditCard, Tags } from "lucide-react";
 import PaymentMethodsTab from "./finance/PaymentMethodsTab";
 import CategoryAccountsTab from "./finance/CategoryAccountsTab";
+import ProposalParametersCard from "./finance/ProposalParametersCard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -403,6 +404,7 @@ export default function AdminFinanceConfig() {
           </TabsContent>
 
           <TabsContent value="payment-methods" className="space-y-6 focus-visible:ring-0">
+            <ProposalParametersCard />
             <PaymentMethodsTab bankAccounts={bankAccounts.map(b => ({ id: b.id, name: b.name }))} />
           </TabsContent>
 

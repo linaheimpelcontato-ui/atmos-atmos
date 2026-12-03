@@ -64,13 +64,20 @@ export function recordedCost(cost: number | null | undefined): number | undefine
   return cost != null && Number.isFinite(cost) ? cost : undefined;
 }
 
-/** Current commercial rule: discounts on itinerary items, then add service and
- * ATMOS-paid lodging, then gross up tax. Round monetary stages, never the rateio.
- * This describes the application's rule, not a claim about tax legislation. */
+export const CALC_V1 = "atmos-2026-09-v1";
+export const CALC_V2 = "atmos-2026-12-v2";
+export type CalculationVersion = typeof CALC_V1 | typeof CALC_V2;
+
+/** Price rule, mirrored by public.proposal_pricing_from_bundle (same version, same cents).
+ * v1 (old, kept for approved/signed proposals): discount on itinerary items only, then
+ * add service and ATMOS-paid lodging, then gross up tax.
+ * v2 (§5.14 item 6): discount on the gross revenue (items + service + ATMOS lodging);
+ * tax "por dentro" on the net revenue: total = net ÷ (1 − tax).
+ * Round monetary stages, never the rateio. Not a claim about tax legislation. */
 export function proposalPriceTotals(input: {
   subtotal: number; serviceRevenue: number; accommodationRevenue: number;
   discountPercent: number; discountFixed: number; taxPercent: number;
-}) {
+}, version: CalculationVersion = CALC_V1) {
   const { subtotal, serviceRevenue, accommodationRevenue, discountPercent, discountFixed, taxPercent } = input;
   if (Object.values(input).some(value => !Number.isFinite(value) || value < 0)) {
     throw new Error("Preços, descontos e imposto devem ser números válidos e não negativos.");
@@ -81,11 +88,38 @@ export function proposalPriceTotals(input: {
   if ([discountPercent, discountFixed, taxPercent].some(value => money(value) !== value)) {
     throw new Error("Informe descontos e imposto com no máximo duas casas decimais.");
   }
-  const discountValue = proposalDiscount(subtotal, discountPercent, discountFixed);
-  if (discountValue > money(subtotal)) throw new Error("O desconto não pode exceder o subtotal dos itens do roteiro.");
-  const afterDiscount = moneySum(money(subtotal), -discountValue);
-  const base = moneySum(afterDiscount, money(serviceRevenue), money(accommodationRevenue));
+  const service = money(serviceRevenue);
+  const lodging = money(accommodationRevenue);
+  let discountValue: number, base: number, afterDiscount: number;
+  const grossRevenue = moneySum(money(subtotal), service, lodging);
+  if (version === CALC_V1) {
+    discountValue = proposalDiscount(subtotal, discountPercent, discountFixed);
+    if (discountValue > money(subtotal)) throw new Error("O desconto não pode exceder o subtotal dos itens do roteiro.");
+    afterDiscount = moneySum(money(subtotal), -discountValue);
+    base = moneySum(afterDiscount, service, lodging);
+  } else {
+    discountValue = proposalDiscount(grossRevenue, discountPercent, discountFixed);
+    if (discountValue > grossRevenue) throw new Error("O desconto não pode exceder a receita bruta da proposta.");
+    base = moneySum(grossRevenue, -discountValue);
+    // Items' share after the whole discount (used for per-person lodging variants).
+    afterDiscount = moneySum(base, -service, -lodging);
+  }
   const total = roundedMoney(divide(multiply(decimal(base), decimal(100)), add(decimal(100), decimal(-taxPercent))));
   if (total > 99999999.99) throw new Error("O total excede o limite monetário da proposta.");
-  return { discountValue, afterDiscount, base, total, taxValue: moneySum(total, -base) };
+  return { grossRevenue, discountValue, afterDiscount, base, netRevenue: base, total, taxValue: moneySum(total, -base) };
+}
+
+/** Proposal DRE (v2), mirrored by finance_private.proposal_result:
+ * net revenue − costs − payment fees + supplier commissions = profit before the seller's
+ * commission; seller commission = that profit × % (zero when it is negative);
+ * ATMOS profit % is on the net revenue. */
+export function proposalResultV2(input: {
+  netRevenue: number; costs: number; paymentFees: number; supplierCommissions: number; sellerCommissionPercent: number;
+}) {
+  const { netRevenue, costs, paymentFees, supplierCommissions, sellerCommissionPercent } = input;
+  const profitBeforeSeller = moneySum(netRevenue, -costs, -paymentFees, supplierCommissions);
+  const sellerCommission = profitBeforeSeller > 0 ? supplierCommission(profitBeforeSeller, sellerCommissionPercent) : 0;
+  const profit = moneySum(profitBeforeSeller, -sellerCommission);
+  const marginPercent = netRevenue > 0 ? (profit / netRevenue) * 100 : 0;
+  return { profitBeforeSeller, sellerCommission, profit, marginPercent };
 }

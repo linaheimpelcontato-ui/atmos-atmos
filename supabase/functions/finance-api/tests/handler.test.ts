@@ -323,6 +323,8 @@ Deno.test("payment method and category routes map to their v1 actions", async ()
     [`/payment-methods/${id}/delete`, "POST", { expected_version: 1 }],
     [`/category-accounts/${id}`, "PATCH", { expected_version: 1, account_id: null }],
     ["/category-map", "POST", { product_type: "service", category_key: null }],
+    ["/proposal-parameters", "GET", undefined],
+    ["/proposal-parameters", "PATCH", { expected_version: 1, min_profit_percent: "20" }],
   ];
   for (const [path, method, body] of calls) {
     const response = await handler(
@@ -332,7 +334,7 @@ Deno.test("payment method and category routes map to their v1 actions", async ()
   }
   assert(
     seen.join(",") ===
-      `payment.methods:,category.accounts:,payment_method.save:,payment_method.save:${id},payment_method.delete:${id},category_account.save:${id},category_map.save:`,
+      `payment.methods:,category.accounts:,payment_method.save:,payment_method.save:${id},payment_method.delete:${id},category_account.save:${id},category_map.save:,proposal.parameters:,proposal_parameters.save:`,
     seen.join(","),
   );
 });

@@ -1,7 +1,7 @@
 import { assertVerifiedCostIdentity, verifiedCheckForCell, type CostIdentity, type CostCheck } from "@/lib/verifiedCostIdentity";
 import { requestedPriceBreakdown, validateBundleCommissions } from "@/lib/proposalBundleContract";
 import { accommodationAmounts, normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
-import { lineTotal, money, moneyProduct, moneySum, proposalPriceTotals, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
+import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
 import { formatBRL, parseAmountInput } from "@/lib/currency";
 import ProspectCombobox, { type ProposalProspect } from "@/components/admin/proposals/ProspectCombobox";
 import { useEffect, useState, useMemo, useCallback, useRef, useId } from "react";
@@ -436,6 +436,8 @@ export default function ProposalFormDialog({
   const [discountPercent, setDiscountPercent] = useState(0);
   const [discountFixed, setDiscountFixed] = useState(0);
   const [taxPercent, setTaxPercent] = useState(0);
+  // Regra de cálculo gravada (decisão #8): aprovada/contrato assinado mantém a sua; o resto usa a v2 ao salvar.
+  const [storedCalc, setStoredCalc] = useState<{ version: CalculationVersion; locked: boolean; status: string; total: number } | null>(null);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [grid, setGrid] = useState<DayItem[]>([]);
   const [originalCostItems, setOriginalCostItems] = useState<CostIdentity[]>([]);
@@ -496,6 +498,16 @@ export default function ProposalFormDialog({
     setOpenDays(map);
   }, [numDays, proposalId]);
 
+  // Parâmetros da proposta (Configurações → Financeiro): imposto padrão e lucro mínimo.
+  const { data: proposalParams } = useQuery({
+    queryKey: ["finance-proposal-parameters"],
+    queryFn: async () => {
+      const { data, error } = await db.from("finance_proposal_parameters").select("default_tax_percent, min_profit_percent").maybeSingle();
+      if (error) throw error;
+      return data as { default_tax_percent: number | null; min_profit_percent: number | null } | null;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
   const { data: prospects = [] } = useQuery({
     queryKey: ["prospects-segment", segment],
     queryFn: async () => {
@@ -699,6 +711,13 @@ export default function ProposalFormDialog({
     [grid]
   );
 
+  // Proposta nova já vem com o imposto padrão dos parâmetros (§5.14 item 6: 11% por dentro).
+  useEffect(() => {
+    if (!open || proposalId || isDirty) return;
+    const tax = proposalParams?.default_tax_percent;
+    if (tax != null) setTaxPercent(Number(tax));
+  }, [open, proposalId, isDirty, proposalParams?.default_tax_percent]);
+
   const initializeGrid = useCallback(() => {
     // For new proposals, don't pre-populate — just trim grid to current numDays
     setGrid(g => g.filter(item => item.day_number <= numDays));
@@ -711,7 +730,7 @@ export default function ProposalFormDialog({
       setTitle(prospectName ? `Proposta — ${prospectName}` : ""); setStatus("draft"); setContractStatus(null); setPaymentStatus(null); setProspectId(initialProspectId || null); setSellerId(null);
       setNumPeople(1); setPrevNumPeople(1); setNumCourtesies(0); setNumDays(3); setNotes(""); setValidUntil("");
       setStartDate(""); setEndDate("");
-      setDiscountPercent(0); setDiscountFixed(0); setTaxPercent(0);
+      setDiscountPercent(0); setDiscountFixed(0); setTaxPercent(0); setStoredCalc(null);
       setCategories(DEFAULT_CATEGORIES);
       setGrid([]); setOriginalCostItems([]); setDayVehicleType({});
       setPartnerCommission(0);
@@ -745,6 +764,12 @@ export default function ProposalFormDialog({
         setDiscountPercent(Number(prop.discount_percent));
         setDiscountFixed(Number(prop.discount_fixed));
         setTaxPercent(Number(prop.tax_percent));
+        setStoredCalc({
+          version: (prop as any).calculation_version === CALC_V1 ? CALC_V1 : CALC_V2,
+          locked: ["approved", "accepted"].includes(prop.status) || (prop as any).contract_status === "signed",
+          status: prop.status,
+          total: Number(prop.total) || 0,
+        });
         setLanguage((prop as any).language || "pt");
         setShareToken((prop as any).share_token || null);
         setSavedSlug((prop as any).slug || null);
@@ -1431,10 +1456,11 @@ export default function ProposalFormDialog({
   const accTotals = useMemo(() => calcAccommodationTotals(proposalAccommodations), [proposalAccommodations]);
   const accVariants = useMemo(() => getAccommodationVariants(proposalAccommodations), [proposalAccommodations]);
 
+  const calcVersion: CalculationVersion = storedCalc?.locked ? storedCalc.version : CALC_V2;
   const pricing = (() => {
     try {
       return { data: proposalPriceTotals({ subtotal, serviceRevenue: atmosRevenue,
-        accommodationRevenue: accTotals.atmosRevenue, discountPercent, discountFixed, taxPercent }), error: "" };
+        accommodationRevenue: accTotals.atmosRevenue, discountPercent, discountFixed, taxPercent }, calcVersion), error: "" };
     } catch (error) {
       return { data: null, error: error instanceof Error ? error.message : "Revise os valores da proposta." };
     }
@@ -1523,8 +1549,8 @@ export default function ProposalFormDialog({
     const perItem: ItemProfit[] = [];
 
     for (const cell of grid) {
-      // Skip "Hospedagem" items — they are accounted for via accTotals
-      if (cell.category === "Hospedagens") continue;
+      // v1 skipped day items in "Hospedagens" (their sale still entered the total); v2 counts every line.
+      if (calcVersion === CALC_V1 && cell.category === "Hospedagens") continue;
       const effCost = getEffectiveCost(cell);
       const rev = lineTotal(cell.value, cell.qty);
       const cost = lineTotal(effCost, cell.qty);
@@ -1539,18 +1565,36 @@ export default function ProposalFormDialog({
     }
 
     return { totalItemRevenue, totalItemCost, totalCommission, perItem };
-  }, [grid, getEffectiveCost]);
+  }, [grid, getEffectiveCost, calcVersion]);
 
   const totalCosts = moneySum(...costItems.map(c => c.amount));
-  const commissionValue = supplierCommission(totalCharged, partnerCommission);
-  const grossProfit = operatingProfit(
+  // DRE interno da proposta. v2 (§5.14 item 6): receita bruta − desconto = líquida − custos − taxas
+  // + comissões de fornecedores = lucro antes da comissão − comissão do vendedor = lucro ATMOS (% da líquida).
+  const grossRevenue = pricing.data?.grossRevenue ?? 0;
+  const netRevenue = pricing.data?.netRevenue ?? 0;
+  const dreCosts = moneySum(profitAnalysis.totalItemCost, accTotals.atmosCost, atmosInternalCosts, totalCosts);
+  const paymentFees = 0; // Formas de pagamento por parcela entram na Etapa 2.3.
+  const supplierCommissions = moneySum(profitAnalysis.totalCommission, accTotals.atmosCommission, accTotals.hospedagemCommission);
+  const directLodgingRevenue = moneySum(accTotals.totalRevenue, -accTotals.atmosRevenue);
+  const v2Result = proposalResultV2({ netRevenue, costs: dreCosts, paymentFees, supplierCommissions, sellerCommissionPercent: partnerCommission });
+  const v1CommissionValue = supplierCommission(totalCharged, partnerCommission);
+  const v1Profit = operatingProfit(
     moneySum(profitAnalysis.totalItemRevenue, atmosRevenue, accTotals.atmosRevenue),
     moneySum(profitAnalysis.totalItemCost, accTotals.atmosCost),
-    moneySum(profitAnalysis.totalCommission, accTotals.atmosCommission, accTotals.hospedagemCommission),
-    moneySum(atmosInternalCosts, totalCosts, commissionValue, discountValue),
+    supplierCommissions,
+    moneySum(atmosInternalCosts, totalCosts, v1CommissionValue, discountValue),
   );
-  const totalRevenue = totalCharged;
-  const margin = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+  const isV2 = calcVersion === CALC_V2;
+  const profitBeforeSeller = isV2 ? v2Result.profitBeforeSeller : moneySum(v1Profit, v1CommissionValue);
+  const commissionValue = isV2 ? v2Result.sellerCommission : v1CommissionValue;
+  const grossProfit = isV2 ? v2Result.profit : v1Profit;
+  const totalRevenue = isV2 ? netRevenue : totalCharged;
+  const margin = isV2 ? v2Result.marginPercent : (totalCharged > 0 ? (grossProfit / totalCharged) * 100 : 0);
+  const minProfitPercent = proposalParams?.min_profit_percent != null ? Number(proposalParams.min_profit_percent) : null;
+  const itemsCostAboveSale = profitAnalysis.perItem.filter(p => p.revenue > 0 && p.cost > p.revenue);
+  // Proposta já enviada cujo total muda (regra nova ou edição): avisar antes de salvar.
+  const sentTotalChanged = !!storedCalc && ["sent", "negotiating"].includes(storedCalc.status)
+    && !pricing.error && money(storedCalc.total) !== totalCharged;
   const totalCostsWithTax = moneySum(totalCosts, taxValue);
   const atmosInsufficient = atmosRevenue < totalCostsWithTax && totalCostsWithTax > 0;
 
@@ -2325,36 +2369,57 @@ export default function ProposalFormDialog({
 
           <div className="border-t border-border pt-3 space-y-1.5 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Subtotal roteiro</span>
-              <span className="tabular-nums">{formatBRL((subtotal + atmosRevenue))}</span>
+              <span className="text-muted-foreground">Roteiro (itens + Serviço ATMOS)</span>
+              <span className="tabular-nums">{formatBRL(moneySum(subtotal, atmosRevenue))}</span>
             </div>
             {accTotals.atmosRevenue > 0 && (
               <div className="flex justify-between">
-                <span className="text-muted-foreground">+ Hospedagem (ATMOS)</span>
+                <span className="text-muted-foreground">+ Hospedagem via ATMOS</span>
                 <span className="tabular-nums">{formatBRL(accTotals.atmosRevenue)}</span>
               </div>
             )}
+            <div className="flex justify-between font-medium">
+              <span>Receita bruta</span>
+              <span className="tabular-nums">{formatBRL(grossRevenue)}</span>
+            </div>
             {discountValue > 0 && (
               <div className="flex justify-between text-destructive">
-                <span>Desconto</span>
-                <span className="tabular-nums">- {formatBRL(discountValue)}</span>
+                <span>Desconto{discountPercent > 0 ? ` (${discountPercent}%)` : ""}{!isV2 ? " — só sobre os itens (regra antiga)" : ""}</span>
+                <span className="tabular-nums">− {formatBRL(discountValue)}</span>
               </div>
             )}
             <div className="flex justify-between font-medium">
-              <span>Total grupo ({numPeople} pax)</span>
+              <span>Receita líquida</span>
               <span className="tabular-nums">{formatBRL(groupTotalPreTax)}</span>
             </div>
-            {numPeople > 1 && accVariants.length === 0 && (
-              <div className="flex justify-between text-muted-foreground text-xs">
-                <span>Por pessoa</span>
-                <span className="tabular-nums">{formatBRL(pricePerPersonPreTax)}</span>
+            {taxValue > 0 && (
+              <div className="flex justify-between text-xs">
+                <span className="text-muted-foreground">+ Imposto {taxPercent}% (por dentro)</span>
+                <span className="tabular-nums">+ {formatBRL(taxValue)}</span>
               </div>
+            )}
+            <div className="flex justify-between font-bold text-lg pt-2 border-t-2 border-foreground/20">
+              <span>Total cobrado</span>
+              <span className="tabular-nums">{formatBRL(totalCharged)}</span>
+            </div>
+            {numPaying > 0 && (
+              <div className="flex justify-between text-muted-foreground text-xs">
+                <span>Por pagante ({numPaying})</span>
+                <span className="tabular-nums">{formatBRL(pricePerPerson)}</span>
+              </div>
+            )}
+            {numCourtesies > 0 && (
+              <div className="flex justify-between text-xs text-amber-600">
+                <span>Cortesias ({numCourtesies})</span>
+                <span className="tabular-nums">Rateio entre {numPaying} pagantes</span>
+              </div>
+            )}
+            {allocation && allocation.upperCount > 0 && (
+              <p className="text-[11px] text-muted-foreground">Arredondamento do rateio (antes do imposto): {allocation.lowerCount} × {formatBRL(allocation.lowerAmount)} + {allocation.upperCount} × {formatBRL(allocation.upperAmount)}</p>
             )}
             {numPeople > 1 && accVariants.length > 0 && (
               <div className="space-y-1 mt-1 p-2 rounded-md border border-primary/20 bg-primary/5">
-                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Média por pagante (com hospedagem)</p>
-                <p className="text-sm font-medium">{formatBRL(pricePerPersonPreTax)}</p>
-                {allocation && <p className="text-xs">{allocation.lowerCount} pagante(s) × {formatBRL(allocation.lowerAmount)}{allocation.upperCount > 0 ? ` + ${allocation.upperCount} pagante(s) × ${formatBRL(allocation.upperAmount)}` : ""} (antes de impostos)</p>}
+                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Por pagante por modalidade (antes do imposto)</p>
                 {accVariants.length > 1 && numCourtesies > 0 && <p className="text-xs text-amber-700">Distribuição por modalidade pendente de definição. A média financia o total do grupo e não define preços individuais por quarto.</p>}
                 {numCourtesies === 0 && accVariants.map(v => (
                   <div key={v.type} className="flex justify-between text-xs">
@@ -2367,33 +2432,20 @@ export default function ProposalFormDialog({
                 </div>
               </div>
             )}
-            {numCourtesies > 0 && (
-              <div className="flex justify-between text-xs text-amber-600">
-                <span>Cortesias ({numCourtesies})</span>
-                <span className="tabular-nums">Rateio entre {numPaying} pagantes</span>
+            {directLodgingRevenue > 0 && (
+              <div className="flex justify-between text-xs text-muted-foreground border-t border-dashed border-border pt-1.5">
+                <span>Hospedagem paga direto ao hotel (informativo, fora do total)</span>
+                <span className="tabular-nums">{formatBRL(directLodgingRevenue)}</span>
               </div>
             )}
-            {(numCourtesies > 0 || taxPercent > 0) && (
-              <div className="flex justify-between font-bold text-sm">
-                <span>TOTAL SEM NF</span>
-                <span className="tabular-nums">{formatBRL(nfBase)}</span>
+            {sentTotalChanged && (
+              <div role="alert" className="flex items-start gap-2 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>Esta proposta já foi enviada. O total muda de {formatBRL(storedCalc!.total)} para {formatBRL(totalCharged)} ao salvar{storedCalc!.version === CALC_V1 ? " (inclui a correção do cálculo: desconto sobre a receita bruta)" : ""}.</span>
               </div>
             )}
-            {taxValue > 0 && (
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Imposto ({taxPercent}%)</span>
-                <span className="tabular-nums">+ {formatBRL(taxValue)}</span>
-              </div>
-            )}
-            <div className="flex justify-between font-bold text-lg pt-2 border-t-2 border-foreground/20">
-              <span>Total cobrado</span>
-              <span className="tabular-nums">{formatBRL(totalCharged)}</span>
-            </div>
-            {numPaying > 0 && taxValue > 0 && (
-              <div className="flex justify-between text-muted-foreground text-xs">
-                <span>Por pessoa (c/ imposto)</span>
-                <span className="tabular-nums">{formatBRL(pricePerPerson)}</span>
-              </div>
+            {!isV2 && (
+              <p className="text-[11px] text-muted-foreground">Proposta aprovada/assinada antes da correção do cálculo: mantém a regra antiga.</p>
             )}
           </div>
 
@@ -2407,40 +2459,46 @@ export default function ProposalFormDialog({
             DRE — Análise de Lucro
           </h4>
 
-            {/* Revenue */}
             <div className="space-y-1 text-xs">
               <div className="flex justify-between font-medium">
-                <span>Receita dos itens</span>
-                <span className="tabular-nums">{formatBRL(profitAnalysis.totalItemRevenue)}</span>
+                <span>Receita bruta</span>
+                <span className="tabular-nums">{formatBRL(grossRevenue)}</span>
+              </div>
+              <div className="flex justify-between text-muted-foreground pl-2">
+                <span>Itens do roteiro</span><span className="tabular-nums">{formatBRL(subtotal)}</span>
               </div>
               {atmosRevenue > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">+ Receita Serviço ATMOS</span>
-                  <span className="tabular-nums">{formatBRL(atmosRevenue)}</span>
+                <div className="flex justify-between text-muted-foreground pl-2">
+                  <span>Serviço ATMOS</span><span className="tabular-nums">{formatBRL(atmosRevenue)}</span>
                 </div>
               )}
-              {accTotals.totalRevenue > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">+ Receita Hospedagem</span>
-                  <span className="tabular-nums">{formatBRL(accTotals.totalRevenue)}</span>
+              {accTotals.atmosRevenue > 0 && (
+                <div className="flex justify-between text-muted-foreground pl-2">
+                  <span>Hospedagem via ATMOS</span><span className="tabular-nums">{formatBRL(accTotals.atmosRevenue)}</span>
                 </div>
               )}
+              {discountValue > 0 && (
+                <div className="flex justify-between text-destructive">
+                  <span>− Desconto{discountPercent > 0 ? ` (${discountPercent}%)` : ""}</span>
+                  <span className="tabular-nums">− {formatBRL(discountValue)}</span>
+                </div>
+              )}
+              <div className="flex justify-between font-medium border-t border-border pt-1">
+                <span>= Receita líquida</span>
+                <span className="tabular-nums">{formatBRL(netRevenue)}</span>
+              </div>
 
             {/* Costs */}
             <div className="border-t border-border mt-2 pt-2 space-y-1">
               <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Custos</p>
               {(() => {
-                // Dynamic cost grouping by category (mirrors budget section)
-                // Exclude "Hospedagem" — it has its own dedicated section (accTotals)
                 const costsByCategory: Record<string, number> = {};
-                grid.filter(c => c.category !== "Hospedagens").forEach(c => {
-                  const cost = getEffectiveCost(c) * c.qty;
-                  if (cost > 0) {
-                    costsByCategory[c.category] = (costsByCategory[c.category] || 0) + cost;
-                  }
+                profitAnalysis.perItem.forEach(p => {
+                  if (p.cost > 0) costsByCategory[p.cell.category] = moneySum(costsByCategory[p.cell.category] || 0, p.cost);
                 });
-                const itemsWithZeroCost = grid.filter(c => c.category !== "Hospedagens" && getEffectiveCost(c) === 0 && c.value > 0);
-                const itemsWithCostNoSale = grid.filter(c => c.category !== "Hospedagens" && getEffectiveCost(c) > 0 && c.value === 0);
+                const countedItems = profitAnalysis.perItem.map(p => p.cell);
+                const itemsWithZeroCost = countedItems.filter(c => getEffectiveCost(c) === 0 && c.value > 0);
+                const itemsWithCostNoSale = countedItems.filter(c => getEffectiveCost(c) > 0 && c.value === 0);
                 return (
                   <>
                     {categories.filter(cat => (costsByCategory[cat] || 0) > 0).map(cat => (
@@ -2452,26 +2510,32 @@ export default function ProposalFormDialog({
                         <span className="tabular-nums">− {formatBRL((costsByCategory[cat]))}</span>
                       </div>
                     ))}
+                    {accTotals.atmosCost > 0 && (
+                      <div className="flex justify-between text-destructive text-xs">
+                        <span>Hospedagem via ATMOS</span>
+                        <span className="tabular-nums">− {formatBRL(accTotals.atmosCost)}</span>
+                      </div>
+                    )}
+                    {atmosInternalCosts > 0 && (
+                      <div className="flex justify-between text-destructive text-xs">
+                        <span>Custos internos do Serviço ATMOS</span>
+                        <span className="tabular-nums">− {formatBRL(atmosInternalCosts)}</span>
+                      </div>
+                    )}
                     {totalCosts > 0 && (
                       <div className="flex justify-between text-destructive text-xs">
                         <span>Custos operacionais</span>
                         <span className="tabular-nums">− {formatBRL(totalCosts)}</span>
                       </div>
                     )}
-
-                    {segment === "b2b" && commissionValue > 0 && (
-                      <div className="flex justify-between text-destructive text-xs">
-                        <span>Comissão Vendedor ({partnerCommission}%)</span>
-                        <span className="tabular-nums">− {formatBRL(commissionValue)}</span>
-                      </div>
-                    )}
-                    {discountValue > 0 && (
-                      <div className="flex justify-between text-destructive text-xs">
-                        <span>Desconto concedido</span>
-                        <span className="tabular-nums">− {formatBRL(discountValue)}</span>
-                      </div>
-                    )}
-
+                    <div className="flex justify-between text-xs font-medium">
+                      <span>Total de custos</span>
+                      <span className="tabular-nums text-destructive">− {formatBRL(dreCosts)}</span>
+                    </div>
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Taxas de pagamento</span>
+                      <span className="tabular-nums">{paymentFees > 0 ? `− ${formatBRL(paymentFees)}` : "—"}</span>
+                    </div>
 
                     {itemsWithZeroCost.length > 0 && (
                       <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
@@ -2482,6 +2546,19 @@ export default function ProposalFormDialog({
                         <ul className="list-disc list-inside pl-1 space-y-0.5">
                           {itemsWithZeroCost.map((c, idx) => (
                             <li key={idx}>D{c.day_number} — {c.item_name || c.category}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {itemsCostAboveSale.length > 0 && (
+                      <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{itemsCostAboveSale.length} {itemsCostAboveSale.length === 1 ? "item" : "itens"} com custo maior que a venda:</span>
+                        </div>
+                        <ul className="list-disc list-inside pl-1 space-y-0.5">
+                          {itemsCostAboveSale.map((p, idx) => (
+                            <li key={idx}>D{p.cell.day_number} — {p.cell.item_name || p.cell.category} (custo {formatBRL(p.cost)} × venda {formatBRL(p.revenue)})</li>
                           ))}
                         </ul>
                       </div>
@@ -2499,39 +2576,64 @@ export default function ProposalFormDialog({
                         </ul>
                       </div>
                     )}
-
                   </>
                 );
               })()}
             </div>
 
             {/* Commission revenue */}
-            {(profitAnalysis.totalCommission > 0 || accTotals.totalCommission > 0) && (
+            {supplierCommissions > 0 && (
               <div className="border-t border-border mt-2 pt-2 space-y-1">
                 {profitAnalysis.totalCommission > 0 && (
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Comissões fornecedores (itens)</span>
+                    <span className="text-muted-foreground">+ Comissões de fornecedores (itens)</span>
                     <span className="tabular-nums text-green-600">+ {formatBRL(profitAnalysis.totalCommission)}</span>
                   </div>
                 )}
-                {accTotals.totalCommission > 0 && (
+                {moneySum(accTotals.atmosCommission, accTotals.hospedagemCommission) > 0 && (
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Comissões fornecedores (hospedagem)</span>
-                    <span className="tabular-nums text-green-600">+ {formatBRL(accTotals.totalCommission)}</span>
+                    <span className="text-muted-foreground">+ Comissões de hospedagem</span>
+                    <span className="tabular-nums text-green-600">+ {formatBRL(moneySum(accTotals.atmosCommission, accTotals.hospedagemCommission))}</span>
                   </div>
                 )}
               </div>
             )}
 
+            <div className="flex justify-between font-medium text-xs border-t border-border mt-2 pt-2">
+              <span>= Lucro antes da comissão</span>
+              <span className="tabular-nums">{formatBRL(profitBeforeSeller)}</span>
+            </div>
+            {(partnerCommission > 0 || commissionValue > 0) && (
+              <div className="flex justify-between text-destructive text-xs">
+                <span>− Comissão do vendedor ({partnerCommission}%{isV2 ? " do lucro antes da comissão" : " do total cobrado — regra antiga"})</span>
+                <span className="tabular-nums">− {formatBRL(commissionValue)}</span>
+              </div>
+            )}
+            {isV2 && partnerCommission > 0 && profitBeforeSeller <= 0 && (
+              <p className="text-[11px] text-muted-foreground">Sem lucro antes da comissão, a comissão do vendedor fica zero.</p>
+            )}
+
             {/* Final profit */}
             <div className={`flex justify-between font-bold text-sm pt-2 mt-2 border-t-2 border-border ${grossProfit >= 0 ? "text-green-600" : "text-destructive"}`}>
               <span>Lucro ATMOS</span>
-              <span className="tabular-nums">{formatBRL(grossProfit)} ({margin.toFixed(1)}%)</span>
+              <span className="tabular-nums">{formatBRL(grossProfit)} ({margin.toFixed(1).replace(".", ",")}% da {isV2 ? "receita líquida" : "receita total"})</span>
             </div>
-            {margin < 20 && totalRevenue > 0 && (
+            {taxValue > 0 && (
+              <div className="space-y-0.5 text-[11px] text-muted-foreground pt-1">
+                <div className="flex justify-between"><span>Imposto {taxPercent}% por dentro (cobrado do cliente)</span><span className="tabular-nums">+ {formatBRL(taxValue)}</span></div>
+                <div className="flex justify-between"><span>Imposto a recolher</span><span className="tabular-nums">− {formatBRL(taxValue)}</span></div>
+              </div>
+            )}
+            {minProfitPercent != null && totalRevenue > 0 && margin < minProfitPercent && (
               <div className="flex items-start gap-2 mt-2 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>Margem abaixo de 20%. Ajuste Serviço ATMOS ou custos operacionais.</span>
+                <span>Lucro abaixo do mínimo de {minProfitPercent}% (Configurações → Financeiro → Parâmetros da proposta). Ajuste o Serviço ATMOS ou os custos.</span>
+              </div>
+            )}
+            {directLodgingRevenue > 0 && (
+              <div className="flex justify-between text-[11px] text-muted-foreground border-t border-dashed border-border mt-2 pt-1.5">
+                <span>Hospedagem paga direto ao hotel (informativo; só a comissão entra)</span>
+                <span className="tabular-nums">{formatBRL(directLodgingRevenue)}</span>
               </div>
             )}
           </div>
@@ -2654,6 +2756,7 @@ export default function ProposalFormDialog({
                       Itens sem receita ({itemsNoRevenue.length})
                     </CollapsibleTrigger>
                     <CollapsibleContent>
+                      <p className="text-[11px] text-muted-foreground mt-1">Itens cuja venda não cobre o custo (lucro zero ou negativo na linha): cortesias, itens inclusos sem preço ou custo maior que a venda. O custo deles já está nos Custos acima.</p>
                       <div className="grid grid-cols-[1fr_minmax(56px,auto)_minmax(56px,auto)] gap-x-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wide pb-1 border-b border-border mt-2">
                         <span>Categoria</span>
                         <span className="text-right">Custo</span>

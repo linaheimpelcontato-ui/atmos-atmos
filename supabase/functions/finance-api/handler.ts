@@ -115,6 +115,7 @@ function route(
     "/settings": "settings",
     "/payment-methods": "payment.methods",
     "/category-accounts": "category.accounts",
+    "/proposal-parameters": "proposal.parameters",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -198,6 +199,9 @@ function route(
       action: saveActions[match[1]],
       payload: { ...body, id: match[2] },
     };
+  }
+  if (method === "PATCH" && path === "/proposal-parameters") {
+    return { query: false, action: "proposal_parameters.save", payload: body };
   }
   const commands: Record<string, string> = {
     "/suppliers/with-product-link": "supplier.link",
