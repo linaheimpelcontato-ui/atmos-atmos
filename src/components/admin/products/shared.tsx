@@ -77,6 +77,8 @@ export type ProductVariation = {
   is_active: boolean;
   media: string[];
   supplier_id?: string | null;
+  /** Tarifa para (§5.14 1.2): casa a variação com a composição do grupo. Vazio = a verificar. */
+  audience?: "adult" | "child_6_12" | "senior_60" | null;
 };
 
 export type Product = {
@@ -185,7 +187,7 @@ export type ColumnKey =
   | "difficulty" | "comissao" | "instagram" | "site" | "capacity" 
   | "rooms" | "notes" | "duration" | "seasonality" | "distance_trail" 
   | "distance_car" | "cnpj" | "tax_rate" | "seo_slug" | "seo_title" | "id"
-  | "pricing_type" | "limit_pax";
+  | "pricing_type" | "limit_pax" | "price_tier" | "guide_limit";
 
 export interface ColumnInfo {
   key: ColumnKey;
@@ -225,6 +227,8 @@ export const ALL_COLUMNS: ColumnInfo[] = [
   { key: "seo_title", label: "Meta Title", defaultVisible: false },
   { key: "pricing_type", label: "Lógica Cobrança", defaultVisible: false },
   { key: "limit_pax", label: "Limite Pax", defaultVisible: false },
+  { key: "price_tier", label: "Faixa do guia", defaultVisible: true },
+  { key: "guide_limit", label: "Limite/guia", defaultVisible: true },
   { key: "id", label: "ID", defaultVisible: false },
 ];
 
@@ -235,7 +239,7 @@ export const COMMON_COLUMNS: ColumnKey[] = [
 ];
 
 export const TYPE_RELEVANT_COLUMNS: Record<string, ColumnKey[]> = {
-  waterfall: ["region", "difficulty", "distance_trail", "distance_car"],
+  waterfall: ["region", "difficulty", "price_tier", "guide_limit", "distance_trail", "distance_car"],
   experience: ["region", "empresa", "responsavel", "telefone", "instagram", "comissao", "duration", "seasonality"],
   service: ["region", "empresa", "responsavel", "telefone", "comissao"],
   accommodation: ["region", "responsavel", "telefone", "instagram", "site", "comissao", "capacity", "rooms", "notes"],
@@ -307,7 +311,8 @@ export type FieldDef = {
 export const typeFields: Record<string, FieldDef[]> = {
   waterfall: [
     { key: "region", label: "Região", type: "select", options: regionLabels },
-    { key: "priceTier", label: "Nível Preço", type: "select", options: { economico: "Econômico", intermediario: "Intermediário", elevado: "Elevado" } },
+    { key: "priceTier", label: "Faixa do guia", type: "select", options: { economico: "Econômico", intermediario: "Intermediário", complexo: "Complexo", premium: "Premium" } },
+    { key: "guideLimit", label: "Limite de pessoas por guia", type: "number" },
     { key: "difficulty", label: "Dificuldade", type: "select", options: difficultyLabels },
     { key: "requiresGuide", label: "Guia Obrigatório", type: "select", options: { true: "Sim", false: "Não" } },
     { key: "requires4x4", label: "Necessário 4x4", type: "select", options: { true: "Sim", false: "Não" } },

@@ -11,7 +11,7 @@ LOCAL = ROOT / 'backend/.local'
 CONTAINER = 'supabase_db_atmos_finance_backend'
 label = subprocess.run(['docker','inspect',CONTAINER,'--format','{{index .Config.Labels "com.supabase.cli.project"}}'],text=True,capture_output=True,check=True)
 assert label.stdout.strip() == 'atmos_finance_backend'
-names = ['finance_v1_core','finance_v1_operations','finance_v1_safety','finance_v2_registry','finance_v2_suppliers_payments','finance_v2_proposal_calc','finance_v2_proposal_lines','finance_v2_proposal_payment_fees',
+names = ['finance_v1_core','finance_v1_operations','finance_v1_safety','finance_v2_registry','finance_v2_suppliers_payments','finance_v2_proposal_calc','finance_v2_proposal_lines','finance_v2_proposal_payment_fees','finance_v2_proposal_editor',
          'approve_proposal_atomic','clicksign_webhook_atomic','request_pipeline_segments',
          'public_proposal_privacy','public_catalog_projection',
          'guide_portal','prospects_city','admin_team_authorization','request_sync_email']

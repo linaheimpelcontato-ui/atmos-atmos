@@ -148,6 +148,23 @@ describe("proposal editor scrolling and exit", () => {
     })]);
   });
 
+  it("derives days from the trip dates and sends the group composition (§5.14 1.1/1.2)", async () => {
+    mount();
+    expect(screen.queryByText("Nº de dias")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trip-duration")).toHaveTextContent("defina início e fim");
+    fireEvent.change(titleInput(), { target: { value: "Composição" } });
+    const service = screen.getByRole("textbox", { name: "Valor do serviço por pessoa/dia" });
+    fireEvent.change(service, { target: { value: "100" } });
+    fireEvent.blur(service);
+    fireEvent.change(screen.getByLabelText("Adultos"), { target: { value: "1" } });
+    expect(screen.getByTestId("group-composition")).toHaveTextContent("Composição confere com o grupo (1)");
+    fireEvent.change(screen.getByLabelText("60+"), { target: { value: "1" } });
+    expect(screen.getByTestId("group-composition")).toHaveTextContent("A composição soma 2 pessoas; o grupo tem 1");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalled());
+    expect(mocks.command.mock.calls[0][1].proposal).toMatchObject({ num_days: 1, group_composition: { adults: 1, children_6_12: 0, seniors_60: 1 } });
+  });
+
   it("keeps the editor and entered values when saving fails", async () => {
     mocks.command.mockRejectedValue(new Error("Falha local simulada"));
     mount();

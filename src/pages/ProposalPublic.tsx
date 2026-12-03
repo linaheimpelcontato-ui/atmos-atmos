@@ -412,7 +412,7 @@ export default function ProposalPublic() {
       setProposal(finalProp);
       proposalIdRef.current = finalProp.id;
 
-      // Itens gerais da viagem (dia 0) não viram um "Dia 0" no roteiro; onde mostrá-los fica para a Etapa 2.4 (§5.14 item 8).
+      // Itens gerais da viagem (dia 0) não viram um "Dia 0" no roteiro: aparecem num bloco próprio no investimento (§5.14 item 8).
       const sortedItems = (finalProp.proposal_day_items || [])
         .filter((item) => item.day_number > 0)
         .sort((a, b) => {
@@ -965,6 +965,18 @@ export default function ProposalPublic() {
   const netPerPerson = proposal.net_per_person;
   const itemsSubtotal = proposal.items_subtotal;
   const itemsDiscountAmount = proposal.items_discount_amount;
+  const grossSummary = proposal.summary_basis === "gross";
+  const taxAmount = proposal.tax_amount ?? 0;
+  // Itens gerais da viagem (dia 0) visíveis ao cliente: bloco próprio, não um "Dia 0" (§5.14 item 8).
+  const generalItems = (proposal.proposal_day_items || []).filter(i => i.day_number === 0).sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
+  // §5.14 1.3/8: item de valor zero é "Gratuito" (cachoeira: "Entrada gratuita"); "Cortesia" é só participante que não paga; hospedagem nunca aparece como cortesia.
+  const isLodgingCategory = (cat: string) => cat.toLowerCase().includes("hosped");
+  const freeLabel = (cat: string) => {
+    const waterfall = cat.toLowerCase().includes("cachoeira") || cat.toLowerCase().includes("ingresso");
+    if (lang === "en") return waterfall ? "FREE ENTRY" : "FREE";
+    if (lang === "es") return waterfall ? "ENTRADA GRATUITA" : "GRATUITO";
+    return waterfall ? "ENTRADA GRATUITA" : "GRATUITO";
+  };
 
   const getDayWaterfallInfo = (dayNum: number) => {
     const dayItems2 = items.filter(i => i.day_number === dayNum);
@@ -1480,6 +1492,7 @@ export default function ProposalPublic() {
                             {(() => {
                               const v = wInfo.vehicleType;
                               if (v === "4x4Atmos") return "ATMOS 4×4";
+                              if (v === "4x4Guia") return lang === "pt" ? "4×4 do guia" : lang === "es" ? "4×4 del guía" : "Guide's 4×4";
                               if (v === "vanParticular") return "Van Particular";
                               if (v === "carroTurista") return (lang === "pt" ? "Carro próprio" : lang === "es" ? "Coche propio" : "Own car");
                               return v || "ATMOS 4×4";
@@ -1587,8 +1600,8 @@ export default function ProposalPublic() {
                                 if (baseName && isMainType) return baseName;
                                 return varName;
                               })()}
-                              {item.value === 0 && (
-                                <span className="ml-3 text-[10px] bg-[#c4a97d] text-white px-2 py-0.5 align-middle tracking-widest font-black">CORTESIA</span>
+                              {item.value === 0 && !isLodgingCategory(item.category) && (
+                                <span className="ml-3 text-[10px] bg-[#c4a97d] text-white px-2 py-0.5 align-middle tracking-widest font-black">{freeLabel(item.category)}</span>
                               )}
                             </span>
                             {editMode ? (
@@ -1803,7 +1816,7 @@ export default function ProposalPublic() {
                                 </span>
                               </div>
                               <span className="text-white/40 tabular-nums font-light">
-                                {item.value > 0 ? fmt(item.value) : <span className="text-[#c4a97d] font-black tracking-widest text-[10px]">CORTESIA</span>}
+                                {item.value > 0 ? fmt(item.value) : isLodgingCategory(item.category) ? null : <span className="text-[#c4a97d] font-black tracking-widest text-[10px]">{freeLabel(item.category)}</span>}
                               </span>
                             </div>
                           ))}
@@ -1829,18 +1842,45 @@ export default function ProposalPublic() {
                 GROUP-level and items-only (exclude atmos/accommodation
                 revenue), labeled as such; net_per_person below is the one
                 unambiguous per-person figure, from the authoritative total. */}
+            {generalItems.length > 0 && (
+              <div className="space-y-3 mb-12" data-testid="general-items">
+                <p className="text-[10px] font-black uppercase tracking-[0.3em] mb-2 text-white/40">
+                  {lang === "pt" ? "Itens gerais da viagem" : lang === "es" ? "Ítems generales del viaje" : "General trip items"}
+                </p>
+                {generalItems.map((item, idx) => (
+                  <div key={idx} className="flex justify-between items-end text-sm border-b border-white/[0.05] pb-3">
+                    <span className="text-white/80 font-medium uppercase tracking-tight text-base font-outfit">{item.item_name || item.category}</span>
+                    {showBreakdown && (
+                      <span className="text-white/40 tabular-nums font-light">
+                        {item.value > 0 ? fmt(item.value) : <span className="text-[#c4a97d] font-black tracking-widest text-[10px]">{freeLabel(item.category)}</span>}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="space-y-4 pt-10 border-t border-white/20">
               <div className="flex justify-between items-center text-white/40 uppercase tracking-widest text-[10px] font-black">
-                <span>{lang === "pt" ? "Subtotal dos itens (grupo)" : lang === "es" ? "Subtotal de los ítems (grupo)" : "Items subtotal (group)"}</span>
+                <span>{grossSummary
+                  ? (lang === "pt" ? "Subtotal (grupo)" : lang === "es" ? "Subtotal (grupo)" : "Subtotal (group)")
+                  : (lang === "pt" ? "Subtotal dos itens (grupo)" : lang === "es" ? "Subtotal de los ítems (grupo)" : "Items subtotal (group)")}</span>
                 <span className="tabular-nums text-sm">{fmt(itemsSubtotal)}</span>
               </div>
               {itemsDiscountAmount > 0 && (
                 <div className="flex justify-between items-center text-red-400 uppercase tracking-widest text-[10px] font-black">
                   <span>
-                    {lang === "pt" ? "Desconto dos itens (grupo)" : lang === "es" ? "Descuento de los ítems (grupo)" : "Items discount (group)"}
+                    {grossSummary
+                      ? (lang === "pt" ? "Desconto" : lang === "es" ? "Descuento" : "Discount")
+                      : (lang === "pt" ? "Desconto dos itens (grupo)" : lang === "es" ? "Descuento de los ítems (grupo)" : "Items discount (group)")}
                     {proposal.discount_percent > 0 ? ` (${proposal.discount_percent}%)` : ""}
                   </span>
                   <span className="tabular-nums text-sm">- {fmt(itemsDiscountAmount)}</span>
+                </div>
+              )}
+              {grossSummary && taxAmount > 0 && (
+                <div className="flex justify-between items-center text-white/40 uppercase tracking-widest text-[10px] font-black">
+                  <span>{lang === "pt" ? "Impostos" : lang === "es" ? "Impuestos" : "Taxes"}</span>
+                  <span className="tabular-nums text-sm">+ {fmt(taxAmount)}</span>
                 </div>
               )}
             </div>

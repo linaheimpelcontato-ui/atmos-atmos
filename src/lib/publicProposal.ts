@@ -77,6 +77,10 @@ export type PublicProposal = {
   num_courtesies: number;
   items_subtotal: number;
   items_discount_amount: number;
+  /** Regra v2 (§5.14 item 8): imposto por dentro do resumo; null nas propostas da regra antiga. */
+  tax_amount: number | null;
+  /** "gross" = subtotal é a receita bruta (itens + Serviço ATMOS + hospedagem via ATMOS) e subtotal − desconto + imposto = total; "items" = regra antiga, só itens. */
+  summary_basis: "items" | "gross";
   /** Null (never a fabricated 0) when there's no valid paying headcount -- render as unavailable, not free. */
   net_per_person: number | null;
 };
@@ -123,6 +127,8 @@ export function parsePublicProposal(raw: unknown): PublicProposal | null {
     num_courtesies: r.num_courtesies ?? 0,
     items_subtotal: r.items_subtotal ?? 0,
     items_discount_amount: r.items_discount_amount ?? 0,
+    tax_amount: r.tax_amount ?? null,
+    summary_basis: r.summary_basis === "gross" ? "gross" : "items",
     // Distinguish "RPC didn't send this field" (undefined -> default 0,
     // defensive) from an explicit null ("no valid paying headcount" -- must
     // stay null, not collapse into a fabricated free price).

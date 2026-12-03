@@ -1,6 +1,8 @@
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
 import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
+import { EMPTY_COMPOSITION, audienceLabels, compositionFilled, compositionFrom, compositionPayload, compositionTotal, missingAudiences, splitByAudience, type GroupComposition } from "@/lib/groupComposition";
+import { dayVehicleLabels, guideCost, guideSale, usesGuide4x4, waterfallGuideLimit, waterfallRequires4x4, type DayVehicle, type GuideTariff } from "@/lib/guideTariffs";
 import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPaymentFees, type FeePayer, type PaymentMethodRates, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
 import { formatBRL, parseAmountInput } from "@/lib/currency";
 import ProspectCombobox, { type ProposalProspect } from "@/components/admin/proposals/ProspectCombobox";
@@ -17,7 +19,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Trash2, TrendingUp, Copy, Check, Car, ChevronDown, ChevronRight, GripVertical, LayoutGrid, List, ExternalLink, AlertCircle, AlertTriangle, Route, Heart, ClipboardList, MessageSquare, HelpCircle, PenLine, Info, CalendarIcon, ChevronsUpDown, Eye, ArrowLeft } from "lucide-react";
+import { Plus, Trash2, TrendingUp, Copy, Check, Car, ChevronDown, ChevronRight, GripVertical, ExternalLink, AlertCircle, AlertTriangle, Route, Heart, ClipboardList, MessageSquare, HelpCircle, PenLine, Info, CalendarIcon, ChevronsUpDown, Eye, ArrowLeft } from "lucide-react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -300,34 +302,8 @@ const LEGACY_CATEGORY_MAP: Record<string, string> = {
   "Hospedagem": "Hospedagens",
 };
 
-const paxKey = (n: number): "1" | "2" | "3plus" => (n >= 3 ? "3plus" : String(n) as "1" | "2");
-
-const getGuidePrice = (gwp: GuidePriceRow, vehicleType: string, qty: number): number => {
-  const pk = paxKey(qty);
-  // Van explicitly uses carroTurista pricing because guide is not using their 4x4
-  const is4x4 = vehicleType === "4x4Atmos";
-  if (is4x4) {
-    if (pk === "1") return Number(gwp.price_4x4_1);
-    if (pk === "2") return Number(gwp.price_4x4_2);
-    return Number(gwp.price_4x4_3plus);
-  }
-  // Handles both "carroTurista" and "van"
-  if (pk === "1") return Number(gwp.price_car_1);
-  if (pk === "2") return Number(gwp.price_car_2);
-  return Number(gwp.price_car_3plus);
-};
-
-// Get SALE price for guide from product (waterfall) guidePrices
-const getGuideSalePrice = (product: any, vehicleType: string, qty: number): number => {
-  const guidePrices = product?.variables?.guidePrices;
-  if (!guidePrices) return 0;
-  const pk = paxKey(qty);
-  // Van explicitly uses carroTurista pricing because guide is not using their 4x4
-  const vtKey = vehicleType === "4x4Atmos" ? "4x4Atmos" : "carroTurista";
-  const tier = guidePrices[vtKey];
-  if (!tier) return 0;
-  return Number(tier[pk]) || 0;
-};
+// Custo do guia por guia × cachoeira; venda pela tabela única de tarifas (§5.14 2.2–2.4, decisão #12). Ver src/lib/guideTariffs.ts.
+const getGuidePrice = (gwp: GuidePriceRow, vehicleType: string, qty: number): number => guideCost(gwp, vehicleType, qty);
 
 const newDayItem = (dayNum: number, cat: string, itemIdx: number, numPeople: number): DayItem => ({
   day_number: dayNum, day_label: `Dia ${dayNum}`, category: cat,
@@ -461,7 +437,8 @@ export default function ProposalFormDialog({
   const [sellerId, setSellerId] = useState<string | null>(null);
   const [numPeople, setNumPeople] = useState(1);
   const [numCourtesies, setNumCourtesies] = useState(0);
-  const [numDays, setNumDays] = useState(3);
+  const [numDays, setNumDays] = useState(1);
+  const [groupComposition, setGroupComposition] = useState<GroupComposition>(EMPTY_COMPOSITION);
   const [notes, setNotes] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -482,11 +459,12 @@ export default function ProposalFormDialog({
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [savedSlug, setSavedSlug] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [openDays, setOpenDays] = useState<Record<number, boolean>>({});
   const [itineraryType, setItineraryType] = useState<"personalizado" | "pronto">("personalizado");
   const [onlyPendingValidation, setOnlyPendingValidation] = useState(false);
   const [pendingValidationConfirm, setPendingValidationConfirm] = useState(false);
+  // §5.14 1.1: mudança de datas que apaga dias com itens espera confirmação.
+  const [pendingDates, setPendingDates] = useState<{ start: string; end: string; days: number; lost: DayItem[] } | null>(null);
   const [selectedItineraryId, setSelectedItineraryId] = useState<string | null>(null);
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
   const [wishlistSheetOpen, setWishlistSheetOpen] = useState(false);
@@ -600,6 +578,18 @@ export default function ProposalFormDialog({
     staleTime: 5 * 60 * 1000,
   });
 
+  // Tabela única de tarifas de venda do guia (Produtos → Cachoeiras → Tarifas dos guias).
+  const { data: guideTariffs = [] } = useQuery<GuideTariff[]>({
+    queryKey: ["guide-tariffs"],
+    queryFn: async () => {
+      const { data, error } = await db.from("guide_tariffs").select("tier, vehicle, pax, price");
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const getGuideSalePrice = (product: any, vehicleType: string, qty: number): number => guideSale(guideTariffs, product, vehicleType, qty).price;
+
   // Conta padrão pela categoria do produto (Configurações → Contas por categoria).
   const { data: categoryAccountMap = new Map<string, string | null>() } = useQuery({
     queryKey: ["finance-category-account-map"],
@@ -623,7 +613,7 @@ export default function ProposalFormDialog({
   const { data: guides = [] } = useQuery<any[]>({
     queryKey: ["guides-active-full"],
     queryFn: async () => {
-      const { data } = await db.from("guides").select("id, name, daily_rate, has_4x4").eq("is_active", true).order("name");
+      const { data } = await db.from("guides").select("id, name, daily_rate, has_4x4, vehicle_seats, limit_4x4").eq("is_active", true).order("name");
       return data || [];
     },
   });
@@ -638,20 +628,27 @@ export default function ProposalFormDialog({
     },
   });
 
-  // Auto-calculate numDays when both trip dates are set
-  useEffect(() => {
-    if (!startDate || !endDate) return;
-    const s = parse(startDate, "yyyy-MM-dd", new Date());
-    const e = parse(endDate, "yyyy-MM-dd", new Date());
-    if (!isValid(s) || !isValid(e) || e <= s) return;
-    const days = differenceInDays(e, s) + 1; // +1: includes both start and end day
-    if (days >= 1 && days !== numDays) {
-      if (days < numDays) {
-        setGrid(g => g.filter(cell => cell.day_number <= days));
-      }
-      setNumDays(days);
+  // §5.14 1.1 (decisão #12): os dias vêm de Início e Fim (dias = noites + 1). Só muda quando o usuário troca as datas.
+  const tripDaysFor = (start: string, end: string): number | null => {
+    if (!start || !end) return null;
+    const s0 = parse(start, "yyyy-MM-dd", new Date());
+    const e0 = parse(end, "yyyy-MM-dd", new Date());
+    if (!isValid(s0) || !isValid(e0) || e0 <= s0) return null;
+    return differenceInDays(e0, s0) + 1;
+  };
+  const applyTripDays = (days: number) => {
+    setGrid(g => g.filter(cell => cell.day_number <= days));
+    setNumDays(days);
+  };
+  const changeTripDates = (start: string, end: string) => {
+    const days = tripDaysFor(start, end);
+    if (days && days < numDays) {
+      const lost = grid.filter(c => c.day_number > days && !!(c.catalog_item_id || c.item_name?.trim() || c.value > 0));
+      if (lost.length > 0) { setPendingDates({ start, end, days, lost }); return; }
     }
-  }, [startDate, endDate]);
+    setStartDate(start); setEndDate(end);
+    if (days) applyTripDays(days);
+  };
 
   const toggleFeedbackResolved = async (feedbackId: string, resolved: boolean) => {
     await db.from("proposal_feedback").update({ is_resolved: resolved }).eq("id", feedbackId);
@@ -761,7 +758,7 @@ export default function ProposalFormDialog({
     if (!proposalId) {
       const prospectName = initialProspectId ? prospects.find(p => p.id === initialProspectId)?.name : null;
       setTitle(prospectName ? `Proposta — ${prospectName}` : ""); setStatus("draft"); setContractStatus(null); setPaymentStatus(null); setProspectId(initialProspectId || null); setSellerId(null);
-      setNumPeople(1); setPrevNumPeople(1); setNumCourtesies(0); setNumDays(3); setNotes(""); setValidUntil("");
+      setNumPeople(1); setPrevNumPeople(1); setNumCourtesies(0); setNumDays(1); setGroupComposition(EMPTY_COMPOSITION); setNotes(""); setValidUntil("");
       setStartDate(""); setEndDate("");
       setDiscountPercent(0); setDiscountFixed(0); setTaxPercent(Number(proposalParams?.default_tax_percent ?? 0)); setStoredCalc(null); setFinanceVersion(null); setLoadedLifecycle(null);
       setCategories(DEFAULT_CATEGORIES);
@@ -789,7 +786,8 @@ export default function ProposalFormDialog({
         const np = (prop as any).num_people || 1;
         setNumPeople(np);
         setPrevNumPeople(np);
-        setNumDays((prop as any).num_days || 3);
+        setNumDays((prop as any).num_days || 1);
+        setGroupComposition(compositionFrom((prop as any).group_composition));
         setNotes(prop.notes || "");
         setValidUntil(prop.valid_until || "");
         setStartDate((prop as any).start_date || "");
@@ -1001,6 +999,9 @@ export default function ProposalFormDialog({
       g.map((cell) => {
         const product = cell.catalog_item_id ? catalogItems.find((c: any) => c.id === cell.catalog_item_id) : null;
         const general = cell.day_number === GENERAL_DAY;
+        // Cachoeira dividida por tarifa (§5.14 1.2): a quantidade segue a composição, não o grupo todo.
+        if (product && cell.category === "Cachoeira/Ingressos" && compositionFilled(groupComposition)
+          && ((product.variables?.variations || []) as any[]).some((v: any) => v.id === cell.variation_id && v.audience)) return cell;
         // Quantidade segue "Como cobrar": por grupo e por dia não mudam com o grupo; item geral livre fica como está.
         if (product && cell.category !== "Guia ATMOS" && !(isTotalCostResolver(cell) && isLegacyGroupSplit(cell) && !general)) {
           return { ...cell, qty: chargeQty(pricingTypeOf(product), numPeople, numDays, general) };
@@ -1028,6 +1029,9 @@ export default function ProposalFormDialog({
 
         // Recalculate guide prices based on new group size
         if (cell.category === "Guia ATMOS" && cell.catalog_item_id) {
+          // §5.14 2.3: grupo dividido entre guias — cada linha mantém a própria quantidade (alerta se a soma não bater).
+          if (g.filter(c => c.day_number === cell.day_number && c.category === "Guia ATMOS" && c.catalog_item_id).length > 1) return updated;
+          updated.qty = numPeople;
           const cellKey = `${cell.day_number}_${cell.item_index}`;
           const isManualByRef = manualValueKeysRef.current.has(cellKey);
           const waterfallId = getWaterfallForDay(cell.day_number);
@@ -1320,7 +1324,24 @@ export default function ProposalFormDialog({
     if (cat === "Cachoeira/Ingressos") {
       const item = catalogItems.find((c: any) => c.id === catalogId);
       if (!item) return;
-      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: item.name, value: Number(item.unit_price), cost: Number(item.unit_price), show_to_client: item.is_active !== false });
+      // §5.14 1.2: com composição do grupo e variações marcadas ("Tarifa para"), uma linha por tarifa.
+      const parts = splitByAudience(groupComposition, numPeople, (item.variables?.variations || []) as any[]);
+      if (parts.length > 0) {
+        const lineFor = (part: typeof parts[number]): Partial<DayItem> => ({
+          catalog_item_id: catalogId, item_name: item.name, variation_id: part.variation?.id ?? null,
+          value: Number(part.variation?.unit_price ?? item.unit_price) || 0, cost: Number(part.variation?.cost_price ?? item.unit_price) || 0,
+          qty: part.qty, show_to_client: item.is_active !== false, supplier_id: part.variation?.supplier_id || item.supplier_id,
+        });
+        updateCell(dayNum, cat, itemIdx, lineFor(parts[0]));
+        if (parts.length > 1) {
+          setGrid((prev) => [
+            ...prev.map(c => (c.day_number === dayNum && c.item_index > itemIdx ? { ...c, item_index: c.item_index + parts.length - 1 } : c)),
+            ...parts.slice(1).map((part, i) => ({ ...newDayItem(dayNum, cat, itemIdx + 1 + i, part.qty), ...lineFor(part) } as DayItem)),
+          ]);
+        }
+      } else {
+        updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: item.name, value: Number(item.unit_price), cost: Number(item.unit_price), show_to_client: item.is_active !== false });
+      }
       // Recalculate guide prices for this day
       const guiaItems = grid.filter((c) => c.day_number === dayNum && c.category === "Guia ATMOS");
       guiaItems.forEach((gi) => {
@@ -1409,23 +1430,15 @@ export default function ProposalFormDialog({
     setGrid((g) => g.filter((cell) => cell.category !== cat));
   };
 
-  const addDay = () => {
-    const newDay = numDays + 1;
-    setNumDays(newDay);
-    // Don't pre-populate — user adds items on demand
-  };
-
-  const removeDay = () => {
-    if (numDays <= 1) return;
-    setGrid((g) => g.filter((cell) => cell.day_number !== numDays));
-    setNumDays(numDays - 1);
-  };
-
   const applyReadyItinerary = (itineraryId: string) => {
     const itin = itineraries.find((it) => it.id === itineraryId);
     if (!itin) return;
     setSelectedItineraryId(itineraryId);
     setNumDays(itin.duration);
+    // Com início definido, o fim acompanha a duração do roteiro (§5.14 1.1).
+    if (startDate && isValid(parse(startDate, "yyyy-MM-dd", new Date()))) {
+      setEndDate(format(addDays(parse(startDate, "yyyy-MM-dd", new Date()), itin.duration - 1), "yyyy-MM-dd"));
+    }
 
     const newGrid: DayItem[] = [];
     for (let d = 1; d <= itin.duration; d++) {
@@ -1602,6 +1615,23 @@ export default function ProposalFormDialog({
   const totalCostsWithTax = moneySum(totalCosts, taxValue);
   const atmosInsufficient = atmosRevenue < totalCostsWithTax && totalCostsWithTax > 0;
 
+  // §5.14 1.3: item de valor zero não é "Cortesia" (que é só participante que não paga).
+  const freeLabel = (c: { category?: string }) => (c.category === "Cachoeira/Ingressos" ? "Entrada gratuita" : "Gratuito");
+
+  // §5.14 1.2: cachoeiras do roteiro sem tarifa marcada para grupos presentes na composição.
+  const waterfallTariffGaps = useMemo(() => {
+    const seen = new Set<string>();
+    const gaps: { name: string; missing: ReturnType<typeof missingAudiences> }[] = [];
+    for (const c of grid) {
+      if (c.category !== "Cachoeira/Ingressos" || !c.catalog_item_id || seen.has(c.catalog_item_id)) continue;
+      seen.add(c.catalog_item_id);
+      const product = catalogItems.find((p: any) => p.id === c.catalog_item_id);
+      const missing = missingAudiences(groupComposition, (product?.variables?.variations || []) as any[]).filter(a => a !== "adult");
+      if (missing.length > 0) gaps.push({ name: product?.name || c.item_name, missing });
+    }
+    return gaps;
+  }, [grid, catalogItems, groupComposition]);
+
   // ─── Validação de custo e linhas do orçamento (§5.14 itens 2.1 e 5) ──
   const isFilledLine = (c: DayItem) => !!(c.catalog_item_id || c.item_name?.trim() || c.value > 0);
   const isValidated = (c: DayItem) => c.validation_change === "new" || (!!c.validated_at && c.validation_change !== "clear");
@@ -1662,7 +1692,7 @@ export default function ProposalFormDialog({
         discount_percent: discountPercent, discount_fixed: discountFixed,
         tax_percent: taxPercent,
         notes: notes || null, valid_until: validUntil || null,
-        num_people: numPeople, num_days: numDays,
+        num_people: numPeople, num_days: numDays, group_composition: compositionPayload(groupComposition),
         start_date: startDate || null,
         end_date: endDate || null,
         language,
@@ -1799,7 +1829,7 @@ export default function ProposalFormDialog({
 
     return guides.filter((g: any) => {
       if (!guideIds.has(g.id)) return false;
-      if (vt === "4x4Atmos" && !g.has_4x4) return false;
+      if (usesGuide4x4(vt) && !g.has_4x4) return false;
       if (busySet && busySet.has(g.id)) return false;
       return true;
     });
@@ -1840,6 +1870,42 @@ export default function ProposalFormDialog({
   );
 
   // ─── Day Card View ────────────────────────────────────────────────
+  // §5.14 2.2–2.4 (decisão #12): alertas de veículo, guia e tarifa do dia. Não bloqueiam a edição.
+  const guideAlertsForDay = (dayNum: number): string[] => {
+    const alerts: string[] = [];
+    const vt = dayVehicleType[dayNum] || "carroTurista";
+    const waterfalls = grid.filter(c => c.day_number === dayNum && c.category === "Cachoeira/Ingressos" && c.catalog_item_id)
+      .map(c => catalogItems.find((p: any) => p.id === c.catalog_item_id)).filter(Boolean) as any[];
+    const uniqueWaterfalls = [...new Map(waterfalls.map(w => [w.id, w])).values()];
+    const guideLines = grid.filter(c => c.day_number === dayNum && c.category === "Guia ATMOS" && c.catalog_item_id);
+    const is4x4 = vt === "4x4Atmos" || vt === "4x4Guia";
+    for (const w of uniqueWaterfalls) {
+      if (waterfallRequires4x4(w) && !is4x4) alerts.push(`${w.name} exige 4×4: escolha 4×4 ATMOS ou 4×4 do guia.`);
+    }
+    const main = uniqueWaterfalls[0];
+    for (const line of guideLines) {
+      const guide = guides.find((g: any) => g.id === line.catalog_item_id);
+      const name = guide?.name || line.item_name || "Guia";
+      if (usesGuide4x4(vt) && guide && !guide.has_4x4) alerts.push(`${name} não tem 4×4 próprio (veículo do dia: 4×4 do guia).`);
+      if (uniqueWaterfalls.some(w => waterfallRequires4x4(w)) && guide && !guide.has_4x4 && vt !== "4x4Atmos") alerts.push(`${name} não tem 4×4 e a cachoeira do dia exige 4×4.`);
+      const limit = waterfallGuideLimit(main);
+      if (limit && line.qty > limit) alerts.push(`${name} com ${line.qty} pessoas: o limite por guia em ${main.name} é ${limit}.`);
+      if (usesGuide4x4(vt) && guide) {
+        const capacity = guide.limit_4x4 ?? (guide.vehicle_seats ? guide.vehicle_seats - 1 : null);
+        if (capacity && line.qty > capacity) alerts.push(`${name} com ${line.qty} pessoas: o 4×4 do guia leva ${capacity}.`);
+      }
+    }
+    if (guideLines.length > 0) {
+      const sum = guideLines.reduce((acc, c) => acc + (Number(c.qty) || 0), 0);
+      if (sum !== numPeople) alerts.push(`${guideLines.length > 1 ? "As linhas de guia somam" : "A linha de guia tem"} ${sum} ${sum === 1 ? "pessoa" : "pessoas"}; o grupo tem ${numPeople}.`);
+    }
+    if (main && guideLines.length > 0) {
+      const sale = guideSale(guideTariffs, main, vt, guideLines[0].qty || numPeople);
+      if (sale.source === "missing") alerts.push(`${main.name}: faixa do guia a verificar (Produtos → Cachoeiras) — venda do guia sem valor de tabela.`);
+    }
+    return [...new Set(alerts)];
+  };
+
   const renderDayCard = (dayNum: number) => {
     const isOpen = openDays[dayNum] ?? true;
     const dayTotal = dayTotals[dayNum] || 0;
@@ -1850,6 +1916,7 @@ export default function ProposalFormDialog({
     const dayValidated = dayFilled.filter(isValidated).length;
     const dayProfit = moneySum(servicePerDay, ...dayFilled.map(c => lineFigures(c).profit));
     const dayDate = startDate ? addDays(parse(startDate, "yyyy-MM-dd", new Date()), dayNum - 1) : null;
+    const dayAlerts = guideAlertsForDay(dayNum);
     const dayLodging = dayDate ? proposalAccommodations.filter(a => a.is_selected && a.checkin_date && a.checkout_date
       && format(dayDate, "yyyy-MM-dd") >= a.checkin_date && format(dayDate, "yyyy-MM-dd") < a.checkout_date) : [];
 
@@ -1924,9 +1991,9 @@ export default function ProposalFormDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="carroTurista">Carro Turista</SelectItem>
-                      <SelectItem value="4x4Atmos">4×4 ATMOS</SelectItem>
-                      <SelectItem value="van">Van</SelectItem>
+                      {(Object.keys(dayVehicleLabels) as DayVehicle[]).map(v => (
+                        <SelectItem key={v} value={v}>{dayVehicleLabels[v]}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   <VehicleReplicatePopover 
@@ -1956,6 +2023,13 @@ export default function ProposalFormDialog({
 
           <CollapsibleContent>
             <CardContent className="pt-0 pb-4 px-4 space-y-3">
+              {dayAlerts.length > 0 && (
+                <div className="p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-0.5" data-testid={`day-alerts-${dayNum}`}>
+                  {dayAlerts.map((a, i) => (
+                    <div key={i} className="flex items-start gap-1.5"><AlertTriangle className="h-3.5 w-3.5 shrink-0" /><span>{a}</span></div>
+                  ))}
+                </div>
+              )}
               <Textarea
                 className="text-sm min-h-[48px] resize-none"
                 placeholder="Descreva o dia: roteiro, horários, o que esperar..."
@@ -2134,7 +2208,7 @@ export default function ProposalFormDialog({
                                   )}
                                 </div>
                                 <span className="text-xs text-right tabular-nums text-muted-foreground">{formatBRL(fig.cost)}</span>
-                                <span className="text-xs text-right tabular-nums">{formatBRL(fig.revenue)}</span>
+                                <span className="text-xs text-right tabular-nums">{isFilledLine(cell) && !(Number(cell.value) > 0) ? <span className="text-emerald-700 font-medium">{freeLabel(cell)}</span> : formatBRL(fig.revenue)}</span>
                                 <span className={cn("text-xs text-right tabular-nums leading-tight", fig.profit < 0 || costAbove ? "text-destructive font-semibold" : "text-green-700")}
                                   title={costAbove ? "Custo maior que a venda" : undefined}>
                                   {costAbove && <AlertTriangle className="inline h-3 w-3 mr-0.5" />}{formatBRL(fig.profit)}
@@ -2242,180 +2316,6 @@ export default function ProposalFormDialog({
       </Collapsible>
     );
   };
-
-  // ─── Table View (legacy) ──────────────────────────────────────────
-  const renderTableView = () => (
-    <div className="border border-border rounded-lg overflow-auto">
-      <table className="w-full text-xs">
-        <thead className="bg-muted/50">
-          <tr>
-            <th className="p-2 text-left font-medium sticky left-0 bg-muted/50 min-w-[100px]">Dia</th>
-            {categories.map((cat) => (
-              <th key={cat} className="p-2 text-center font-medium min-w-[170px]">{cat}</th>
-            ))}
-            <th className="p-2 text-right font-medium min-w-[90px]">Total dia</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from({ length: numDays }, (_, i) => i + 1).map((dayNum) => (
-            <tr key={dayNum} className="border-t border-border">
-              <td className="p-2 font-medium sticky left-0 bg-background align-top">
-                <div className="font-medium text-sm">Dia {dayNum}{startDate ? (() => { const d = new Date(startDate + "T12:00:00"); d.setDate(d.getDate() + dayNum - 1); return ` — ${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getFullYear()).slice(-2)}`; })() : ""}</div>
-                <div className="mt-1">
-                  <Select
-                    value={dayVehicleType[dayNum] || "carroTurista"}
-                    onValueChange={(v) => handleVehicleTypeChange(dayNum, v)}
-                  >
-                    <SelectTrigger className="h-7 text-xs w-full">
-                      <Car className="h-3 w-3 mr-0.5 shrink-0" />
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="carroTurista">Carro Turista</SelectItem>
-                      <SelectItem value="4x4Atmos">4×4 ATMOS</SelectItem>
-                      <SelectItem value="van">Van</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </td>
-              {categories.map((cat) => {
-                const cellItems = getCellItems(dayNum, cat);
-                const isGuia = cat === "Guia ATMOS";
-                const catCatalog = isGuia ? [] : catalogForCategory(cat);
-                const dayGuides = isGuia ? guidesForDay(dayNum) : [];
-                const hasWaterfall = !!getWaterfallForDay(dayNum);
-                return (
-                  <td key={cat} className="p-1.5 align-top">
-                    <div className="space-y-1.5">
-                      {isGuia && !hasWaterfall && (
-                        <span className="text-[10px] text-amber-600 flex items-center gap-0.5">
-                          <AlertCircle className="h-3 w-3" /> Escolha cachoeira
-                        </span>
-                      )}
-                      {cellItems.map((cell) => (
-                        <div key={cell.item_index} className="space-y-1 border-b border-border/30 pb-1.5 last:border-0">
-                          {isGuia ? (
-                            hasWaterfall ? (
-                              <SearchableCatalogCombobox
-                                size="xs"
-                                value={cell.catalog_item_id}
-                                placeholder="Guia"
-                                options={[
-                                  { id: "custom", label: "Atribuir Guia" },
-                                  ...dayGuides.map((g: any) => {
-                                    const wId = getWaterfallForDay(dayNum);
-                                    const waterfallProduct = wId ? catalogItems.find((c: any) => c.id === wId) : null;
-                                    const vt = dayVehicleType[dayNum] || "carroTurista";
-                                    const salePrice = getGuideSalePrice(waterfallProduct, vt, cell.qty) || Number(g.daily_rate);
-                                    return { id: g.id, label: `${g.name}${!g.is_active ? " (Rascunho)" : ""}`, price: salePrice };
-                                  })
-                                ]}
-                                onSelect={(v) => v === "custom"
-                                  ? updateCell(dayNum, cat, cell.item_index, { catalog_item_id: null, value: 0 })
-                                  : selectCatalogItem(dayNum, cat, cell.item_index, v)
-                                }
-                              />
-                            ) : null
-                          ) : catCatalog.length > 0 ? (
-                            <SearchableCatalogCombobox
-                              size="xs"
-                              value={cell.catalog_item_id}
-                              placeholder="Catálogo"
-                              options={[
-                                { id: "custom", label: "Livre" },
-                                ...catCatalog.map((c: any) => ({ 
-                                  id: c.id, 
-                                  label: `${c.name}${!c.is_active ? " (Rascunho)" : ""}`, 
-                                  price: Number(c.unit_price) 
-                                }))
-                              ]}
-                              onSelect={(v) => v === "custom"
-                                ? updateCell(dayNum, cat, cell.item_index, { catalog_item_id: null })
-                                : selectCatalogItem(dayNum, cat, cell.item_index, v)
-                              }
-                            />
-                          ) : null}
-                          <div className="flex gap-1 items-center">
-                            <TextCell
-                              className="h-7 text-xs flex-1"
-                              placeholder="Item"
-                              value={cell.item_name}
-                              onCommit={(v) => updateCell(dayNum, cat, cell.item_index, { item_name: v })}
-                            />
-                            <Input
-                              className="h-7 text-xs w-12 tabular-nums text-center"
-                              type="number"
-                              min={1}
-                              title="Qtd"
-                              value={cell.qty}
-                              onChange={(e) => updateCell(dayNum, cat, cell.item_index, { qty: Math.max(parseInt(e.target.value) || 1, 1) }, true)}
-                            />
-                             <div className="space-y-0.5">
-                               <CurrencyInput
-                                 className="h-7 text-xs w-32 text-right tabular-nums"
-                                 aria-label="Valor do item"
-                                 placeholder="R$ 0,00"
-                                 value={cell.value}
-                                 onValueChange={(value) => updateCell(dayNum, cat, cell.item_index, { value }, true)}
-                               />
-                               {cell.catalog_item_id && (
-                                 <div className="text-[8px] text-muted-foreground text-right leading-none pr-0.5">
-                                   {(() => {
-                                     const p = catalogItems.find(x => x.id === cell.catalog_item_id);
-                                     const v = (p?.variables || {}) as any;
-                                     const isT = v.pricingType === "total" || p?.category === "transfer" || p?.category === "drone";
-                                     return isT ? "Total" : "Pessoa";
-                                   })()}
-                                 </div>
-                               )}
-                             </div>
-                            <ReplicatePopover 
-                              cell={cell} 
-                              numDays={numDays} 
-                              dayNum={dayNum}
-                              onReplicate={(targetDays) => applyItemToDays(cell, targetDays)}
-                            />
-                            {cellItems.length > 1 && (
-                              <button type="button" className="text-destructive shrink-0" onClick={() => removeCellItem(dayNum, cat, cell.item_index)}>
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                          <TextCell
-                            className="h-6 text-[11px] text-muted-foreground"
-                            placeholder="Horários, observações..."
-                            value={cell.description || ""}
-                            onCommit={(v) => updateCell(dayNum, cat, cell.item_index, { description: v })}
-                          />
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        className="text-xs text-primary hover:underline"
-                        onClick={() => addCellItem(dayNum, cat)}
-                      >
-                        + item
-                      </button>
-                    </div>
-                  </td>
-                );
-              })}
-              <td className="p-2 text-right font-semibold align-top text-sm">
-                {formatBRL((dayTotals[dayNum] || 0))}
-              </td>
-            </tr>
-          ))}
-          <tr className="border-t-2 border-border bg-muted/30 font-medium">
-            <td className="p-2 sticky left-0 bg-muted/30 text-sm">Totais</td>
-            {categories.map((cat) => (
-              <td key={cat} className="p-2 text-center text-sm">{formatBRL((catTotals[cat] || 0))}</td>
-            ))}
-            <td className="p-2 text-right font-bold text-sm">{formatBRL(subtotal)}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
 
   // ─── Itens gerais da viagem (dia 0) — §5.14 4.1, decisão #10 ────────
   const generalOptions = useMemo(() => catalogItems
@@ -3286,16 +3186,23 @@ export default function ProposalFormDialog({
                 <Input className="h-8 text-sm tabular-nums bg-muted" type="number" value={numPaying} readOnly />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Nº de dias</Label>
-                <div className="flex gap-1">
-                  <Input className="h-8 text-sm flex-1 tabular-nums" type="number" min={1} value={numDays === 0 ? "" : numDays} onChange={(e) => { const v = e.target.value; if (v === "") { setNumDays(0 as any); return; } const n = parseInt(v); if (!isNaN(n) && n >= 1) { if (n < numDays) { setGrid(g => g.filter(cell => cell.day_number <= n)); } setNumDays(n); } }} onBlur={() => { if (!numDays || numDays < 1) setNumDays(1); }} />
-                  <Button type="button" size="sm" variant="outline" className="h-8 px-2" onClick={addDay}><Plus className="h-3.5 w-3.5" /></Button>
-                  <Button type="button" size="sm" variant="outline" className="h-8 px-2" onClick={removeDay} disabled={numDays <= 1}><Trash2 className="h-3.5 w-3.5" /></Button>
-                </div>
+                <Label className="text-xs">Duração</Label>
+                {(() => {
+                  const days = tripDaysFor(startDate, endDate);
+                  return days ? (
+                    <p className="h-8 flex items-center text-sm tabular-nums" data-testid="trip-duration">
+                      {days - 1} {days - 1 === 1 ? "noite" : "noites"} | {days} dias
+                    </p>
+                  ) : (
+                    <p className="text-[11px] leading-tight text-amber-700" data-testid="trip-duration">
+                      {numDays} {numDays === 1 ? "dia" : "dias"} · defina início e fim para gerar os dias
+                    </p>
+                  );
+                })()}
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Início da viagem</Label>
-                <DatePicker size="sm" value={startDate} onChange={setStartDate} defaultMonth={format(new Date(), "yyyy-MM-dd")} />
+                <DatePicker size="sm" value={startDate} onChange={(v) => changeTripDates(v, endDate)} defaultMonth={format(new Date(), "yyyy-MM-dd")} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Fim da viagem</Label>
@@ -3327,7 +3234,7 @@ export default function ProposalFormDialog({
                         <Calendar
                           mode="single"
                           selected={validEnd}
-                          onSelect={(day) => { if (day) setEndDate(format(day, "yyyy-MM-dd")); else setEndDate(""); }}
+                          onSelect={(day) => changeTripDates(startDate, day ? format(day, "yyyy-MM-dd") : "")}
                           defaultMonth={defaultMo}
                           locale={ptBR}
                           className="pointer-events-auto"
@@ -3339,6 +3246,29 @@ export default function ProposalFormDialog({
                     </Popover>
                   );
                 })()}
+              </div>
+            </div>
+            {/* §5.14 1.2: composição do grupo, casando com as tarifas ("Tarifa para") das cachoeiras. */}
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-5 pt-2" data-testid="group-composition">
+              {([["adults", "Adultos"], ["children_6_12", "Crianças 6–12"], ["seniors_60", "60+"]] as const).map(([key, label]) => (
+                <div key={key} className="space-y-1.5">
+                  <Label className="text-xs" htmlFor={`comp-${key}`}>{label}</Label>
+                  <Input id={`comp-${key}`} className="h-8 text-sm tabular-nums" type="number" min={0} placeholder="—"
+                    value={groupComposition[key] ?? ""}
+                    onChange={(e) => { const v = e.target.value; setIsDirty(true); setGroupComposition(c => ({ ...c, [key]: v === "" ? null : Math.max(0, parseInt(v) || 0) })); }} />
+                </div>
+              ))}
+              <div className="md:col-span-3 flex flex-col justify-end gap-1 text-[11px]">
+                {!compositionFilled(groupComposition) ? (
+                  <span className="flex items-start gap-1.5 text-amber-700"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Composição do grupo não informada: as cachoeiras não são divididas por tarifa (adulto, criança, 60+).</span>
+                ) : compositionTotal(groupComposition) !== numPeople ? (
+                  <span className="flex items-start gap-1.5 text-amber-700"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />A composição soma {compositionTotal(groupComposition)} {compositionTotal(groupComposition) === 1 ? "pessoa" : "pessoas"}; o grupo tem {numPeople}.</span>
+                ) : (
+                  <span className="text-muted-foreground">Composição confere com o grupo ({numPeople}).</span>
+                )}
+                {waterfallTariffGaps.map(gap => (
+                  <span key={gap.name} className="flex items-start gap-1.5 text-amber-700"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />{gap.name}: sem tarifa marcada para {gap.missing.map(a => audienceLabels[a]).join(", ")} — {gap.missing.length === 1 ? "ficou" : "ficaram"} na de adulto (marque "Tarifa para" nas variações em Produtos → Cachoeiras).</span>
+                ))}
               </div>
             </div>
           </div>
@@ -3361,34 +3291,12 @@ export default function ProposalFormDialog({
                   </label>
                 )}
               </div>
-              <div className="flex items-center gap-1 border border-border rounded-md p-0.5">
-                <button
-                  type="button"
-                  className={`p-1.5 rounded transition-colors ${viewMode === "cards" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                  onClick={() => setViewMode("cards")}
-                  title="Ver por dia"
-                >
-                  <List className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  className={`p-1.5 rounded transition-colors ${viewMode === "table" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                  onClick={() => setViewMode("table")}
-                  title="Ver como tabela"
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </button>
-              </div>
             </div>
 
             <div className="space-y-3">
-                {viewMode === "cards" ? (
-                  Array.from({ length: numDays }, (_, i) => i + 1).map((dayNum) => (
-                    <div key={dayNum}>{renderDayCard(dayNum)}</div>
-                  ))
-                ) : (
-                  renderTableView()
-                )}
+                {Array.from({ length: numDays }, (_, i) => i + 1).map((dayNum) => (
+                  <div key={dayNum}>{renderDayCard(dayNum)}</div>
+                ))}
             </div>
           </div>
 
@@ -3611,6 +3519,30 @@ export default function ProposalFormDialog({
       </DialogContent>
 
       {/* Aprovar ou enviar contrato com custo pendente de validação (§5.14 item 5) */}
+      <AlertDialog open={!!pendingDates} onOpenChange={(o) => { if (!o) setPendingDates(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>As novas datas apagam dias com itens</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                <p>Com as novas datas a viagem passa a ter {pendingDates?.days} dias. {pendingDates?.lost.length === 1 ? "Este item será apagado" : "Estes itens serão apagados"}:</p>
+                <ul className="list-disc list-inside max-h-48 overflow-y-auto text-xs">
+                  {pendingDates?.lost.map((c) => (
+                    <li key={c._uid}>Dia {c.day_number} — {c.item_name || c.category}</li>
+                  ))}
+                </ul>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Manter as datas atuais</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (!pendingDates) return;
+              setStartDate(pendingDates.start); setEndDate(pendingDates.end); applyTripDays(pendingDates.days); setPendingDates(null);
+            }}>Mudar datas e apagar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={pendingValidationConfirm} onOpenChange={setPendingValidationConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

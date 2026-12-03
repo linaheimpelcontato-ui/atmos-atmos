@@ -341,6 +341,22 @@ export function ProductVariationsTab({
                         onChange={(e) => updateVariation(v.id, { description: e.target.value })}
                         className="h-7 text-[10px] border-transparent hover:border-input focus:border-primary transition-all bg-transparent focus:bg-white text-muted-foreground"
                       />
+                      {product.type === "waterfall" && (
+                        <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                          Tarifa para
+                          <select
+                            aria-label="Tarifa para"
+                            value={v.audience || ""}
+                            onChange={(e) => updateVariation(v.id, { audience: (e.target.value || null) as ProductVariation["audience"] })}
+                            className="h-6 rounded border border-input bg-transparent px-1 text-[10px]"
+                          >
+                            <option value="">A verificar</option>
+                            <option value="adult">Adulto</option>
+                            <option value="child_6_12">Criança 6–12</option>
+                            <option value="senior_60">60+</option>
+                          </select>
+                        </label>
+                      )}
 
                       {v.media && v.media.length > 0 && info && (
                         <div className="flex flex-wrap gap-1.5 pt-1">
