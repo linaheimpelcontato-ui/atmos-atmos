@@ -4,25 +4,29 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ProposalFormDialog from "./ProposalFormDialog";
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), toast: vi.fn(), command: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   from: () => {
     const result = { data: [], error: null };
     const query = {
-      select: () => query, eq: () => query, order: () => query,
+      select: () => query, eq: () => query, order: () => query, maybeSingle: () => Promise.resolve({ data: null, error: null }),
       then: (resolve: (value: typeof result) => unknown) => Promise.resolve(result).then(resolve),
     };
     return query;
   },
   rpc: mocks.rpc,
 } }));
+vi.mock("@/lib/financeApi", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/financeApi")>()),
+  financeApiCommand: mocks.command,
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock("@/components/admin/ProposalCostChecklist", () => ({ default: () => null, ProposalCostChecklistButton: () => null }));
 
 beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.rpc.mockResolvedValue({ data: { id: "local-proposal" }, error: null });
+  mocks.command.mockResolvedValue({ id: "local-proposal", version: 1 });
 });
 afterEach(cleanup);
 
@@ -61,7 +65,7 @@ describe("proposal editor scrolling and exit", () => {
     fireEvent.click(screen.getByRole("button", { name }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onClose).toHaveBeenCalledWith(false);
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.command).not.toHaveBeenCalled();
   });
 
   it("Escape closes a pristine proposal", async () => {
@@ -83,7 +87,7 @@ describe("proposal editor scrolling and exit", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Sair sem salvar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onClose).toHaveBeenCalledWith(false);
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.command).not.toHaveBeenCalled();
   });
 
   it("does not bypass required fields through Save and exit", async () => {
@@ -94,7 +98,7 @@ describe("proposal editor scrolling and exit", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("textbox", { name: "Valor do serviço por pessoa/dia" })).toBeInvalid();
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.command).not.toHaveBeenCalled();
   });
 
   it.each(["footer", "confirmation"])("saves valid data from %s and closes only after success", async source => {
@@ -107,14 +111,18 @@ describe("proposal editor scrolling and exit", () => {
       fireEvent.click(back());
       fireEvent.click(await screen.findByRole("button", { name: "Salvar e sair" }));
     } else fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
-    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("save_proposal_bundle", expect.objectContaining({
-      p_proposal: expect.objectContaining({ title: "Proposta válida", atmos_service: expect.objectContaining({ price_per_person_day: 1000 }) }),
+    await waitFor(() => expect(mocks.command).toHaveBeenCalledWith("/proposals", expect.objectContaining({
+      proposal: expect.objectContaining({ title: "Proposta válida", atmos_service: expect.objectContaining({ price_per_person_day: 1000 }) }),
     })));
+    // finance-api: status/contrato/pagamento e totais não vão no proposal.save (decisão #9).
+    const sent = mocks.command.mock.calls[0][1].proposal;
+    for (const field of ["status", "contract_status", "payment_status", "subtotal", "total"]) expect(sent).not.toHaveProperty(field);
+    expect(mocks.rpc).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("keeps the editor and entered values when saving fails", async () => {
-    mocks.rpc.mockResolvedValue({ data: null, error: { message: "Falha local simulada" } });
+    mocks.command.mockRejectedValue(new Error("Falha local simulada"));
     mount();
     fireEvent.change(titleInput(), { target: { value: "Não perder" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Valor do serviço por pessoa/dia" }), { target: { value: "100" } });
@@ -123,5 +131,16 @@ describe("proposal editor scrolling and exit", () => {
     await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao salvar" })));
     expect(titleInput()).toHaveValue("Não perder");
     expect(back()).toBeEnabled();
+  });
+
+  it("explains a version conflict instead of overwriting someone else's save", async () => {
+    const { FinanceApiException } = await import("@/lib/financeApi");
+    mocks.command.mockRejectedValue(new FinanceApiException({ code: "VERSION_CONFLICT", message: "VERSION_CONFLICT" } as never));
+    mount();
+    fireEvent.change(titleInput(), { target: { value: "Conflito" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Valor do serviço por pessoa/dia" }), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining("Alguém salvou esta proposta") })));
+    expect(titleInput()).toHaveValue("Conflito");
   });
 });

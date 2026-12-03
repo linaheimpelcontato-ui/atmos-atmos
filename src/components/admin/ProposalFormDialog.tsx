@@ -1,6 +1,7 @@
 import { assertVerifiedCostIdentity, verifiedCheckForCell, type CostIdentity, type CostCheck } from "@/lib/verifiedCostIdentity";
-import { requestedPriceBreakdown, validateBundleCommissions } from "@/lib/proposalBundleContract";
-import { accommodationAmounts, normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
+import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
+import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
+import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
 import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
 import { formatBRL, parseAmountInput } from "@/lib/currency";
 import ProspectCombobox, { type ProposalProspect } from "@/components/admin/proposals/ProspectCombobox";
@@ -41,6 +42,9 @@ import ProposalAccommodationsSection, { calcAccommodationTotals, getAccommodatio
 import { normalizeRoomConfigs } from "@/components/admin/products/RoomModalitiesEditor";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
+// Formatos aceitos pela finance-api: valor unitário com até 8 casas, % com até 2.
+const unitAmount = (value: number) => Number((Number(value) || 0).toFixed(8));
+const percentAmount = (value: number) => Number((Number(value) || 0).toFixed(2));
 
 function NumericCell({ value, onCommit, inputMode = "decimal", className, ...props }: {
   value: number | string;
@@ -437,6 +441,9 @@ export default function ProposalFormDialog({
   const [discountFixed, setDiscountFixed] = useState(0);
   const [taxPercent, setTaxPercent] = useState(0);
   // Regra de cálculo gravada (decisão #8): aprovada/contrato assinado mantém a sua; o resto usa a v2 ao salvar.
+  // Versão otimista da proposta (finance-api): o salvamento recusa se outra pessoa salvou antes.
+  const [financeVersion, setFinanceVersion] = useState<number | null>(null);
+  const [loadedLifecycle, setLoadedLifecycle] = useState<{ status: string; contract: string | null; payment: string | null } | null>(null);
   const [storedCalc, setStoredCalc] = useState<{ version: CalculationVersion; locked: boolean; status: string; total: number } | null>(null);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [grid, setGrid] = useState<DayItem[]>([]);
@@ -712,11 +719,12 @@ export default function ProposalFormDialog({
   );
 
   // Proposta nova já vem com o imposto padrão dos parâmetros (§5.14 item 6: 11% por dentro).
+  // Se os parâmetros chegam depois de abrir uma proposta nova ainda intocada.
   useEffect(() => {
-    if (!open || proposalId || isDirty) return;
     const tax = proposalParams?.default_tax_percent;
-    if (tax != null) setTaxPercent(Number(tax));
-  }, [open, proposalId, isDirty, proposalParams?.default_tax_percent]);
+    if (open && !proposalId && !isDirty && tax != null) setTaxPercent(Number(tax));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando os parâmetros chegam
+  }, [proposalParams?.default_tax_percent]);
 
   const initializeGrid = useCallback(() => {
     // For new proposals, don't pre-populate — just trim grid to current numDays
@@ -730,7 +738,7 @@ export default function ProposalFormDialog({
       setTitle(prospectName ? `Proposta — ${prospectName}` : ""); setStatus("draft"); setContractStatus(null); setPaymentStatus(null); setProspectId(initialProspectId || null); setSellerId(null);
       setNumPeople(1); setPrevNumPeople(1); setNumCourtesies(0); setNumDays(3); setNotes(""); setValidUntil("");
       setStartDate(""); setEndDate("");
-      setDiscountPercent(0); setDiscountFixed(0); setTaxPercent(0); setStoredCalc(null);
+      setDiscountPercent(0); setDiscountFixed(0); setTaxPercent(Number(proposalParams?.default_tax_percent ?? 0)); setStoredCalc(null); setFinanceVersion(null); setLoadedLifecycle(null);
       setCategories(DEFAULT_CATEGORIES);
       setGrid([]); setOriginalCostItems([]); setDayVehicleType({});
       setPartnerCommission(0);
@@ -764,6 +772,8 @@ export default function ProposalFormDialog({
         setDiscountPercent(Number(prop.discount_percent));
         setDiscountFixed(Number(prop.discount_fixed));
         setTaxPercent(Number(prop.tax_percent));
+        setFinanceVersion(Number((prop as any).finance_version));
+        setLoadedLifecycle({ status: prop.status, contract: (prop as any).contract_status || null, payment: (prop as any).payment_status || null });
         setStoredCalc({
           version: (prop as any).calculation_version === CALC_V1 ? CALC_V1 : CALC_V2,
           locked: ["approved", "accepted"].includes(prop.status) || (prop as any).contract_status === "signed",
@@ -1468,7 +1478,6 @@ export default function ProposalFormDialog({
   const discountValue = pricing.data?.discountValue ?? 0;
   const afterDiscount = pricing.data?.afterDiscount ?? 0;
   const groupTotalPreTax = pricing.data?.base ?? 0;
-  const pricePerPersonPreTax = numPaying > 0 ? groupTotalPreTax / numPaying : 0;
 
   // Base per person WITHOUT accommodation (for variant calculation)
   const basePerPerson = numPaying > 0 ? (afterDiscount + atmosRevenue) / numPaying : 0;
@@ -1611,22 +1620,28 @@ export default function ProposalFormDialog({
       const baseSlug = slugify(title);
       const mainGuideId = grid.find(c => c.category === "Guia ATMOS" && c.catalog_item_id)?.catalog_item_id || null;
 
+      // finance-api (decisão #9): status, contrato e pagamento não entram no proposal.save;
+      // subtotal e total são calculados pelo servidor.
       const payload: Record<string, unknown> = {
-        title, status, segment,
-        contract_status: contractStatus || null,
-        payment_status: paymentStatus || null,
+        title, segment,
         prospect_id: prospectId || null,
         seller_id: sellerId || null,
         guide_id: mainGuideId,
-        subtotal, discount_percent: discountPercent, discount_fixed: discountFixed,
-        tax_percent: taxPercent, total,
+        discount_percent: discountPercent, discount_fixed: discountFixed,
+        tax_percent: taxPercent,
         notes: notes || null, valid_until: validUntil || null,
         num_people: numPeople, num_days: numDays,
         start_date: startDate || null,
         end_date: endDate || null,
         language,
-        atmos_service: { ...atmosService, num_courtesies: numCourtesies,
-          seller_commission_percent: partnerCommission,
+        atmos_service: {
+          price_per_person_day: unitAmount(atmosService.price_per_person_day),
+          description: atmosService.description ?? "",
+          num_courtesies: numCourtesies,
+          seller_commission_percent: percentAmount(partnerCommission),
+          internal_costs: atmosService.internal_costs.map(c => ({
+            description: c.description, amount: money(c.amount), days: c.days, unit_amount: unitAmount(c.unit_amount),
+          })),
         },
         // Preserve existing public links, including when renaming a proposal.
         ...(!proposalId ? { slug: baseSlug || null } : {}),
@@ -1637,16 +1652,16 @@ export default function ProposalFormDialog({
         throw new Error("Confirme a comissão de cada modalidade de hospedagem, inclusive quando for zero. O catálogo atual não comprova percentuais históricos.");
       }
       const itemsPayload = grid.filter(c => c.value > 0 || c.item_name?.trim()).map(c => ({
-        id: c.id,
+        ...(c.id ? { id: c.id } : {}),
         day_number: c.day_number, day_label: c.day_label, category: c.category,
-        item_name: c.item_name || "", value: c.value, value_text: c.value_text || null,
+        item_name: c.item_name || "", value: unitAmount(c.value), value_text: c.value_text || null,
         description: c.description || null, catalog_item_id: c.catalog_item_id || null,
         variation_id: c.variation_id || null, item_index: c.item_index,
         vehicle_type: dayVehicleType[c.day_number] || "carroTurista", quantity: c.qty,
-        cost_price: getEffectiveCost(c), commission_percent: c.comissao, supplier_id: c.supplier_id || null,
+        cost_price: unitAmount(getEffectiveCost(c)), commission_percent: percentAmount(c.comissao), supplier_id: c.supplier_id || null,
       }));
       const costsPayload = costItems.filter(c => c.amount > 0 || c.description).map(c => ({
-        id: c.id || crypto.randomUUID(), description: c.description, amount: c.amount, account_id: c.account_id || null,
+        id: c.id || crypto.randomUUID(), description: c.description, amount: money(c.amount), account_id: c.account_id || null,
         supplier_id: c.supplier_id || null,
       }));
       const daysPayload = Array.from({ length: numDays }, (_, index) => ({ day_number: index + 1, description: dayDescriptions[index + 1] ?? "" }));
@@ -1656,30 +1671,18 @@ export default function ProposalFormDialog({
         num_nights: a.num_nights, notes: a.notes || "", is_selected: a.is_selected,
         payment_type: a.payment_type, rooms: a.unit_configs,
       }));
-      const commissions = proposalAccommodations.flatMap((a, index) => {
-        if (!a.is_selected || a.payment_type !== "hospedagem") return [];
-        const amount = accommodationAmounts(a.unit_configs, a.num_nights).commission;
-        if (amount <= 0) return [];
-        return [{ source_key: `accommodation:${accommodationsPayload[index].id}`,
-          description: `Comissão hospedagem: ${a.product_name}`, amount,
-          due_date: a.checkin_date || startDate || new Date().toISOString().slice(0, 10) }];
-      });
       requestedPriceBreakdown(payload);
-      validateBundleCommissions(commissions, accommodationsPayload);
-      const { data, error } = await db.rpc("save_proposal_bundle", {
-        p_id: proposalId || null, p_proposal: payload, p_items: itemsPayload,
-        p_costs: costsPayload, p_days: daysPayload, p_accommodations: accommodationsPayload,
-        p_commissions: commissions,
+      const data = await financeApiCommand<{ id: string; version: number; legacy_commissions?: unknown }>("/proposals", {
+        ...(proposalId ? { proposal_id: proposalId, expected_version: financeVersion } : {}),
+        proposal: payload, items: itemsPayload, costs: costsPayload, days: daysPayload, accommodations: accommodationsPayload,
       });
-      if (error) throw error;
       const savedProposalId = data?.id || proposalId;
-      if (savedProposalId) {
-        const supplierResults = await Promise.all(costsPayload.map(cost => db.from("proposal_costs")
-          .update({ supplier_id: cost.supplier_id })
-          .eq("id", cost.id)
-          .eq("proposal_id", savedProposalId)));
-        const supplierError = supplierResults.find((result: any) => result.error)?.error;
-        if (supplierError) throw supplierError;
+      // Status, contrato e pagamento: gravação direta, como na edição em massa da lista.
+      const lifecycle = { status, contract_status: contractStatus || null, payment_status: paymentStatus || null };
+      const before = loadedLifecycle ?? { status: "draft", contract: null, payment: null };
+      if (savedProposalId && (lifecycle.status !== before.status || lifecycle.contract_status !== before.contract || lifecycle.payment_status !== before.payment)) {
+        const { error } = await db.from("proposals").update(lifecycle).eq("id", savedProposalId);
+        if (error) throw new Error(`Proposta salva, mas o status/contrato/pagamento não foi gravado: ${error.message}`);
       }
       if (data?.legacy_commissions) toast({ title: "Comissões históricas preservadas", description: "Recebíveis antigos sem vínculo de origem exigem conciliação manual. Nenhum foi apagado, recriado ou alterado." });
 
@@ -1693,6 +1696,10 @@ export default function ProposalFormDialog({
       toast({ title: proposalId ? "Proposta atualizada" : "Proposta criada" });
     },
     onError: (err) => {
+      if (err instanceof FinanceApiException && err.code === "VERSION_CONFLICT") {
+        toast({ title: "Erro ao salvar", description: "Alguém salvou esta proposta depois que você a abriu. Feche e abra de novo para ver a versão atual.", variant: "destructive" });
+        return;
+      }
       const msg = err instanceof Error ? err.message : (typeof err === "object" && err !== null && "message" in err) ? (err as any).message : JSON.stringify(err);
       toast({ title: "Erro ao salvar", description: msg, variant: "destructive" });
     },
