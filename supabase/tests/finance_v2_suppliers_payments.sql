@@ -51,8 +51,8 @@ SELECT set_config('request.jwt.claims',(SELECT jsonb_build_object('sub',admin_id
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE f record;r jsonb;mid uuid;cid uuid;aid uuid;v bigint;BEGIN SELECT * INTO f FROM sp_fixture;
  PERFORM pg_temp.check_true((SELECT pix_key='synthetic-pix' FROM public.supplier_bank_accounts WHERE supplier_id=f.s_own),'full admin reads bank data');
- -- Tabelas de configuração só pela API.
- BEGIN PERFORM 1 FROM public.finance_payment_methods; RAISE EXCEPTION 'ASSERT: direct read allowed';
+ -- Tabelas de configuração: leitura direta só para o editor de propostas (Etapa 2.3); gravação só pela API.
+ BEGIN UPDATE public.finance_payment_methods SET notes='x'; RAISE EXCEPTION 'ASSERT: direct write allowed';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 
  -- Formas de pagamento: seed da planilha.

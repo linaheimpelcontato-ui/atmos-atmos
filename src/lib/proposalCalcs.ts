@@ -123,3 +123,36 @@ export function proposalResultV2(input: {
   const marginPercent = netRevenue > 0 ? (profit / netRevenue) * 100 : 0;
   return { profitBeforeSeller, sellerCommission, profit, marginPercent };
 }
+
+/** Forma e taxa por parcela (§5.14 7.1/7.2), mirrored by finance_private.proposal_payment_fees:
+ * parcela = total × %; taxa = parcela × % da forma (1x = taxa base; Nx = taxa daquele nº) + taxa fixa.
+ * Taxa em branco → "rate_missing" (conta 0). Quem paga: "client" → acréscimo na parcela, fora do total e da DRE;
+ * "atmos" ou a definir (null) → "Taxas de pagamento" na DRE. */
+export type FeePayer = "atmos" | "client" | null;
+export type PaymentMethodRates = { id: string; fee_percent: number | string | null; fee_fixed: number | string | null; installment_fees: Record<string, number | string | null> | null };
+export type InstallmentFeeInput = { percent: number; payment_method_id?: string | null; card_installments?: number | null; fee_payer?: FeePayer };
+export type InstallmentFee = { amount: number; rate: number | null; fee: number | null; amountDue: number; status: "ok" | "rate_missing" | "no_method" };
+
+const optionalNumber = (v: number | string | null | undefined) => (v === null || v === undefined || v === "" ? null : Number(v));
+
+export function installmentRate(method: PaymentMethodRates, cardInstallments: number | null | undefined): number | null {
+  const k = cardInstallments || 1;
+  return k === 1 ? optionalNumber(method.fee_percent) : optionalNumber(method.installment_fees?.[String(k)]);
+}
+
+export function proposalPaymentFees(total: number, installments: InstallmentFeeInput[], methods: PaymentMethodRates[]) {
+  let atmosFees = 0, clientSurcharges = 0, missingRates = 0, undefinedPayer = 0;
+  const lines: InstallmentFee[] = installments.map(inst => {
+    const amount = roundedMoney(divide(multiply(decimal(total), decimal(inst.percent || 0)), decimal(100)));
+    const method = inst.payment_method_id ? methods.find(m => m.id === inst.payment_method_id) : undefined;
+    if (!method) return { amount, rate: null, fee: null, amountDue: amount, status: "no_method" as const };
+    const rate = installmentRate(method, inst.card_installments);
+    let fee = 0;
+    if (rate === null) missingRates += 1;
+    else fee = roundedMoney(add(divide(multiply(decimal(amount), decimal(rate)), decimal(100)), decimal(optionalNumber(method.fee_fixed) ?? 0)));
+    if (inst.fee_payer === "client") clientSurcharges = moneySum(clientSurcharges, fee);
+    else { atmosFees = moneySum(atmosFees, fee); if (!inst.fee_payer) undefinedPayer += 1; }
+    return { amount, rate, fee, amountDue: inst.fee_payer === "client" ? moneySum(amount, fee) : amount, status: rate === null ? "rate_missing" as const : "ok" as const };
+  });
+  return { atmosFees, clientSurcharges, missingRates, undefinedPayer, lines };
+}

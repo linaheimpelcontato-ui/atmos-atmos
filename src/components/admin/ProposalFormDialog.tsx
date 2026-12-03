@@ -1,7 +1,7 @@
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
 import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
-import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
+import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPaymentFees, type FeePayer, type PaymentMethodRates, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
 import { formatBRL, parseAmountInput } from "@/lib/currency";
 import ProspectCombobox, { type ProposalProspect } from "@/components/admin/proposals/ProspectCombobox";
 import { useEffect, useState, useMemo, useCallback, useRef, useId } from "react";
@@ -501,7 +501,8 @@ export default function ProposalFormDialog({
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const proposalFormId = useId();
   const proposalFormRef = useRef<HTMLFormElement>(null);
-  type PaymentInstallment = { label: string; percent: number; due_rule: string };
+  // Etapa 2.3 (§5.14 7.1): cada parcela pode ter forma, nº de parcelas no cartão e quem paga a taxa (null = a definir).
+  type PaymentInstallment = { label: string; percent: number; due_rule: string; payment_method_id?: string | null; card_installments?: number | null; fee_payer?: FeePayer };
   const DEFAULT_B2B_PAYMENT_TERMS: PaymentInstallment[] = [
     { label: "Pré Reserva", percent: 10, due_rule: "on_booking" },
     { label: "Confirmação da Reserva", percent: 40, due_rule: "3_months_before" },
@@ -587,6 +588,17 @@ export default function ProposalFormDialog({
       setCostSuppliers(data || []);
     });
   }, []);
+
+  // Formas de pagamento (Configurações → Formas de pagamento), para a taxa de cada parcela.
+  const { data: paymentMethods = [] } = useQuery<(PaymentMethodRates & { name: string; is_active: boolean; fee_payer: FeePayer })[]>({
+    queryKey: ["finance-payment-methods-editor"],
+    queryFn: async () => {
+      const { data, error } = await db.from("finance_payment_methods").select("id, name, fee_percent, fee_fixed, installment_fees, fee_payer, is_active").order("name");
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
 
   // Conta padrão pela categoria do produto (Configurações → Contas por categoria).
   const { data: categoryAccountMap = new Map<string, string | null>() } = useQuery({
@@ -1562,7 +1574,10 @@ export default function ProposalFormDialog({
   const grossRevenue = pricing.data?.grossRevenue ?? 0;
   const netRevenue = pricing.data?.netRevenue ?? 0;
   const dreCosts = moneySum(profitAnalysis.totalItemCost, accTotals.atmosCost, atmosInternalCosts, totalCosts);
-  const paymentFees = 0; // Formas de pagamento por parcela entram na Etapa 2.3.
+  // Taxas por parcela (§5.14 7.1, decisão #11): ATMOS ou "a definir" → custo; cliente → acréscimo fora do total.
+  // Só na regra v2; propostas travadas na v1 ficam como foram calculadas.
+  const feeInfo = proposalPaymentFees(totalCharged, calcVersion === CALC_V2 ? paymentTerms : [], paymentMethods);
+  const paymentFees = feeInfo.atmosFees;
   const supplierCommissions = moneySum(profitAnalysis.totalCommission, accTotals.atmosCommission, accTotals.hospedagemCommission);
   const directLodgingRevenue = moneySum(accTotals.totalRevenue, -accTotals.atmosRevenue);
   const v2Result = proposalResultV2({ netRevenue, costs: dreCosts, paymentFees, supplierCommissions, sellerCommissionPercent: partnerCommission });
@@ -2762,6 +2777,18 @@ export default function ProposalFormDialog({
                       <span>Taxas de pagamento</span>
                       <span className="tabular-nums">{paymentFees > 0 ? `− ${formatBRL(paymentFees)}` : "—"}</span>
                     </div>
+                    {(feeInfo.missingRates > 0 || feeInfo.undefinedPayer > 0) && (
+                      <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-0.5">
+                        {feeInfo.missingRates > 0 && (
+                          <div className="flex items-start gap-1.5"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{feeInfo.missingRates} {feeInfo.missingRates === 1 ? "parcela com taxa" : "parcelas com taxa"} a verificar (sem taxa cadastrada para esse nº de parcelas em Configurações → Formas de pagamento) — contada como zero.</span></div>
+                        )}
+                        {feeInfo.undefinedPayer > 0 && (
+                          <div className="flex items-start gap-1.5"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{feeInfo.undefinedPayer} {feeInfo.undefinedPayer === 1 ? "parcela" : "parcelas"} sem definir quem paga a taxa — contada como custo da ATMOS até definir.</span></div>
+                        )}
+                      </div>
+                    )}
 
                     {itemsWithZeroCost.length > 0 && (
                       <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
@@ -3480,8 +3507,14 @@ export default function ProposalFormDialog({
           {/* ── Section 6: Condições de Pagamento ──────────────── */}
           <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/10">
             <h4 className="font-semibold text-sm">Condições de Pagamento</h4>
-            {paymentTerms.map((inst, idx) => (
-              <div key={idx} className="grid grid-cols-[1fr_80px_1fr_auto] gap-2 items-end">
+            {paymentTerms.map((inst, idx) => {
+              const setInst = (patch: Partial<PaymentInstallment>) => { const arr = [...paymentTerms]; arr[idx] = { ...arr[idx], ...patch }; setPaymentTerms(arr); };
+              const method = paymentMethods.find(m => m.id === inst.payment_method_id);
+              const hasCardRates = Object.keys(method?.installment_fees || {}).length > 0;
+              const line = feeInfo.lines[idx];
+              return (
+              <div key={idx} className="space-y-1.5 pb-2 border-b border-border/50 last:border-0">
+              <div className="grid grid-cols-[1fr_80px_1fr_auto] gap-2 items-end">
                 <Input className="h-8 text-sm" placeholder="Descrição" value={inst.label} onChange={(e) => {
                   const arr = [...paymentTerms]; arr[idx] = { ...arr[idx], label: e.target.value }; setPaymentTerms(arr);
                 }} />
@@ -3503,7 +3536,48 @@ export default function ProposalFormDialog({
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
-            ))}
+              <div className="grid grid-cols-[1fr_90px_1fr] gap-2 items-center" data-testid={`installment-fee-${idx}`}>
+                <Select value={inst.payment_method_id || "none"} onValueChange={(v) => {
+                  const m = paymentMethods.find(x => x.id === v);
+                  setInst({ payment_method_id: v === "none" ? null : v, card_installments: null, fee_payer: v === "none" ? null : (inst.fee_payer ?? m?.fee_payer ?? null) });
+                }}>
+                  <SelectTrigger className="h-8 text-xs" aria-label="Forma de pagamento"><SelectValue placeholder="Forma" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Forma não definida</SelectItem>
+                    {paymentMethods.filter(m => m.is_active || m.id === inst.payment_method_id).map(m => (
+                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {method && hasCardRates ? (
+                  <Select value={String(inst.card_installments || 1)} onValueChange={(v) => setInst({ card_installments: Number(v) === 1 ? null : Number(v) })}>
+                    <SelectTrigger className="h-8 text-xs" aria-label="Parcelas no cartão"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map(n => <SelectItem key={n} value={String(n)}>{n}x</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                ) : <span />}
+                {method ? (
+                  <Select value={inst.fee_payer || "undefined"} onValueChange={(v) => setInst({ fee_payer: v === "undefined" ? null : v as FeePayer })}>
+                    <SelectTrigger className="h-8 text-xs" aria-label="Quem paga a taxa"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="undefined">Quem paga a taxa: a definir</SelectItem>
+                      <SelectItem value="atmos">Taxa paga pela ATMOS</SelectItem>
+                      <SelectItem value="client">Taxa paga pelo cliente</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : <span />}
+              </div>
+              {line && calcVersion === CALC_V2 && totalCharged > 0 && (
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                  Parcela {formatBRL(line.amount)}
+                  {line.status === "ok" && <> · taxa {String(line.rate).replace(".", ",")}% = {formatBRL(line.fee ?? 0)}{inst.fee_payer === "client" ? <> · <span className="font-medium text-foreground">cliente paga {formatBRL(line.amountDue)}</span> (acréscimo fora do total)</> : inst.fee_payer === "atmos" ? " (custo da ATMOS)" : " (custo da ATMOS até definir quem paga)"}</>}
+                  {line.status === "rate_missing" && <span className="text-amber-700"> · Taxa a verificar para {inst.card_installments || 1}x</span>}
+                </p>
+              )}
+              </div>
+              );
+            })}
             <div className="flex gap-2">
               <Button type="button" size="sm" variant="outline" onClick={() => setPaymentTerms([...paymentTerms, { label: "", percent: 0, due_rule: "custom" }])}>
                 <Plus className="h-3.5 w-3.5 mr-1" /> Parcela

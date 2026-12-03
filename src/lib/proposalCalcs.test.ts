@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALC_V2, money, moneySum, moneyProduct, proposalDiscount, lineTotal, operatingProfit, proposalPriceTotals, proposalResultV2, resizeFixedPrice, splitGroupTotal, supplierCommission } from "./proposalCalcs";
+import { CALC_V2, money, moneySum, moneyProduct, proposalDiscount, proposalPaymentFees, lineTotal, operatingProfit, proposalPriceTotals, proposalResultV2, resizeFixedPrice, splitGroupTotal, supplierCommission } from "./proposalCalcs";
 import { calcProposalProfit, calcCategoryBreakdown, calcProductRanking, calcGuideRanking } from "@/pages/admin/finance/financeCalcs";
 import type { Proposal, DayItem } from "@/pages/admin/finance/useFinanceData";
 
@@ -180,5 +180,35 @@ describe("decimal parity with PostgreSQL numeric", () => {
     const seller = calcProposalProfit(proposal({ subtotal: 100.75, total: 100.75,
       atmos_service: { seller_commission_percent: 10 } }), [item({ value: 100.75, cost_price: 0, quantity: 1 })], []);
     expect(seller.profit).toBe(90.67);
+  });
+});
+
+describe("proposalPaymentFees (Etapa 2.3)", () => {
+  const methods = [
+    { id: "pix", fee_percent: "0", fee_fixed: null, installment_fees: {} },
+    { id: "credit", fee_percent: "4.99", fee_fixed: null, installment_fees: { "12": "22.59" } },
+    { id: "boleto", fee_percent: 1, fee_fixed: 2.5, installment_fees: {} },
+  ];
+  it("acréscimo do cliente fica fora das taxas da ATMOS", () => {
+    const r = proposalPaymentFees(1000, [
+      { percent: 30, payment_method_id: "pix", fee_payer: "atmos" },
+      { percent: 70, payment_method_id: "credit", card_installments: 12, fee_payer: "client" },
+    ], methods);
+    expect(r.atmosFees).toBe(0);
+    expect(r.clientSurcharges).toBe(158.13);
+    expect(r.lines[1]).toMatchObject({ amount: 700, rate: 22.59, fee: 158.13, amountDue: 858.13, status: "ok" });
+  });
+  it("taxa em branco é 'a verificar' e quem paga a definir conta como ATMOS", () => {
+    const r = proposalPaymentFees(1000, [
+      { percent: 50, payment_method_id: "credit", card_installments: 6 },
+      { percent: 50, payment_method_id: "credit" },
+      { percent: 0, payment_method_id: "boleto", fee_payer: "atmos" },
+      { percent: 0 },
+    ], methods);
+    expect(r.missingRates).toBe(1);
+    expect(r.lines[0]).toMatchObject({ status: "rate_missing", fee: 0 });
+    expect(r.atmosFees).toBe(27.45);
+    expect(r.undefinedPayer).toBe(2);
+    expect(r.lines[3].status).toBe("no_method");
   });
 });
