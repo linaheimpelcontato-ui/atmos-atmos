@@ -41,6 +41,7 @@ import { ptBR } from "date-fns/locale";
 import ProposalAccommodationsSection, { calcAccommodationTotals, getAccommodationVariants, type ProposalAccommodation, type ProposalRoom } from "@/components/admin/proposals/ProposalAccommodationsSection";
 import { normalizeRoomConfigs } from "@/components/admin/products/RoomModalitiesEditor";
 import { pricingTypeLabels } from "@/components/admin/products/shared";
+import SignatureReviewDialog from "@/components/admin/finance/SignatureReviewDialog";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
 // Formatos aceitos pela finance-api: valor unitário com até 8 casas, % com até 2.
@@ -484,9 +485,10 @@ export default function ProposalFormDialog({
   const DEFAULT_B2B_PAYMENT_TERMS: PaymentInstallment[] = [
     { label: "Pré Reserva", percent: 10, due_rule: "on_booking" },
     { label: "Confirmação da Reserva", percent: 40, due_rule: "3_months_before" },
-    { label: "Pagamento Final", percent: 50, due_rule: "5_days_before" },
+    { label: "Pagamento Final", percent: 50, due_rule: "7_days_before" },
   ];
   const [paymentTerms, setPaymentTerms] = useState<PaymentInstallment[]>([]);
+  const [signatureReviewId, setSignatureReviewId] = useState<string | null>(null);
 
   const [partnerCommission, setPartnerCommission] = useState(0);
   const [costItems, setCostItems] = useState<CostItem[]>([]);
@@ -1750,15 +1752,21 @@ export default function ProposalFormDialog({
         if (error) throw new Error(`Proposta salva, mas o status/contrato/pagamento não foi gravado: ${error.message}`);
       }
       if (data?.legacy_commissions) toast({ title: "Comissões históricas preservadas", description: "Recebíveis antigos sem vínculo de origem exigem conciliação manual. Nenhum foi apagado, recriado ou alterado." });
-
+      // Contrato marcado como assinado agora → abre o resumo para o financeiro (§5.1, decisão #13).
+      const newlySigned = lifecycle.contract_status === "signed" && before.contract !== "signed";
+      return { savedProposalId, newlySigned };
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       // This editor closes after save. Reopening runs the database loader (open + proposalId),
       // so all generated child IDs are rehydrated; no second save uses the old in-memory IDs.
       setIsDirty(false);
       qc.invalidateQueries({ queryKey: ["admin-proposals", segment] });
-      onOpenChange(false);
       toast({ title: proposalId ? "Proposta atualizada" : "Proposta criada" });
+      if (result?.newlySigned && result.savedProposalId) {
+        setSignatureReviewId(result.savedProposalId);
+        return;
+      }
+      onOpenChange(false);
     },
     onError: (err) => {
       if (err instanceof FinanceApiException && err.code === "VERSION_CONFLICT") {
@@ -3436,7 +3444,9 @@ export default function ProposalFormDialog({
                   <SelectContent>
                     <SelectItem value="on_booking">Na reserva</SelectItem>
                     <SelectItem value="3_months_before">3 meses antes</SelectItem>
+                    <SelectItem value="7_days_before">7 dias antes</SelectItem>
                     <SelectItem value="5_days_before">5 dias antes</SelectItem>
+                    <SelectItem value="1_days_before">1 dia antes</SelectItem>
                     <SelectItem value="custom">Personalizado</SelectItem>
                   </SelectContent>
                 </Select>
@@ -3775,6 +3785,11 @@ export default function ProposalFormDialog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <SignatureReviewDialog
+        proposalId={signatureReviewId}
+        open={!!signatureReviewId}
+        onOpenChange={o => { if (!o) { setSignatureReviewId(null); onOpenChange(false); } }}
+      />
     </Dialog>
   );
 }

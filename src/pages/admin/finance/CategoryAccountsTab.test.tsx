@@ -55,3 +55,28 @@ describe("Contas por categoria", () => {
     await waitFor(() => expect(state.command).toHaveBeenCalledWith("/category-map", { product_type: "service", product_category: "drone", category_key: "guias" }));
   });
 });
+
+describe("Condição de pagamento ao fornecedor (decisão #13)", () => {
+  it("shows the rule and saves an edited condition with the version", async () => {
+    state.get.mockResolvedValue({ rows: [{ ...rows[0], payment_conditions: [{ percent: 100, base: "service_day", offset_days: -1, label: "1 dia antes do passeio" }] }, rows[1]] });
+    render(<CategoryAccountsTab accounts={accounts} />);
+    expect(await screen.findByText("100% · 1 dia antes do passeio")).toBeInTheDocument();
+    expect(screen.getByText("Caso a caso")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Editar condição de Guias" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Parcela/ }));
+    fireEvent.change(screen.getByLabelText("Rótulo da parcela 1"), { target: { value: "Na reserva" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar condições" }));
+    await waitFor(() => expect(state.patch).toHaveBeenCalledWith("/category-accounts/c-2", {
+      payment_conditions: [{ percent: 100, base: "signature", label: "Na reserva" }], expected_version: 4,
+    }));
+  });
+
+  it("blocks saving when the percentages do not add to 100", async () => {
+    render(<CategoryAccountsTab accounts={accounts} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Editar condição de Guias" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Parcela/ }));
+    fireEvent.change(screen.getByLabelText("Percentual da parcela 1"), { target: { value: "90" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("somam 90%");
+    expect(screen.getByRole("button", { name: "Salvar condições" })).toBeDisabled();
+  });
+});

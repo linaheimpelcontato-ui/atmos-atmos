@@ -114,6 +114,12 @@ DO $$ DECLARE f record;d jsonb;c jsonb;p jsonb;r jsonb;v_acc uuid;BEGIN SELECT *
   AND EXISTS(SELECT 1 FROM public.financial_transactions WHERE proposal_id=f.pid AND due_date='2027-03-11' AND counterparty_label='A verificar' AND project_id=f.project_id),
   'conta do lanche nasce com fornecedor a verificar');
  PERFORM pg_temp.check_true((SELECT count(*) FROM public.finance_pendencies WHERE proposal_id=f.pid)=2,'pendências não duplicam');
+ -- Etapa 3.2: a pendência de vencimento fecha sozinha quando a conta passa a existir; a de fornecedor aponta para a conta.
+ PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM public.finance_pendencies d JOIN public.financial_transactions t ON t.id=d.transaction_id
+   WHERE d.proposal_id=f.pid AND d.code='DUE_DATE_REQUIRED' AND d.situation='resolvido' AND d.resolved_at IS NOT NULL AND t.due_date='2027-03-11'),
+  'vencimento definido resolve a pendência: '||(SELECT jsonb_agg(jsonb_build_object('code',code,'situation',situation,'tx',transaction_id)) FROM public.finance_pendencies WHERE proposal_id=f.pid)::text);
+ PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM public.finance_pendencies d JOIN public.financial_transactions t ON t.id=d.transaction_id
+   WHERE d.proposal_id=f.pid AND d.code='SUPPLIER_REQUIRED' AND d.situation='pendente' AND t.due_date='2027-03-11'),'pendência de fornecedor ligada à conta nova');
  r:=public.finance_query_v1('signed.contracts','{}')->'data';
  PERFORM pg_temp.check_true(NOT r->'rows' @> jsonb_build_array(jsonb_build_object('proposal_id',f.pid)),'lançado sai da lista');
  r:=public.finance_query_v1('project.detail',jsonb_build_object('project_id',f.project_id))->'data';

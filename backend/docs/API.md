@@ -96,3 +96,4 @@ Cotas por usuário/minuto: 60 comandos, 120 leituras, 5 pré-processamentos de a
 - `POST /transactions` aceita `project_id`: o lançamento entra no projeto (e na proposta dele, se houver) — mudança depois de assinada.
 - `GET /signed-contracts`: propostas com contrato assinado ainda sem plano confirmado (inclui `legacy_titles`, títulos antigos que exigem revisão).
 - `GET /pendencies` (project_id?, situation?): pendências com os campos da aba da planilha (prioridade, competência, item, valor, tipo, próxima ação, responsável, situação).
+- **Etapa 3.2:** ao confirmar de novo o plano, a pendência automática "Vencimento a definir" da parcela que ganhou data e virou conta passa a `resolvido` (com `resolved_at` e a conta ligada); pendências automáticas sem conta ligada passam a apontar para a primeira conta da origem.

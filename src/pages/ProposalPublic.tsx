@@ -1939,7 +1939,9 @@ export default function ProposalPublic() {
                     const dueLabels: Record<string, Record<string, string>> = {
                       on_booking: { pt: "Na reserva", en: "On booking", es: "Al reservar" },
                       "3_months_before": { pt: "3 meses antes", en: "3 months before", es: "3 meses antes" },
+                      "7_days_before": { pt: "7 dias antes", en: "7 days before", es: "7 días antes" },
                       "5_days_before": { pt: "5 dias antes", en: "5 days before", es: "5 días antes" },
+                      "1_days_before": { pt: "1 dia antes", en: "1 day before", es: "1 día antes" },
                     };
                     const dueText = dueLabels[inst.due_rule]?.[lang] || inst.due_rule;
                     const instValue = grandTotal * (inst.percent / 100);
