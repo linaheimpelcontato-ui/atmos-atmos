@@ -461,3 +461,68 @@ Deno.test("documents, document status and pendency routes map to their actions",
     seen.join(","),
   );
 });
+Deno.test("reconciliation routes map to their actions", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    const p = body.p_payload ?? {};
+    seen.push(`${body.p_action}:${p.line_id ?? p.match_id ?? p.month ?? p.bank_account_id ?? ""}`);
+    return Response.json({ data: { rows: [] }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  const id = "88888888-8888-4888-8888-888888888888";
+  const calls: [string, string, unknown][] = [
+    [`/bank-months?bank_account_id=${id}`, "GET", undefined],
+    [`/bank-statement?bank_account_id=${id}&month=2026-09`, "GET", undefined],
+    [`/bank-lines/${id}/suggestions`, "GET", undefined],
+    [`/bank-lines/${id}/matches`, "POST", { expected_version: 1, allocations: [{ settlement_id: id }] }],
+    ["/bank-matches/batch", "POST", { items: [] }],
+    [`/bank-lines/${id}/entries`, "POST", { expected_version: 1, kind: "rendimento" }],
+    [`/bank-lines/${id}/undo`, "POST", { reason: "Vínculo errado" }],
+    [`/matches/${id}/undo`, "POST", { reason: "Vínculo errado" }],
+    ["/bank-months/balance", "POST", { bank_account_id: id, month: "2026-09", expected_version: 0, bank_balance: "10.00" }],
+    ["/bank-months/close", "POST", { bank_account_id: id, month: "2026-09", expected_version: 1 }],
+    ["/bank-months/reopen", "POST", { bank_account_id: id, month: "2026-09", expected_version: 2, reason: "Atraso" }],
+  ];
+  for (const [path, method, body] of calls) {
+    const [pathname, query] = path.split("?");
+    const response = await handler(
+      request(pathname + (query ? `?${query}` : ""), method, body, method === "GET" ? {} : { "idempotency-key": `fixture-bank-${seen.length}` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") ===
+      `bank.months:${id},bank.statement:2026-09,bank.suggestions:${id},bank.match:${id},bank.match_batch:,bank.line.create:${id},bank.undo:${id},bank.undo:${id},bank.month.balance:2026-09,bank.month.close:2026-09,bank.month.reopen:2026-09`,
+    seen.join(","),
+  );
+});
+Deno.test("OFX upload sends rows and the ledger balance to bank.preview", async () => {
+  let payload: Record<string, unknown> = {};
+  const handler = createHandler({
+    ...options,
+    fetch: async (input, init) => {
+      if (String(input).endsWith("/auth/v1/user")) return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+      const body = JSON.parse(String(init?.body));
+      if (body.p_action === "upload.authorize") return Response.json({ ok: true });
+      payload = body.p_payload;
+      return Response.json({ data: { batch_id: "b" }, replayed: false });
+    },
+  });
+  const ofx = `OFXHEADER:100\nDATA:OFXSGML\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260905000000[-3:BRT]<TRNAMT>-300.00<FITID>N1<MEMO>Pix enviado</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>3091.48<DTASOF>20260930</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+  const response = await handler(
+    new Request("https://fixture.invalid/v1/bank-imports/file-preview?filename=set.ofx&bank_account_id=fixture", {
+      method: "POST",
+      headers: { authorization: "Bearer fixture", "idempotency-key": "fixture-ofx-01" },
+      body: new TextEncoder().encode(ofx),
+    }),
+  );
+  assert(response.status === 200, String(response.status));
+  assert(payload.ledger_balance === "3091.48" && payload.ledger_date === "2026-09-30", JSON.stringify(payload));
+  assert(JSON.stringify(payload.rows) === JSON.stringify([{ source_row: 1, date: "2026-09-05", amount: "300.00", direction: "debit", description: "Pix enviado", external_id: "N1" }]), JSON.stringify(payload.rows));
+});

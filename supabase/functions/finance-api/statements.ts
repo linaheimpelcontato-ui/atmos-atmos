@@ -11,6 +11,8 @@ export type BankRow = {
 export type ParsedStatement = {
   rows: BankRow[];
   rejected: { source_row: number; code: string }[];
+  /** Saldo final informado pelo banco (OFX: LEDGERBAL), com sinal. */
+  ledger?: { balance: string; date: string };
 };
 
 const normalize = (s: string) =>
@@ -296,11 +298,96 @@ export function normalizeRows(records: unknown[][]): ParsedStatement {
   return { rows, rejected };
 }
 
+/** Valor com sinal, zero permitido (saldo do extrato). */
+export function signedDecimal(input: unknown): string {
+  const s = String(input ?? "").trim();
+  if (/^[+-]?0+([.,]0+)?$/.test(s)) return "0.00";
+  const { amount, negative } = decimal(s);
+  return negative ? `-${amount}` : amount;
+}
+
+/** Data do OFX: AAAAMMDD[HHMMSS[.XXX]][[-3:BRT]]. */
+export function ofxDate(value: string): string {
+  const m = value.trim().match(/^(\d{4})(\d{2})(\d{2})/);
+  if (!m) throw new Error("INVALID_BANK_DATE");
+  return isoDate(`${m[1]}-${m[2]}-${m[3]}`);
+}
+
+const ofxEntities = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+
+/** Valor de um campo simples do OFX (SGML 1.x sem fechamento ou XML 2.x). */
+function ofxField(block: string, tag: string): string | undefined {
+  const m = block.match(new RegExp(`<${tag}>([^<\\r\\n]*)`, "i"));
+  const v = m?.[1]?.trim();
+  return v ? ofxEntities(v) : undefined;
+}
+
+/** Extrato OFX (Nubank PJ, PagBank e outros): um extrato por arquivo; FITID vira o identificador da linha. */
+export function parseOfx(text: string): ParsedStatement {
+  const statements = text.match(/<(STMTRS|CCSTMTRS)>/gi) ?? [];
+  if (statements.length !== 1) throw new Error("UNSUPPORTED_FILE");
+  const blocks = text.match(/<STMTTRN>[\s\S]*?(?=<\/STMTTRN>|<STMTTRN>|<\/BANKTRANLIST>)/gi) ?? [];
+  if (blocks.length > 20000) throw new Error("STATEMENT_LIMIT_EXCEEDED");
+  const rows: BankRow[] = [];
+  const rejected: ParsedStatement["rejected"] = [];
+  blocks.forEach((block, i) => {
+    try {
+      const raw = ofxField(block, "TRNAMT");
+      if (!raw) throw new Error("INVALID_BANK_AMOUNT");
+      const amount = decimal(raw);
+      const name = ofxField(block, "NAME");
+      const memo = ofxField(block, "MEMO");
+      const description = [name, memo && memo !== name ? memo : undefined]
+        .filter(Boolean).join(" · ");
+      if (description.length > 2000) throw new Error("STATEMENT_LIMIT_EXCEEDED");
+      const fitid = ofxField(block, "FITID");
+      if (fitid && fitid.length > 200) throw new Error("STATEMENT_LIMIT_EXCEEDED");
+      rows.push({
+        source_row: i + 1,
+        date: ofxDate(ofxField(block, "DTPOSTED") ?? ""),
+        amount: amount.amount,
+        direction: amount.negative ? "debit" : "credit",
+        description,
+        external_id: fitid,
+      });
+    } catch (e) {
+      rejected.push({
+        source_row: i + 1,
+        code: e instanceof Error ? e.message : "INVALID_BANK_ROW",
+      });
+    }
+  });
+  if (!rows.length && !rejected.length) throw new Error("INVALID_STATEMENT_HEADERS");
+  const ledgerBlock = text.match(/<LEDGERBAL>[\s\S]*?(?=<\/LEDGERBAL>|<AVAILBAL>|<\/STMTRS>|<\/CCSTMTRS>)/i)?.[0];
+  let ledger: ParsedStatement["ledger"];
+  if (ledgerBlock) {
+    try {
+      const balance = ofxField(ledgerBlock, "BALAMT");
+      const asOf = ofxField(ledgerBlock, "DTASOF");
+      if (balance && asOf) ledger = { balance: signedDecimal(balance), date: ofxDate(asOf) };
+    } catch {
+      ledger = undefined; // saldo ilegível: a linha entra, o saldo do mês é digitado
+    }
+  }
+  return { rows, rejected, ...(ledger ? { ledger } : {}) };
+}
+
+function decodeText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 export async function parseStatement(
   bytes: Uint8Array,
   filename: string,
 ): Promise<ParsedStatement> {
   if (bytes.length > 10 * 1024 * 1024) throw new Error("PAYLOAD_TOO_LARGE");
+  if (/\.ofx$/i.test(filename)) return parseOfx(decodeText(bytes));
   if (/\.csv$/i.test(filename)) {
     return normalizeRows(
       csvRecords(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),

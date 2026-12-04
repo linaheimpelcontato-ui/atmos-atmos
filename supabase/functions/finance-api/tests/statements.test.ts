@@ -3,7 +3,9 @@ import {
   decimal,
   isoDate,
   normalizeRows,
+  parseOfx,
   parseStatement,
+  signedDecimal,
   validateZip,
 } from "../statements.ts";
 import ExcelJS from "exceljs";
@@ -134,4 +136,25 @@ Deno.test("source row survives invalid and empty CSV/XLSX records", async () => 
     "fixture.xlsx",
   );
   assert(result.rows[0].source_row === 4);
+});
+Deno.test("OFX 1.x (SGML) and 2.x (XML) statements, FITID and ledger balance", () => {
+  const sgml = `OFXHEADER:100
+DATA:OFXSGML
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKTRANLIST>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260910120000[-3:BRT]<TRNAMT>2000.00<FITID>abc-1<NAME>PIX RECEBIDO<MEMO>Cliente &amp; Cia</STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260915<TRNAMT>-1.50<FITID>abc-2<MEMO>Tarifa</STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260231<TRNAMT>-5.00<FITID>abc-3</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>-12.30<DTASOF>20260930000000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+  const parsed = parseOfx(sgml);
+  assert(parsed.rows.length === 2 && parsed.rejected.length === 1 && parsed.rejected[0].code === "INVALID_BANK_DATE", JSON.stringify(parsed));
+  assert(parsed.rows[0].description === "PIX RECEBIDO · Cliente & Cia" && parsed.rows[0].direction === "credit" && parsed.rows[0].external_id === "abc-1");
+  assert(parsed.rows[1].amount === "1.50" && parsed.rows[1].direction === "debit" && parsed.rows[1].date === "2026-09-15");
+  assert(parsed.ledger?.balance === "-12.30" && parsed.ledger?.date === "2026-09-30", JSON.stringify(parsed.ledger));
+  const xml = `<?xml version="1.0"?><OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+<STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261002</DTPOSTED><TRNAMT>-9,00</TRNAMT><FITID>x1</FITID><NAME>Outubro</NAME></STMTTRN>
+</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+  const p2 = parseOfx(xml);
+  assert(p2.rows.length === 1 && p2.rows[0].amount === "9.00" && p2.rows[0].description === "Outubro" && !p2.ledger, JSON.stringify(p2));
+  rejects(() => parseOfx("<OFX><STMTRS></STMTRS><STMTRS></STMTRS></OFX>"));
+  assert(signedDecimal("0") === "0.00" && signedDecimal("-1.234,56") === "-1234.56");
 });

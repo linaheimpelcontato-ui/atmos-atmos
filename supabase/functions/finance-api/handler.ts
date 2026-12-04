@@ -126,6 +126,8 @@ function route(
     "/recurring-costs": "recurring.costs",
     "/documents": "documents",
     "/document-statuses": "document.statuses",
+    "/bank-months": "bank.months",
+    "/bank-statement": "bank.statement",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -190,6 +192,16 @@ function route(
     return {
       query: true,
       action: "bank.candidates",
+      payload: { ...params, line_id: match[1] },
+    };
+  }
+  if (
+    method === "GET" &&
+    (match = path.match(/^\/bank-lines\/([^/]+)\/suggestions$/))
+  ) {
+    return {
+      query: true,
+      action: "bank.suggestions",
       payload: { ...params, line_id: match[1] },
     };
   }
@@ -298,6 +310,10 @@ function route(
     "/documents": "document.save",
     "/document-statuses": "document_status.save",
     "/pendencies": "pendency.save",
+    "/bank-matches/batch": "bank.match_batch",
+    "/bank-months/balance": "bank.month.balance",
+    "/bank-months/close": "bank.month.close",
+    "/bank-months/reopen": "bank.month.reopen",
   };
   if (method === "POST" && commands[path]) {
     return { query: false, action: commands[path], payload: body };
@@ -355,6 +371,8 @@ function route(
     [/^\/bank-imports\/([^/]+)\/confirm$/, "bank.queue", "batch_id"],
     [/^\/bank-lines\/([^/]+)\/matches$/, "bank.match", "line_id"],
     [/^\/matches\/([^/]+)\/undo$/, "bank.undo", "match_id"],
+    [/^\/bank-lines\/([^/]+)\/undo$/, "bank.undo", "line_id"],
+    [/^\/bank-lines\/([^/]+)\/entries$/, "bank.line.create", "line_id"],
     [/^\/chart-of-accounts\/([^/]+)\/delete$/, "chart.delete", "id"],
     [/^\/bank-accounts\/([^/]+)\/delete$/, "bank.account.delete", "id"],
     [/^\/payment-methods\/([^/]+)\/delete$/, "payment_method.delete", "id"],
@@ -601,6 +619,12 @@ export function createHandler(
             file_sha256: hash,
             rows: parsed.rows,
             parser_rejected: parsed.rejected,
+            ...(parsed.ledger
+              ? {
+                ledger_balance: parsed.ledger.balance,
+                ledger_date: parsed.ledger.date,
+              }
+              : {}),
           };
         } else {
           try {
