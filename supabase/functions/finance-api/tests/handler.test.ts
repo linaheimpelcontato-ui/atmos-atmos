@@ -500,6 +500,46 @@ Deno.test("reconciliation routes map to their actions", async () => {
     seen.join(","),
   );
 });
+Deno.test("report, management panel, project closing and saved filter routes map to their actions", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    const p = body.p_payload ?? {};
+    seen.push(`${body.p_action}:${p.project_id ?? p.filter_id ?? p.screen ?? p.basis ?? p.granularity ?? p.segment ?? ""}`);
+    return Response.json({ data: { rows: [] }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  const id = "99999999-9999-4999-8999-999999999999";
+  const calls: [string, string, unknown][] = [
+    ["/reports/management-dre?from=2026-09-01&to=2026-10-31&basis=competence", "GET", undefined],
+    ["/reports/management-dre/detail?from=2026-09-01&to=2026-10-31&basis=cash&section=cost", "GET", undefined],
+    ["/reports/cash-projection?from=2026-09-01&to=2026-10-31&granularity=week", "GET", undefined],
+    ["/management-panel?segment=b2b", "GET", undefined],
+    ["/saved-filters?screen=contas", "GET", undefined],
+    [`/projects/${id}/result`, "GET", undefined],
+    [`/projects/${id}/seller-commission`, "POST", { expected_version: 1 }],
+    [`/projects/${id}/close`, "POST", { expected_version: 2 }],
+    [`/projects/${id}/reopen`, "POST", { expected_version: 3, reason: "Nota nova" }],
+    ["/saved-filters", "POST", { screen: "contas", name: "Vencidos", filters: { status: "vencido" } }],
+    [`/saved-filters/${id}/delete`, "POST", {}],
+  ];
+  for (const [path, method, body] of calls) {
+    const [pathname, query] = path.split("?");
+    const response = await handler(
+      request(pathname + (query ? `?${query}` : ""), method, body, method === "GET" ? {} : { "idempotency-key": `fixture-report-${seen.length}` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") ===
+      `report.dre_v2:competence,report.dre_detail:cash,report.cash_projection:week,management.panel:b2b,filters:contas,project.result:${id},project.commission:${id},project.close:${id},project.reopen:${id},filter.save:contas,filter.delete:${id}`,
+    seen.join(","),
+  );
+});
+
 Deno.test("OFX upload sends rows and the ledger balance to bank.preview", async () => {
   let payload: Record<string, unknown> = {};
   const handler = createHandler({

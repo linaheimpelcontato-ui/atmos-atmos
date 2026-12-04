@@ -128,6 +128,11 @@ function route(
     "/document-statuses": "document.statuses",
     "/bank-months": "bank.months",
     "/bank-statement": "bank.statement",
+    "/reports/management-dre": "report.dre_v2",
+    "/reports/management-dre/detail": "report.dre_detail",
+    "/reports/cash-projection": "report.cash_projection",
+    "/management-panel": "management.panel",
+    "/saved-filters": "filters",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -155,6 +160,13 @@ function route(
       query: true,
       action: "proposal.financial_draft",
       payload: { proposal_id: match[1] },
+    };
+  }
+  if (method === "GET" && (match = path.match(/^\/projects\/([^/]+)\/result$/))) {
+    return {
+      query: true,
+      action: "project.result",
+      payload: { project_id: match[1] },
     };
   }
   if (method === "GET" && (match = path.match(/^\/projects\/([^/]+)$/))) {
@@ -314,6 +326,7 @@ function route(
     "/bank-months/balance": "bank.month.balance",
     "/bank-months/close": "bank.month.close",
     "/bank-months/reopen": "bank.month.reopen",
+    "/saved-filters": "filter.save",
   };
   if (method === "POST" && commands[path]) {
     return { query: false, action: commands[path], payload: body };
@@ -382,6 +395,10 @@ function route(
     [/^\/transactions\/([^/]+)\/document-status$/, "transaction.document_status", "transaction_id"],
     [/^\/pendencies\/([^/]+)\/resolve$/, "pendency.resolve", "pendency_id"],
     [/^\/pendencies\/([^/]+)\/delete$/, "pendency.delete", "pendency_id"],
+    [/^\/projects\/([^/]+)\/close$/, "project.close", "project_id"],
+    [/^\/projects\/([^/]+)\/reopen$/, "project.reopen", "project_id"],
+    [/^\/projects\/([^/]+)\/seller-commission$/, "project.commission", "project_id"],
+    [/^\/saved-filters\/([^/]+)\/delete$/, "filter.delete", "filter_id"],
   ];
   if (method === "POST") {
     for (const [pattern, action, key] of patterns) {
