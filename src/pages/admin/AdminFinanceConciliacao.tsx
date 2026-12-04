@@ -1,150 +1,317 @@
+// Conciliação bancária (decisão #16, §5.8/§5.13): resumo por mês e conta igual à aba Resumo da planilha,
+// extrato do mês com vínculos e sugestões, lançamento pela linha, saldo do banco, fechar e reabrir o mês.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertCircle, CheckCircle2, FileSpreadsheet, Link2, RefreshCw, Upload } from "lucide-react";
+import { AlertCircle, CheckCheck, Link2, Lock, LockOpen, Plus, RefreshCw, Undo2, Upload } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { fmt } from "./finance/financeCalcs";
-import { parseStatementFile, suggestMatches, type ReconciliationTransaction, type StatementRow } from "./finance/bankReconciliation";
-import { motion } from "framer-motion";
+import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
+import { dateBr, money, type PaymentMethodOption } from "./finance/payables";
+import {
+  SITUATIONS, currentMonth, lineCents, monthName, parseSignedMoney, recErrorText, suggestionAllocation,
+  type MonthSummary, type Statement, type StatementLine,
+} from "./finance/reconciliation";
+import { ImportDialog, LineEntryDialog, MatchDialog, ReasonDialog } from "./finance/ReconciliationDialogs";
 
 const db = supabase as any;
+type Option = { id: string; name: string };
+type AccountOption = { id: string; code: string; name: string };
+const TH = "text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-3";
+const LABEL = "text-[10px] font-black uppercase tracking-widest text-muted-foreground";
+const signedMoney = (cents: number) => `${cents < 0 ? "−" : "+"}${money(Math.abs(cents) / 100)}`;
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const apiCode = (e: unknown) => (e instanceof FinanceApiException ? e.code : undefined);
 
-type StoredLine = StatementRow & { id: string; status: string; transaction_id: string | null };
+function SituationBadge({ s }: { s: MonthSummary["situation"] }) {
+  return <Badge variant="outline" className={`rounded-lg text-[10px] font-bold ${SITUATIONS[s].style}`}>{SITUATIONS[s].label}</Badge>;
+}
 
 export default function AdminFinanceConciliacao() {
   const { toast } = useToast();
-  const [bankAccounts, setBankAccounts] = useState<any[]>([]);
-  const [transactions, setTransactions] = useState<ReconciliationTransaction[]>([]);
-  const [storedLines, setStoredLines] = useState<StoredLine[]>([]);
-  const [bankAccountId, setBankAccountId] = useState("none");
-  const [statementRows, setStatementRows] = useState<StatementRow[]>([]);
-  const [rejectedRows, setRejectedRows] = useState<Array<{ rowNumber: number; reason: string }>>([]);
-  const [selectedMatches, setSelectedMatches] = useState<Record<number, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [banks, setBanks] = useState<Option[]>([]);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [projects, setProjects] = useState<Option[]>([]);
+  const [suppliers, setSuppliers] = useState<Option[]>([]);
+  const [methods, setMethods] = useState<PaymentMethodOption[]>([]);
+  const bankId = params.get("conta") ?? "";
+  const month = params.get("mes") ?? currentMonth();
+  const tab = params.get("aba") === "extrato" ? "extrato" : "resumo";
+  const setQuery = useCallback((next: Record<string, string>) => setParams(p => {
+    const q = new URLSearchParams(p); for (const [k, v] of Object.entries(next)) q.set(k, v); return q;
+  }, { replace: true }), [setParams]);
+
+  const [months, setMonths] = useState<MonthSummary[]>([]);
+  const [statement, setStatement] = useState<Statement | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"todas" | "sem" | "com">("sem");
+  const [balanceInput, setBalanceInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [matchLine, setMatchLine] = useState<StatementLine | null>(null);
+  const [entryLine, setEntryLine] = useState<StatementLine | null>(null);
+  const [undoLine, setUndoLine] = useState<StatementLine | null>(null);
+  const [reopenOpen, setReopenOpen] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    const results = await Promise.all([
-      db.from("bank_accounts").select("id, name, bank, account_number").eq("is_active", true).order("name"),
-      db.from("financial_transactions").select("id, type, amount, due_date, paid_date, bank_account_id, description").neq("status", "cancelled"),
-      db.from("bank_reconciliation_lines").select("*").order("transaction_date", { ascending: false }).limit(200),
-    ]);
-    const queryError = results.find(result => result.error)?.error;
-    if (queryError) {
-      setError(queryError.message || "Não foi possível carregar a conciliação.");
-      setBankAccounts([]); setTransactions([]); setStoredLines([]);
-      setLoading(false);
-      return;
-    }
-    const [{ data: banks }, { data: txs }, { data: lines }] = results;
-    setError(null);
-    setBankAccounts(banks || []);
-    setTransactions(txs || []);
-    setStoredLines((lines || []).map((line: any) => ({
-      rowNumber: 0, externalId: line.external_id, transactionDate: line.transaction_date,
-      description: line.description, amount: Number(line.amount), direction: line.direction,
-      id: line.id, status: line.status, transaction_id: line.transaction_id,
-    })));
-    setLoading(false);
+  // Cadastros de apoio (uma vez).
+  useEffect(() => {
+    db.from("bank_accounts").select("id,name").eq("is_active", true).order("name").then(({ data }: any) => setBanks(data ?? []));
+    db.from("chart_of_accounts").select("id,code,name").eq("is_active", true).order("code").then(({ data }: any) => setAccounts(data ?? []));
+    db.from("suppliers").select("id,name").order("name").then(({ data }: any) => setSuppliers(data ?? []));
+    financeApiGet<{ rows: Option[] }>("/projects").then(r => setProjects(r.rows ?? [])).catch(() => setProjects([]));
+    financeApiGet<{ rows: PaymentMethodOption[] }>("/payment-methods").then(r => setMethods(r.rows ?? [])).catch(() => setMethods([]));
   }, []);
+  useEffect(() => { if (!bankId && banks.length) setQuery({ conta: banks[0].id }); }, [bankId, banks, setQuery]);
+  const bank = banks.find(b => b.id === bankId) ?? null;
 
-  useEffect(() => { loadData(); }, [loadData]);
-
-  const suggestions = useMemo(() => Object.fromEntries(statementRows.map(row => [
-    row.rowNumber, suggestMatches(row, transactions, bankAccountId),
-  ])), [statementRows, transactions, bankAccountId]);
-
-  const handleFile = async (file: File | undefined) => {
-    if (!file) return;
-    if (bankAccountId === "none") {
-      toast({ title: "Selecione a conta bancária", description: "A conta define o contexto da conciliação.", variant: "destructive" });
-      return;
-    }
+  const load = useCallback(async () => {
+    if (!bankId) return;
+    setLoading(true);
     try {
-      const result = await parseStatementFile(file);
-      setStatementRows(result.rows);
-      setRejectedRows(result.rejected);
-      const initialMatches: Record<number, string> = {};
-      result.rows.forEach(row => {
-        const candidates = suggestMatches(row, transactions, bankAccountId);
-        if (candidates[0]?.exact && (!candidates[1] || candidates[0].score > candidates[1].score)) initialMatches[row.rowNumber] = candidates[0].transaction.id;
-      });
-      setSelectedMatches(initialMatches);
-      toast({ title: "Extrato lido", description: `${result.rows.length} linha(s) válida(s) para revisão.` });
-    } catch (parseError: any) {
-      toast({ title: "Não foi possível ler o arquivo", description: parseError.message || String(parseError), variant: "destructive" });
-    }
+      if (tab === "resumo") {
+        const r = await financeApiGet<{ rows: MonthSummary[] }>(`/bank-months?bank_account_id=${bankId}`);
+        setMonths(r.rows ?? []);
+      } else {
+        const r = await financeApiGet<Statement>(`/bank-statement?bank_account_id=${bankId}&month=${month}`);
+        setStatement(r);
+        setBalanceInput(r.summary.bank_balance !== null ? Number(r.summary.bank_balance).toFixed(2).replace(".", ",") : "");
+      }
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message || "Não foi possível carregar a conciliação.");
+    } finally { setLoading(false); }
+  }, [bankId, tab, month]);
+  useEffect(() => { load(); }, [load]);
+
+  const s = statement?.summary;
+  const closed = s?.situation === "fechado";
+  const lines = useMemo(() => (statement?.lines ?? []).filter(l => filter === "todas" || (filter === "sem" ? !l.matched : l.matched)), [statement, filter]);
+  // Meses antes do saldo de abertura não têm o que conciliar: ficam fora do resumo.
+  const shownMonths = months.filter(m => m.situation !== "antes_abertura");
+  const uniqueExact = (statement?.lines ?? []).filter(l => !l.matched && l.unique_exact && l.suggestion);
+
+  const fail = (title: string, e: unknown) => toast({ title, description: recErrorText(apiCode(e), (e as Error).message), variant: "destructive" });
+
+  const confirmExact = async (items: StatementLine[]) => {
+    if (!items.length) return;
+    setBusy(true);
+    try {
+      await financeApiCommand("/bank-matches/batch", { items: items.map(l => ({ line_id: l.id, expected_version: l.version, allocations: [suggestionAllocation(l.suggestion!)] })) });
+      toast({ title: items.length === 1 ? "Linha vinculada" : `${items.length} linhas vinculadas` });
+    } catch (e) { fail("Não foi possível vincular", e); } finally { setBusy(false); load(); }
   };
 
-  const saveReconciliation = async () => {
-    if (bankAccountId === "none" || statementRows.length === 0) return;
-    setSaving(true);
-    const payload = statementRows.map(row => ({
-      bank_account_id: bankAccountId,
-      external_id: row.externalId,
-      transaction_date: row.transactionDate,
-      description: row.description,
-      amount: row.amount,
-      direction: row.direction,
-      transaction_id: selectedMatches[row.rowNumber] || null,
-      status: selectedMatches[row.rowNumber] ? "matched" : "unmatched",
-      metadata: { source_row: row.rowNumber },
-    }));
-    const { error: saveError } = await db.from("bank_reconciliation_lines").upsert(payload, { onConflict: "bank_account_id,external_id" });
-    if (saveError) {
-      toast({ title: "Falha ao salvar conciliação", description: saveError.message, variant: "destructive" });
-      setSaving(false);
-      return;
-    }
-    toast({ title: "Conciliação salva", description: "As linhas foram vinculadas sem alterar automaticamente o status dos lançamentos." });
-    setStatementRows([]); setRejectedRows([]); setSelectedMatches({});
-    setSaving(false);
-    loadData();
+  const saveBalance = async () => {
+    if (!s) return;
+    const v = parseSignedMoney(balanceInput);
+    if (v === undefined) return toast({ title: "Saldo inválido", description: "Use, por exemplo, 79.474,64 ou -120,00.", variant: "destructive" });
+    setBusy(true);
+    try {
+      await financeApiCommand("/bank-months/balance", { bank_account_id: bankId, month, expected_version: s.version, bank_balance: v });
+      toast({ title: v === null ? "Saldo do banco apagado" : "Saldo do banco salvo" });
+    } catch (e) { fail("Não foi possível salvar o saldo", e); } finally { setBusy(false); load(); }
   };
 
-  const selectedBank = bankAccounts.find(bank => bank.id === bankAccountId);
-  const matchedCount = Object.values(selectedMatches).filter(Boolean).length;
+  const closeMonth = async () => {
+    if (!s) return;
+    setBusy(true);
+    try {
+      await financeApiCommand("/bank-months/close", { bank_account_id: bankId, month, expected_version: s.version });
+      toast({ title: `Mês fechado: ${monthName(month)}`, description: "Baixas, estornos e vínculos com data neste mês nesta conta ficam travados." });
+    } catch (e) { fail("Não foi possível fechar o mês", e); } finally { setBusy(false); load(); }
+  };
+
+  const openMonth = (m: MonthSummary) => setQuery({ aba: "extrato", mes: m.month.slice(0, 7) });
 
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="p-4 md:p-8 space-y-8 max-w-full mx-auto">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <div className="p-4 md:p-8 space-y-6 max-w-full mx-auto">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-admin-primary/10"><Link2 className="h-6 w-6 text-admin-primary" /></div>
             <h1 className="text-3xl font-black tracking-tight text-admin-primary">Conciliação bancária</h1>
           </div>
-          <p className="ml-14 text-sm font-medium text-muted-foreground">Importe CSV/XLSX, revise sugestões e vincule cada linha ao lançamento correto.</p>
+          <p className="ml-14 text-sm font-medium text-muted-foreground">Extrato × baixas do sistema, mês a mês e por conta. O mês só fecha com diferença zero.</p>
         </div>
-        <Button variant="ghost" onClick={loadData} disabled={loading} className="rounded-xl bg-admin-primary/5 text-admin-primary font-bold"><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={bankId} onValueChange={v => setQuery({ conta: v })}>
+            <SelectTrigger className="h-10 w-56 rounded-xl text-xs font-bold" aria-label="Conta bancária"><SelectValue placeholder="Conta bancária" /></SelectTrigger>
+            <SelectContent>{banks.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
+          </Select>
+          <Button onClick={() => setImportOpen(true)} disabled={!bank} className="rounded-xl"><Upload className="mr-2 h-4 w-4" />Importar extrato</Button>
+          <Button variant="ghost" onClick={load} disabled={loading} className="rounded-xl" aria-label="Atualizar"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
+        </div>
       </div>
 
       {error && <div role="alert" className="flex items-start gap-3 rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span><strong>Conciliação indisponível:</strong> {error}</span></div>}
+      {!banks.length && <p className="text-sm text-muted-foreground">Nenhuma conta bancária ativa. Cadastre em Configurações → Contas bancárias.</p>}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <div className="rounded-[2rem] border border-admin-border/60 bg-white p-6 shadow-sm space-y-5">
-          <div className="flex items-center gap-3"><FileSpreadsheet className="h-5 w-5 text-admin-primary" /><h2 className="text-sm font-black uppercase tracking-widest text-admin-primary">Importar extrato</h2></div>
-          <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Conta bancária</Label><Select value={bankAccountId} onValueChange={value => { setBankAccountId(value); setStatementRows([]); setSelectedMatches({}); }}><SelectTrigger className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold"><SelectValue placeholder="Selecionar conta" /></SelectTrigger><SelectContent><SelectItem value="none">Selecione...</SelectItem>{bankAccounts.map(bank => <SelectItem key={bank.id} value={bank.id}>{bank.name}{bank.bank ? ` — ${bank.bank}` : ""}</SelectItem>)}</SelectContent></Select></div>
-          <div className="rounded-2xl border border-dashed border-admin-primary/30 bg-admin-primary/[0.03] p-5 text-center"><Upload className="mx-auto mb-3 h-6 w-6 text-admin-primary" /><p className="mb-3 text-xs font-bold text-muted-foreground">CSV ou Excel com data, descrição e valor (ou crédito/débito).</p><Input type="file" accept=".csv,.xls,.xlsx" disabled={bankAccountId === "none"} onChange={event => handleFile(event.target.files?.[0])} className="h-10 cursor-pointer rounded-xl bg-white text-xs" /></div>
-          {statementRows.length > 0 && <div className="rounded-xl bg-admin-muted/40 p-4 text-xs font-bold text-admin-primary">{statementRows.length} linhas válidas · {matchedCount} sugestões vinculadas · {rejectedRows.length} rejeitadas</div>}
-          {rejectedRows.length > 0 && <div className="space-y-1 text-xs text-destructive">{rejectedRows.slice(0, 5).map(row => <p key={row.rowNumber}>Linha {row.rowNumber}: {row.reason}</p>)}</div>}
-          <Button onClick={saveReconciliation} disabled={saving || !selectedBank || statementRows.length === 0} className="w-full rounded-xl bg-admin-primary font-black text-white"><CheckCircle2 className="mr-2 h-4 w-4" /> {saving ? "Salvando..." : "Salvar conciliação"}</Button>
-          <p className="text-[11px] leading-relaxed text-muted-foreground">A sugestão não baixa a conta automaticamente. O status pago continua sendo uma decisão explícita do financeiro.</p>
+      <Tabs value={tab} onValueChange={v => setQuery({ aba: v })}>
+        <TabsList><TabsTrigger value="resumo">Resumo por mês</TabsTrigger><TabsTrigger value="extrato">Extrato do mês</TabsTrigger></TabsList>
+      </Tabs>
+
+      {tab === "resumo" ? (
+        <div className="rounded-[2rem] border border-admin-border/60 bg-white p-4 shadow-sm overflow-x-auto">
+          <Table className="min-w-[1000px]">
+            <TableHeader><TableRow>
+              {["Mês", "Saldo inicial", "Entradas", "Saídas", "Rendimento", "Saldo calculado", "Saldo do banco", "Diferença", "Situação", "Sem vínculo"].map(h => <TableHead key={h} className={TH}>{h}</TableHead>)}
+            </TableRow></TableHeader>
+            <TableBody>
+              {shownMonths.length === 0 && <TableRow><TableCell colSpan={10} className="py-8 text-center text-xs text-muted-foreground">Nenhum mês desde o saldo de abertura da conta. Confira a data do saldo de abertura em Configurações → Contas bancárias.</TableCell></TableRow>}
+              {shownMonths.map(m => (
+                <TableRow key={m.month} data-testid={`month-${m.month.slice(0, 7)}`} className="cursor-pointer hover:bg-admin-muted/30" onClick={() => openMonth(m)}>
+                  <TableCell className="font-bold">{cap(monthName(m.month))}</TableCell>
+                  {m.situation === "antes_abertura" ? <TableCell colSpan={7} className="text-xs text-muted-foreground">Antes do saldo de abertura ({dateBr(m.initial_balance_date)})</TableCell> : <>
+                    <TableCell className="tabular-nums">{money(m.opening)}</TableCell>
+                    <TableCell className="tabular-nums text-green-700">{money(m.inflows)}</TableCell>
+                    <TableCell className="tabular-nums text-red-700">{money(m.outflows)}</TableCell>
+                    <TableCell className="tabular-nums">{money(m.income)}</TableCell>
+                    <TableCell className="tabular-nums font-bold">{money(m.calculated)}</TableCell>
+                    <TableCell className="tabular-nums">{m.bank_balance !== null ? money(m.bank_balance) : "—"}</TableCell>
+                    <TableCell className={`tabular-nums font-bold ${m.difference !== null && Number(m.difference) !== 0 ? "text-red-700" : ""}`}>{m.difference !== null ? money(m.difference) : "—"}</TableCell>
+                  </>}
+                  <TableCell><SituationBadge s={m.situation} /></TableCell>
+                  <TableCell className="text-xs">{m.unmatched_lines + m.unmatched_settlements > 0 ? `${m.unmatched_lines} linha(s) · ${m.unmatched_settlements} baixa(s)` : "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1"><Label className={LABEL} htmlFor="rec-month">Mês</Label>
+              <Input id="rec-month" type="month" value={month} onChange={e => e.target.value && setQuery({ mes: e.target.value })} className="h-10 w-44" /></div>
+            {s && <SituationBadge s={s.situation} />}
+            {s?.closed_at && <span className="text-xs text-muted-foreground">Fechado em {dateBr(s.closed_at.slice(0, 10))}{s.closed_by_name ? ` por ${s.closed_by_name}` : ""}</span>}
+          </div>
 
-        <div className="rounded-[2rem] border border-admin-border/60 bg-white p-6 shadow-sm overflow-hidden">
-          <div className="mb-5 flex items-center justify-between"><div><h2 className="text-sm font-black uppercase tracking-widest text-admin-primary">Revisão das linhas</h2><p className="mt-1 text-xs text-muted-foreground">Confirme ou altere o vínculo sugerido antes de salvar.</p></div><Badge variant="outline" className="rounded-lg">{matchedCount}/{statementRows.length || 0} vinculadas</Badge></div>
-          {statementRows.length === 0 ? <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 text-center text-xs font-bold uppercase tracking-widest text-muted-foreground/50"><FileSpreadsheet className="h-8 w-8 opacity-40" />Nenhum extrato em revisão</div> : <div className="overflow-x-auto"><Table className="min-w-[900px]"><TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Descrição</TableHead><TableHead>Tipo</TableHead><TableHead>Valor</TableHead><TableHead>Vínculo sugerido</TableHead></TableRow></TableHeader><TableBody>{statementRows.map(row => { const candidates = suggestions[row.rowNumber] || []; const selected = selectedMatches[row.rowNumber] || "none"; return <TableRow key={row.rowNumber}><TableCell className="font-mono text-xs">{row.transactionDate}</TableCell><TableCell className="max-w-[220px] truncate text-xs">{row.description || "—"}</TableCell><TableCell><Badge variant="outline" className={row.direction === "credit" ? "border-green-200 bg-green-50 text-green-700" : "border-red-200 bg-red-50 text-red-700"}>{row.direction === "credit" ? "Entrada" : "Saída"}</Badge></TableCell><TableCell className="text-right font-black tabular-nums">{fmt(row.amount)}</TableCell><TableCell><Select value={selected} onValueChange={value => setSelectedMatches(current => ({ ...current, [row.rowNumber]: value === "none" ? "" : value }))}><SelectTrigger className="h-9 w-[330px] text-xs"><SelectValue placeholder="Sem vínculo" /></SelectTrigger><SelectContent><SelectItem value="none">Sem vínculo</SelectItem>{candidates.map(candidate => <SelectItem key={candidate.transaction.id} value={candidate.transaction.id}>{candidate.transaction.description || candidate.transaction.id} — {fmt(Number(candidate.transaction.amount))} {candidate.exact ? "✓" : ""}</SelectItem>)}</SelectContent></Select></TableCell></TableRow>; })}</TableBody></Table></div>}
-        </div>
-      </div>
+          {s && (
+            <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+              <div className="rounded-[2rem] border border-admin-border/60 bg-white p-5 shadow-sm grid grid-cols-2 gap-4 sm:grid-cols-4" data-testid="month-summary">
+                {s.situation === "antes_abertura" ? <p className="col-span-4 text-sm text-muted-foreground">Mês anterior ao saldo de abertura da conta ({dateBr(s.initial_balance_date)}).</p> : ([
+                  ["Saldo inicial", money(s.opening)], ["Entradas", money(s.inflows)], ["Saídas", money(s.outflows)], ["Rendimento", money(s.income)],
+                  ["Saldo calculado", money(s.calculated)], ["Saldo do banco", s.bank_balance !== null ? money(s.bank_balance) : "—"],
+                  ["Diferença", s.difference !== null ? money(s.difference) : "—"], ["Linhas sem vínculo", `${s.unmatched_lines}${s.legacy_lines ? ` + ${s.legacy_lines} anteriores` : ""}`],
+                ] as const).map(([k, v]) => (
+                  <div key={k}><p className={LABEL}>{k}</p><p className={`text-lg font-black tabular-nums ${k === "Diferença" && s.difference !== null && Number(s.difference) !== 0 ? "text-red-700" : "text-admin-primary"}`}>{v}</p></div>
+                ))}
+              </div>
+              <div className="rounded-[2rem] border border-admin-border/60 bg-white p-5 shadow-sm space-y-3">
+                <div className="space-y-1">
+                  <Label className={LABEL} htmlFor="bank-balance">Saldo do banco no fim do mês {s.balance_source === "ofx" ? "(do OFX)" : s.balance_source === "manual" ? "(digitado)" : ""}</Label>
+                  <div className="flex gap-2">
+                    <Input id="bank-balance" value={balanceInput} disabled={closed || busy || s.situation === "antes_abertura"} onChange={e => setBalanceInput(e.target.value)} placeholder="Ex.: 79.474,64" />
+                    <Button variant="outline" onClick={saveBalance} disabled={closed || busy || s.situation === "antes_abertura"}>Salvar</Button>
+                  </div>
+                </div>
+                {closed ? (
+                  <Button variant="outline" className="w-full" onClick={() => setReopenOpen(true)} disabled={busy}><LockOpen className="mr-2 h-4 w-4" />Reabrir mês</Button>
+                ) : (
+                  <Button className="w-full" onClick={closeMonth} disabled={busy || s.situation !== "conferido"}><Lock className="mr-2 h-4 w-4" />Fechar mês</Button>
+                )}
+                {!closed && s.situation !== "conferido" && s.situation !== "antes_abertura" && (
+                  <p className="text-[11px] text-muted-foreground">{s.situation === "sem_saldo" ? "Informe o saldo do banco para fechar." : "Fecha só com diferença zero: vincule as linhas e lance o que falta."}</p>
+                )}
+                {!closed && s.situation === "conferido" && s.unmatched_lines + s.unmatched_settlements > 0 && (
+                  <p className="text-[11px] text-amber-700">Diferença zero, mas há {s.unmatched_lines} linha(s) e {s.unmatched_settlements} baixa(s) sem vínculo.</p>
+                )}
+                {(statement?.events.length ?? 0) > 0 && (
+                  <details className="text-[11px] text-muted-foreground"><summary className="cursor-pointer">Histórico do mês</summary>
+                    <ul className="mt-1 space-y-1">{statement!.events.map((ev, i) => (
+                      <li key={i}>{dateBr(ev.created_at.slice(0, 10))} · {ev.event === "close" ? "Fechado" : ev.event === "reopen" ? `Reaberto: ${ev.reason}` : `${ev.reason}${ev.bank_balance ? ` (${money(ev.bank_balance)})` : ""}`}{ev.created_by_name ? ` · ${ev.created_by_name}` : ""}</li>
+                    ))}</ul></details>
+                )}
+              </div>
+            </div>
+          )}
 
-      <div className="rounded-[2rem] border border-admin-border/60 bg-white p-6 shadow-sm"><div className="mb-5 flex items-center justify-between"><div><h2 className="text-sm font-black uppercase tracking-widest text-admin-primary">Histórico importado</h2><p className="mt-1 text-xs text-muted-foreground">Linhas recentes salvas no banco para auditoria.</p></div><Badge variant="outline" className="rounded-lg">{storedLines.length} linhas</Badge></div>{storedLines.length === 0 ? <p className="py-8 text-center text-xs font-bold uppercase tracking-widest text-muted-foreground/50">Nenhum histórico importado</p> : <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">{storedLines.slice(0, 12).map(line => <div key={line.id} className="rounded-xl border border-admin-border/30 bg-admin-muted/20 p-3 text-xs"><div className="flex justify-between gap-3"><span className="font-mono">{line.transactionDate}</span><Badge variant="outline" className="text-[9px]">{line.status === "matched" ? "Vinculada" : "Pendente"}</Badge></div><p className="mt-2 truncate font-bold text-admin-primary">{line.description || "Sem descrição"}</p><p className="mt-1 font-black tabular-nums">{line.direction === "credit" ? "+" : "-"}{fmt(line.amount)}</p></div>)}</div>}</div>
-    </motion.div>
+          <div className="rounded-[2rem] border border-admin-border/60 bg-white p-4 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Tabs value={filter} onValueChange={v => setFilter(v as typeof filter)}>
+                <TabsList><TabsTrigger value="sem">Sem vínculo</TabsTrigger><TabsTrigger value="com">Vinculadas</TabsTrigger><TabsTrigger value="todas">Todas</TabsTrigger></TabsList>
+              </Tabs>
+              <Button variant="outline" onClick={() => confirmExact(uniqueExact)} disabled={busy || closed || !uniqueExact.length}>
+                <CheckCheck className="mr-2 h-4 w-4" />Confirmar sugestões exatas ({uniqueExact.length})
+              </Button>
+            </div>
+            <div className="overflow-x-auto">
+              <Table className="min-w-[1000px]">
+                <TableHeader><TableRow>{["Data", "Descrição do extrato", "Valor", "Vínculo", ""].map(h => <TableHead key={h} className={TH}>{h}</TableHead>)}</TableRow></TableHeader>
+                <TableBody>
+                  {lines.length === 0 && <TableRow><TableCell colSpan={5} className="py-8 text-center text-xs text-muted-foreground">{statement?.lines.length ? "Nada neste filtro." : "Nenhuma linha de extrato neste mês. Importe o extrato da conta."}</TableCell></TableRow>}
+                  {lines.map(l => (
+                    <TableRow key={l.id} data-testid={`line-${l.id}`}>
+                      <TableCell className="font-mono text-xs">{dateBr(l.date)}</TableCell>
+                      <TableCell className="max-w-[280px] text-xs">{l.description || "—"}{l.legacy && <Badge variant="outline" className="ml-2 text-[9px]">anterior</Badge>}</TableCell>
+                      <TableCell className={`text-right font-black tabular-nums ${l.direction === "credit" ? "text-green-700" : "text-red-700"}`}>{signedMoney(lineCents(l))}</TableCell>
+                      <TableCell className="text-xs">
+                        {l.matched ? (
+                          <ul className="space-y-0.5">{l.matches.map(m => <li key={m.match_id}><strong>{m.description}</strong> · {money(m.amount)}{m.counterparty ? ` · ${m.counterparty}` : ""}</li>)}</ul>
+                        ) : l.suggestion ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={l.suggestion.exact ? "" : "text-muted-foreground"}>{l.suggestion.exact ? "" : "Possível: "}{l.suggestion.kind === "title" ? "Baixar " : ""}<strong>{l.suggestion.description}</strong> · {money(l.suggestion.amount)} · {dateBr(l.suggestion.date)}</span>
+                            {l.suggestion.exact && <Badge variant="outline" className="border-green-200 bg-green-50 text-green-700 text-[9px]">{l.unique_exact ? "Exata" : "Exata, há outras"}</Badge>}
+                            {l.suggestion.name_match && <Badge variant="outline" className="border-blue-100 bg-blue-50 text-blue-700 text-[9px]">Nome</Badge>}
+                          </div>
+                        ) : <span className="text-muted-foreground">Sem sugestão</span>}
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        {closed ? null : l.matched ? (
+                          <Button size="sm" variant="ghost" onClick={() => setUndoLine(l)} aria-label={`Desfazer vínculo ${l.description}`}><Undo2 className="mr-1 h-3.5 w-3.5" />Desfazer</Button>
+                        ) : <>
+                          {l.suggestion?.exact && <Button size="sm" variant="ghost" disabled={busy} onClick={() => confirmExact([l])} aria-label={`Confirmar sugestão ${l.description}`}>Confirmar</Button>}
+                          <Button size="sm" variant="ghost" onClick={() => setMatchLine(l)} aria-label={`Vincular ${l.description}`}><Link2 className="mr-1 h-3.5 w-3.5" />Vincular</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setEntryLine(l)} aria-label={`Criar lançamento ${l.description}`}><Plus className="mr-1 h-3.5 w-3.5" />Criar lançamento</Button>
+                        </>}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+
+          {(statement?.unmatched_settlements.length ?? 0) > 0 && (
+            <div className="rounded-[2rem] border border-admin-border/60 bg-white p-4 shadow-sm">
+              <h2 className="mb-2 text-sm font-black uppercase tracking-widest text-admin-primary">Baixas sem linha do extrato</h2>
+              <p className="mb-3 text-xs text-muted-foreground">Baixas feitas nesta conta e neste mês que nenhuma linha cobre. Confira a data e a conta da baixa, ou importe o extrato que falta.</p>
+              <ul className="space-y-1 text-xs">{statement!.unmatched_settlements.map(u => (
+                <li key={u.settlement_id} data-testid={`unset-${u.settlement_id}`}>{dateBr(u.effective_date)} · <strong>{u.description}</strong>{u.counterparty ? ` · ${u.counterparty}` : ""} · <span className={u.direction === "credit" ? "text-green-700" : "text-red-700"}>{u.direction === "credit" ? "+" : "−"}{money(u.amount)}</span></li>
+              ))}</ul>
+            </div>
+          )}
+        </>
+      )}
+
+      <ImportDialog open={importOpen} bank={bank} onClose={() => setImportOpen(false)} onDone={ms => {
+        setImportOpen(false);
+        setQuery({ aba: "extrato", ...(ms.length ? { mes: ms[ms.length - 1] } : {}) });
+        load();
+      }} />
+      <MatchDialog line={matchLine} methods={methods} onClose={() => setMatchLine(null)} onDone={() => { setMatchLine(null); load(); }} />
+      <LineEntryDialog line={entryLine} banks={banks} bankId={bankId} accounts={accounts} projects={projects} suppliers={suppliers}
+        onClose={() => setEntryLine(null)} onDone={() => { setEntryLine(null); load(); }} />
+      <ReasonDialog open={!!undoLine} title="Desfazer vínculo" confirmLabel="Desfazer"
+        description="Os vínculos desta linha saem; as baixas continuam (para estornar uma baixa, use a tela de contas)."
+        onClose={() => setUndoLine(null)} onConfirm={async reason => {
+          try { await financeApiCommand(`/bank-lines/${undoLine!.id}/undo`, { reason }); toast({ title: "Vínculo desfeito" }); setUndoLine(null); load(); }
+          catch (e) { fail("Não foi possível desfazer", e); }
+        }} />
+      <ReasonDialog open={reopenOpen} title={`Reabrir ${monthName(month)}`} confirmLabel="Reabrir"
+        description="Só um sócio pode reabrir. O motivo fica registrado com quem e quando; depois de ajustar, feche de novo."
+        onClose={() => setReopenOpen(false)} onConfirm={async reason => {
+          try { await financeApiCommand("/bank-months/reopen", { bank_account_id: bankId, month, expected_version: s?.version ?? 0, reason }); toast({ title: "Mês reaberto" }); setReopenOpen(false); load(); }
+          catch (e) { fail("Não foi possível reabrir", e); }
+        }} />
+    </div>
   );
 }
