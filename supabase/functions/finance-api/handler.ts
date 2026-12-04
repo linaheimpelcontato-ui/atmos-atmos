@@ -124,6 +124,8 @@ function route(
     "/partners": "partners",
     "/tax-settings": "tax.settings",
     "/recurring-costs": "recurring.costs",
+    "/documents": "documents",
+    "/document-statuses": "document.statuses",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -246,6 +248,27 @@ function route(
       payload: { ...body, id: match[1] },
     };
   }
+  if (method === "PATCH" && (match = path.match(/^\/documents\/([^/]+)$/))) {
+    return {
+      query: false,
+      action: "document.save",
+      payload: { ...body, document_id: match[1] },
+    };
+  }
+  if (method === "PATCH" && (match = path.match(/^\/document-statuses\/([^/]+)$/))) {
+    return {
+      query: false,
+      action: "document_status.save",
+      payload: { ...body, key: match[1] },
+    };
+  }
+  if (method === "PATCH" && (match = path.match(/^\/pendencies\/([^/]+)$/))) {
+    return {
+      query: false,
+      action: "pendency.save",
+      payload: { ...body, pendency_id: match[1] },
+    };
+  }
   if (method === "PATCH" && path === "/tax-settings") {
     return { query: false, action: "tax_settings.save", payload: body };
   }
@@ -272,6 +295,9 @@ function route(
     "/das-rates": "das_rate.save",
     "/recurring-costs": "recurring.save",
     "/recurring-costs/sync": "recurring.sync",
+    "/documents": "document.save",
+    "/document-statuses": "document_status.save",
+    "/pendencies": "pendency.save",
   };
   if (method === "POST" && commands[path]) {
     return { query: false, action: commands[path], payload: body };
@@ -334,6 +360,10 @@ function route(
     [/^\/payment-methods\/([^/]+)\/delete$/, "payment_method.delete", "id"],
     [/^\/transactions\/([^/]+)\/das-confirmation$/, "das.confirm", "transaction_id"],
     [/^\/recurring-costs\/([^/]+)\/delete$/, "recurring.delete", "id"],
+    [/^\/documents\/([^/]+)\/delete$/, "document.delete", "document_id"],
+    [/^\/transactions\/([^/]+)\/document-status$/, "transaction.document_status", "transaction_id"],
+    [/^\/pendencies\/([^/]+)\/resolve$/, "pendency.resolve", "pendency_id"],
+    [/^\/pendencies\/([^/]+)\/delete$/, "pendency.delete", "pendency_id"],
   ];
   if (method === "POST") {
     for (const [pattern, action, key] of patterns) {

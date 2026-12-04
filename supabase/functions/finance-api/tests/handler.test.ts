@@ -419,3 +419,45 @@ Deno.test("payables, batch, partner, DAS and recurring routes map to their actio
     seen.join(","),
   );
 });
+
+Deno.test("documents, document status and pendency routes map to their actions", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    const p = body.p_payload ?? {};
+    seen.push(`${body.p_action}:${p.document_id ?? p.transaction_id ?? p.pendency_id ?? p.key ?? p.situation ?? ""}`);
+    return Response.json({ data: { rows: [] }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  const id = "77777777-7777-4777-8777-777777777777";
+  const calls: [string, string, unknown][] = [
+    [`/documents?transaction_id=${id}`, "GET", undefined],
+    ["/document-statuses", "GET", undefined],
+    ["/pendencies?situation=abertas", "GET", undefined],
+    ["/documents", "POST", { storage_path: "2026/12/x.pdf", kind: "nfse" }],
+    [`/documents/${id}`, "PATCH", { expected_version: 1, number: "12" }],
+    [`/documents/${id}/delete`, "POST", { expected_version: 1 }],
+    [`/transactions/${id}/document-status`, "POST", { expected_version: 1, status: "conferido" }],
+    ["/document-statuses", "POST", { label: "Aguardando contador" }],
+    ["/document-statuses/validar_iss", "PATCH", { expected_version: 1, label: "Validar ISS retido" }],
+    ["/pendencies", "POST", { item: "NFC-e sem CNPJ", kind: "documento_fiscal" }],
+    [`/pendencies/${id}`, "PATCH", { expected_version: 1, priority: "alta" }],
+    [`/pendencies/${id}/resolve`, "POST", { expected_version: 2, situation: "resolvido" }],
+    [`/pendencies/${id}/delete`, "POST", { expected_version: 3 }],
+  ];
+  for (const [path, method, body] of calls) {
+    const [pathname, query] = path.split("?");
+    const response = await handler(
+      request(pathname + (query ? `?${query}` : ""), method, body, method === "GET" ? {} : { "idempotency-key": `fixture-documents-${seen.length}` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") ===
+      `documents:${id},document.statuses:,pendencies:abertas,document.save:,document.save:${id},document.delete:${id},transaction.document_status:${id},document_status.save:,document_status.save:validar_iss,pendency.save:,pendency.save:${id},pendency.resolve:${id},pendency.delete:${id}`,
+    seen.join(","),
+  );
+});
