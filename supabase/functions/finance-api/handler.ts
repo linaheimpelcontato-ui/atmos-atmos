@@ -123,6 +123,7 @@ function route(
     "/payables/summary": "payables.summary",
     "/partners": "partners",
     "/tax-settings": "tax.settings",
+    "/recurring-costs": "recurring.costs",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -238,6 +239,13 @@ function route(
       payload: { ...body, id: match[1] },
     };
   }
+  if (method === "PATCH" && (match = path.match(/^\/recurring-costs\/([^/]+)$/))) {
+    return {
+      query: false,
+      action: "recurring.save",
+      payload: { ...body, id: match[1] },
+    };
+  }
   if (method === "PATCH" && path === "/tax-settings") {
     return { query: false, action: "tax_settings.save", payload: body };
   }
@@ -262,6 +270,8 @@ function route(
     "/transactions/confirm-values": "transaction.confirm_values",
     "/partners": "partner.save",
     "/das-rates": "das_rate.save",
+    "/recurring-costs": "recurring.save",
+    "/recurring-costs/sync": "recurring.sync",
   };
   if (method === "POST" && commands[path]) {
     return { query: false, action: commands[path], payload: body };
@@ -323,6 +333,7 @@ function route(
     [/^\/bank-accounts\/([^/]+)\/delete$/, "bank.account.delete", "id"],
     [/^\/payment-methods\/([^/]+)\/delete$/, "payment_method.delete", "id"],
     [/^\/transactions\/([^/]+)\/das-confirmation$/, "das.confirm", "transaction_id"],
+    [/^\/recurring-costs\/([^/]+)\/delete$/, "recurring.delete", "id"],
   ];
   if (method === "POST") {
     for (const [pattern, action, key] of patterns) {

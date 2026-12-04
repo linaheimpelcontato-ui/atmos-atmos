@@ -374,7 +374,7 @@ Deno.test("project, signed contract and pendency routes map to their actions", a
   );
 });
 
-Deno.test("payables, batch, partner and DAS routes map to their actions", async () => {
+Deno.test("payables, batch, partner, DAS and recurring routes map to their actions", async () => {
   const seen: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     if (String(input).endsWith("/auth/v1/user")) {
@@ -400,6 +400,11 @@ Deno.test("payables, batch, partner and DAS routes map to their actions", async 
     [`/partners/${id}`, "PATCH", { expected_version: 1, is_active: false }],
     ["/tax-settings", "PATCH", { expected_version: 1, das_due_day: 20 }],
     ["/das-rates", "POST", { competence_month: "2026-12-01", rate: "6.00" }],
+    ["/recurring-costs", "GET", undefined],
+    ["/recurring-costs", "POST", { description: "Contador", amount: "800.00", due_day: 10 }],
+    [`/recurring-costs/${id}`, "PATCH", { expected_version: 1, amount: "850.00" }],
+    [`/recurring-costs/${id}/delete`, "POST", { expected_version: 1 }],
+    ["/recurring-costs/sync", "POST", {}],
   ];
   for (const [path, method, body] of calls) {
     const [pathname, query] = path.split("?");
@@ -410,7 +415,7 @@ Deno.test("payables, batch, partner and DAS routes map to their actions", async 
   }
   assert(
     seen.join(",") ===
-      `payables.list:payable,payables.summary:,partners:,tax.settings:,settlement.batch:,transaction.batch_patch:,transaction.confirm_values:,das.confirm:${id},partner.save:,partner.save:${id},tax_settings.save:,das_rate.save:`,
+      `payables.list:payable,payables.summary:,partners:,tax.settings:,settlement.batch:,transaction.batch_patch:,transaction.confirm_values:,das.confirm:${id},partner.save:,partner.save:${id},tax_settings.save:,das_rate.save:,recurring.costs:,recurring.save:,recurring.save:${id},recurring.delete:${id},recurring.sync:`,
     seen.join(","),
   );
 });

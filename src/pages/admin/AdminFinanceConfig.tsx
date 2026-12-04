@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Plus, Pencil, Trash2, Power, BookOpen, RefreshCw, Landmark, Building2, ChevronRight, Settings2, ShieldCheck, Wallet, MapPin, DollarSign, Activity, CreditCard, Tags } from "lucide-react";
 import PaymentMethodsTab from "./finance/PaymentMethodsTab";
 import CategoryAccountsTab from "./finance/CategoryAccountsTab";
+import RecurringCostsTab from "./finance/RecurringCostsTab";
 import ProposalParametersCard from "./finance/ProposalParametersCard";
 import {
   AlertDialog,
@@ -64,8 +65,6 @@ export default function AdminFinanceConfig() {
   const emptyAccForm = { code: "", name: "", nature: "expense", dre_group: "", management_category: "", subcategory: "", notes: "", parent_id: "", is_active: true };
   const [accForm, setAccForm] = useState(emptyAccForm);
 
-  const [recurring, setRecurring] = useState<any[]>([]);
-  const [loadingRecurring, setLoadingRecurring] = useState(true);
 
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [loadingBanks, setLoadingBanks] = useState(true);
@@ -89,14 +88,6 @@ export default function AdminFinanceConfig() {
     setLoadingAccounts(false);
   }, []);
 
-  const fetchRecurring = useCallback(async () => {
-    setLoadingRecurring(true);
-    const { data, error } = await db.from("financial_transactions").select("*").eq("is_recurring", true).order("description");
-    if (error) { setLoadError(error.message); setRecurring([]); setLoadingRecurring(false); return; }
-    setRecurring(data || []);
-    setLoadingRecurring(false);
-  }, []);
-
   const fetchBanks = useCallback(async () => {
     setLoadingBanks(true);
     const { data, error } = await db.from("bank_accounts").select("*").order("name");
@@ -113,7 +104,7 @@ export default function AdminFinanceConfig() {
     setLoadingBranches(false);
   }, []);
 
-  useEffect(() => { fetchAccounts(); fetchRecurring(); fetchBanks(); fetchBranches(); }, [fetchAccounts, fetchRecurring, fetchBanks, fetchBranches]);
+  useEffect(() => { fetchAccounts(); fetchBanks(); fetchBranches(); }, [fetchAccounts, fetchBanks, fetchBranches]);
 
   const errorText = (error: unknown) => error instanceof FinanceApiException ? error.message : String(error);
   const resetAccForm = () => setAccForm(emptyAccForm);
@@ -221,7 +212,6 @@ export default function AdminFinanceConfig() {
   };
   const handleDeleteBranch = async (id: string) => { const { error } = await db.from("branches").delete().eq("id", id); if (error) { toast({ title: "Não foi possível excluir a filial", description: error.message, variant: "destructive" }); return; } fetchBranches(); };
 
-  const totalRecurring = recurring.reduce((s: number, t: any) => s + Number(t.amount), 0);
 
   return (
     <motion.div 
@@ -465,60 +455,7 @@ export default function AdminFinanceConfig() {
           </TabsContent>
 
           <TabsContent value="recurring" className="space-y-6 focus-visible:ring-0">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <motion.div whileHover={{ y: -4 }} className="bg-white rounded-[2rem] p-6 border border-admin-border/60 shadow-sm relative overflow-hidden group">
-                <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:opacity-10 transition-opacity">
-                  <RefreshCw className="h-24 w-24 text-admin-primary" />
-                </div>
-                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-1">Custo Fixo Mensal</p>
-                <p className="text-3xl font-black text-admin-primary tracking-tighter">{fmt(totalRecurring)}</p>
-                <p className="text-[10px] font-bold text-muted-foreground/40 uppercase mt-2">{recurring.length} Lançamentos Recorrentes</p>
-              </motion.div>
-              <div className="bg-admin-primary/5 rounded-[2rem] p-6 border border-admin-primary/10 flex items-center gap-4">
-                <div className="p-3 rounded-2xl bg-white shadow-sm">
-                  <Activity className="h-6 w-6 text-admin-primary" />
-                </div>
-                <div>
-                  <p className="text-xs font-black text-admin-primary uppercase tracking-widest">Ponto de Equilíbrio</p>
-                  <p className="text-[10px] font-medium text-admin-primary/60">Base de custos fixos sem variáveis operacionais.</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-[2rem] border border-admin-border/60 shadow-sm overflow-hidden">
-              <Table className="w-full text-sm">
-                <TableHeader>
-                  <TableRow className="border-b border-admin-border/60 bg-admin-muted/30">
-                    <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-center">Dia</TableHead>
-                    <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4">Descrição</TableHead>
-                    <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-center">Tipo</TableHead>
-                    <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-right">Valor Mensal</TableHead>
-                    <TableHead className="text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-4 text-center">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody className="divide-y divide-admin-border/40">
-                  {loadingRecurring ? (
-                    <TableRow><TableCell colSpan={5} className="text-center py-20 opacity-40 font-black text-[10px] uppercase tracking-widest">Carregando custos fixos...</TableCell></TableRow>
-                  ) : recurring.length === 0 ? (
-                    <TableRow><TableCell colSpan={5} className="text-center py-20 opacity-40 font-black text-[10px] uppercase tracking-widest">Nenhum custo fixo recorrente.</TableCell></TableRow>
-                  ) : recurring.map((t: any) => (
-                    <TableRow key={t.id} className="group transition-all hover:bg-admin-muted/50">
-                      <TableCell className="p-4 text-center font-black text-admin-primary/40 tabular-nums">{t.recurrence_day || "—"}</TableCell>
-                      <TableCell className="p-4 font-bold text-admin-primary uppercase tracking-tight">{t.description}</TableCell>
-                      <TableCell className="p-4 text-center">
-                        <Badge variant="outline" className={`rounded-lg px-2 py-0.5 text-[9px] font-black uppercase tracking-wider bg-admin-muted/30`}>
-                          {t.type === "payable" ? "Despesa" : "Comissão"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="p-4 text-right font-black tabular-nums text-admin-primary/80">{fmt(Number(t.amount))}</TableCell>
-                      <TableCell className="p-4 text-center">
-                        <Badge variant="outline" className="rounded-lg px-2 py-0.5 text-[9px] font-black uppercase tracking-wider bg-green-50 text-green-700 border-green-100">{t.status}</Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <RecurringCostsTab accounts={accounts} bankAccounts={bankAccounts.map(b => ({ id: b.id, name: b.name }))} />
           </TabsContent>
         </AnimatePresence>
       </Tabs>

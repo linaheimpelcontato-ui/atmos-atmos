@@ -231,7 +231,7 @@ export default function AdminFinanceDespesas() {
       </div>
 
       <div className="rounded-2xl border border-admin-border/40 bg-admin-muted/20 p-4 text-xs text-muted-foreground">
-        Custos fixos recorrentes (lançamento automático todo mês) ainda não têm suporte no backend v1 — continue cadastrando cada mês manualmente até essa capacidade existir. A tela de "Custos Fixos" em Configurações Financeiras ainda mostra os lançamentos antigos, só como histórico.
+        Custos fixos recorrentes (contador, pró-labore, INSS, sistemas…) se cadastram uma vez em Configurações Financeiras → Custos Fixos: os lançamentos de cada mês são criados sozinhos, até o fim do mês seguinte.
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 items-center bg-white/50 backdrop-blur-sm p-2 rounded-[2rem] border border-admin-border/40">
