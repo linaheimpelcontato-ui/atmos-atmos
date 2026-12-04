@@ -630,3 +630,38 @@ Deno.test("OFX upload sends rows and the ledger balance to bank.preview", async 
   assert(payload.ledger_balance === "3091.48" && payload.ledger_date === "2026-09-30", JSON.stringify(payload));
   assert(JSON.stringify(payload.rows) === JSON.stringify([{ source_row: 1, date: "2026-09-05", amount: "300.00", direction: "debit", description: "Pix enviado", external_id: "N1" }]), JSON.stringify(payload.rows));
 });
+
+Deno.test("CBS/IBS routes reach their actions", async () => {
+  const seen: string[] = [];
+  const handler = createHandler({
+    ...options,
+    fetch: async (input, init) => {
+      if (String(input).endsWith("/auth/v1/user")) return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+      const body = JSON.parse(String(init?.body));
+      const p = body.p_payload ?? {};
+      seen.push(`${body.p_action}:${p.id ?? p.supplier_regime ?? p.month ?? ""}`);
+      return Response.json({ data: {}, replayed: false });
+    },
+  });
+  const id = "99999999-9999-4999-8999-999999999999";
+  const calls: [string, string, unknown][] = [
+    ["/tax-config", "GET", undefined],
+    ["/reports/cbs-ibs?month=2027-02-01", "GET", undefined],
+    ["/tax-regimes", "POST", { start_date: "2027-01-01", regime: "simples_fora" }],
+    [`/tax-regimes/${id}`, "PATCH", { expected_version: 1, notes: "x" }],
+    [`/tax-regimes/${id}/delete`, "POST", { expected_version: 1 }],
+    ["/cbs-ibs-rules/regular", "PATCH", { expected_version: 1, credit_percent: "100" }],
+    ["/cbs-ibs-rates", "PATCH", { expected_version: 1, cbs_rate: "8.80" }],
+  ];
+  for (const [path, method, body] of calls) {
+    const [pathname, query] = path.split("?");
+    const response = await handler(
+      request(pathname + (query ? `?${query}` : ""), method, body, method === "GET" ? {} : { "idempotency-key": `fixture-tax-${seen.length}0` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") === `tax.config:,report.cbs_ibs:2027-02-01,tax_regime.save:,tax_regime.save:${id},tax_regime.delete:${id},cbs_ibs_rule.save:regular,cbs_ibs_rates.save:`,
+    seen.join(","),
+  );
+});

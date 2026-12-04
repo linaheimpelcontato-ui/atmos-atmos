@@ -559,3 +559,35 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
     - a multa só fica registrada no cancelamento — se deve virar receita na DRE;
     - o recebimento com crédito gera a pendência "Recebimento sem NFS-e", embora o dinheiro tenha entrado antes, no projeto cancelado;
     - o "Previsto" do resultado do projeto cancelado continua com o valor das contas canceladas.
+
+- **04/12/2026 — Etapa 8.3 (CBS/IBS e regime, decisão #18 item 3, §5.7):** migration `20261204150000_finance_cbs_ibs_v2`.
+  - **Servidor:**
+    - **Regime da ATMOS por período** (`finance_tax_regimes`): Simples com CBS/IBS por dentro (no DAS) ou por fora, a partir de um mês, valendo até o próximo cadastro. **Nenhum regime foi cadastrado** (o mês da troca é ponto a confirmar com a contabilidade).
+    - **Regime do fornecedor** (Simples, MEI, regular) no cadastro (`suppliers.tax_regime`) e na nota (`finance_documents.supplier_regime`). Na nota vazia vale o do fornecedor das contas ligadas ou, se não houver, o do fornecedor com o mesmo CPF/CNPJ.
+    - **Regra de crédito por regime do fornecedor** (`finance_cbs_ibs_credit_rules`): % do CBS/IBS destacado que vira crédito. As três começam vazias ("a verificar").
+    - **Crédito por nota recebida (NFS-e, NF-e, NFC-e)**, pela data de emissão:
+      - sem regime da ATMOS no mês → a verificar;
+      - por dentro → não aproveitável;
+      - por fora → (CBS + IBS) × % da regra; sem regime do fornecedor, sem regra ou sem CBS/IBS na nota → a verificar.
+    - **Notas emitidas** ganham o código de classificação tributária (`tax_classification_code`).
+    - **Alíquotas CBS e IBS de referência** em `finance_tax_settings` (vazias).
+    - **Relatório mensal** `GET /reports/cbs-ibs?month=AAAA-MM-01`: notas recebidas com crédito e motivo, notas emitidas com CBS/IBS e classificação, totais (crédito aproveitável, notas a verificar, emitidas sem código).
+    - Rotas `GET /tax-config`, `POST /tax-regimes`, `PATCH /tax-regimes/{id}`, `POST /tax-regimes/{id}/delete`, `PATCH /cbs-ibs-rules/{regime}`, `PATCH /cbs-ibs-rates`. A Contabilidade lê o relatório e não muda parâmetros (regra da 8.1).
+  - **Telas:**
+    - **Configurações → Impostos** (aba nova): regime da ATMOS (lista com o vigente, cadastrar por mês, excluir), crédito por regime do fornecedor, alíquotas CBS/IBS e também a alíquota e o dia de vencimento do DAS, que até agora só existiam no servidor (Etapa 4.1).
+    - **Fornecedores:** campo "Regime tributário (CBS/IBS)".
+    - **Documento:** nas recebidas, "Regime do emitente" (padrão = o do cadastro) e a linha "Crédito CBS/IBS" calculada; nas emitidas, "Código de classificação tributária".
+    - **Relatórios → Crédito CBS/IBS** (aba nova), com escolha do mês, Excel e PDF.
+  - **Testes:**
+    - SQL 27/27 (suíte nova `finance_v2_cbs_ibs`);
+    - Deno 36/36 (rotas novas);
+    - Vitest 677/679 na suíte cheia (as 2 falhas são o estouro de tempo conhecido do editor de propostas); teste novo `CbsIbs.test.tsx` 6/6;
+    - `tsc` limpo.
+  - **Conferido no navegador, ambiente isolado:**
+    - fornecedor de teste com CNPJ, nota recebida de 1.000 (CBS 9, IBS 1) e nota emitida de 5.000 (CBS 45, IBS 5) em dezembro;
+    - sem regime, o relatório mostrou a nota "a verificar" com o motivo "Regime da ATMOS não cadastrado para 12/2026";
+    - pela tela: regime "por fora" desde 12/2026 (marcado vigente), regra do regime regular em 100% e fornecedor marcado "Regime regular";
+    - resultado: crédito de R$ 10,00, com o regime achado pelo CNPJ do emitente; o documento mostrou "Aproveitável · R$ 10,00";
+    - código 000001 gravado na emitida (o aviso "sem classificação" sumiu); PDF e Excel gerados.
+    - Dados de teste removidos e parâmetros devolvidos ao estado inicial.
+  - **Em aberto (a confirmar com a contabilidade):** o regime da ATMOS e o mês da troca; o % de crédito de cada regime de fornecedor; as alíquotas CBS/IBS; os códigos de classificação. O crédito usa a data de emissão como competência da nota.

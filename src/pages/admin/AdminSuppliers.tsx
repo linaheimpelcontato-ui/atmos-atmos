@@ -34,7 +34,7 @@ const fromTri = (v: Tri) => (v === "sim" ? true : v === "nao" ? false : null);
 const emptyForm = {
   name: "", contact_name: "", phone: "", email: "", instagram: "", website: "",
   person_type: "" as "" | "PF" | "PJ", legal_name: "", cnpj: "", cpf: "", city: "", fiscal_address: "",
-  issues_invoice: "" as Tri, document_required: "" as Tri,
+  issues_invoice: "" as Tri, document_required: "" as Tri, tax_regime: "" as "" | "simples" | "mei" | "regular",
   payment_terms: "", notes: "", is_active: true,
 };
 
@@ -50,6 +50,7 @@ const supplierPayload = (f: typeof emptyForm) => ({
   person_type: f.person_type || null, legal_name: f.legal_name.trim() || null, cpf: f.cpf.trim() || null,
   city: f.city.trim() || null, fiscal_address: f.fiscal_address.trim() || null,
   issues_invoice: fromTri(f.issues_invoice), document_required: fromTri(f.document_required),
+  tax_regime: f.tax_regime || null,
 });
 
 const triLabel = (v?: boolean | null) => (v === true ? "Sim" : v === false ? "Não" : "A verificar");
@@ -184,7 +185,7 @@ export default function AdminSuppliers() {
       email: s.email || "", instagram: s.instagram || "", website: s.website || "",
       person_type: s.person_type || "", legal_name: s.legal_name || "", cnpj: s.cnpj || "", cpf: s.cpf || "",
       city: s.city || "", fiscal_address: s.fiscal_address || "",
-      issues_invoice: toTri(s.issues_invoice), document_required: toTri(s.document_required),
+      issues_invoice: toTri(s.issues_invoice), document_required: toTri(s.document_required), tax_regime: s.tax_regime || "",
       payment_terms: s.payment_terms || "", notes: s.notes || "", is_active: s.is_active,
     });
     setBankForm({ ...emptyBank });
@@ -483,6 +484,16 @@ export default function AdminSuppliers() {
                 <div className="space-y-2 sm:col-span-2">
                   <Label htmlFor="sup-address" className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Endereço fiscal</Label>
                   <Input id="sup-address" value={form.fiscal_address} onChange={e => setField("fiscal_address", e.target.value)} className="h-12 bg-admin-muted/40 border-none rounded-2xl" />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Regime tributário (CBS/IBS)</Label>
+                  <Select value={form.tax_regime || "unset"} onValueChange={v => setField("tax_regime", v === "unset" ? "" : v)}>
+                    <SelectTrigger aria-label="Regime tributário" className="h-12 bg-admin-muted/40 border-none rounded-2xl font-bold"><SelectValue /></SelectTrigger>
+                    <SelectContent className="rounded-2xl border-none shadow-xl">
+                      <SelectItem value="unset">A verificar</SelectItem><SelectItem value="simples">Simples Nacional</SelectItem>
+                      <SelectItem value="mei">MEI</SelectItem><SelectItem value="regular">Regime regular</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-2">
                   <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground ml-1">Pode emitir NF?</Label>

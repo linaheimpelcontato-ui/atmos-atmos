@@ -137,6 +137,8 @@ function route(
     "/team/finance-roles": "team.roles",
     "/audit-events": "audit.events",
     "/client-credits": "client.credits",
+    "/tax-config": "tax.config",
+    "/reports/cbs-ibs": "report.cbs_ibs",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -311,6 +313,15 @@ function route(
       payload: { ...body, pendency_id: match[1] },
     };
   }
+  if (method === "PATCH" && (match = path.match(/^\/tax-regimes\/([^/]+)$/))) {
+    return { query: false, action: "tax_regime.save", payload: { ...body, id: match[1] } };
+  }
+  if (method === "PATCH" && (match = path.match(/^\/cbs-ibs-rules\/([^/]+)$/))) {
+    return { query: false, action: "cbs_ibs_rule.save", payload: { ...body, supplier_regime: match[1] } };
+  }
+  if (method === "PATCH" && path === "/cbs-ibs-rates") {
+    return { query: false, action: "cbs_ibs_rates.save", payload: body };
+  }
   if (method === "PATCH" && path === "/tax-settings") {
     return { query: false, action: "tax_settings.save", payload: body };
   }
@@ -334,6 +345,7 @@ function route(
     "/transactions/batch": "transaction.batch_patch",
     "/transactions/confirm-values": "transaction.confirm_values",
     "/partners": "partner.save",
+    "/tax-regimes": "tax_regime.save",
     "/das-rates": "das_rate.save",
     "/recurring-costs": "recurring.save",
     "/recurring-costs/sync": "recurring.sync",
@@ -417,6 +429,7 @@ function route(
     [/^\/projects\/([^/]+)\/close$/, "project.close", "project_id"],
     [/^\/projects\/([^/]+)\/reopen$/, "project.reopen", "project_id"],
     [/^\/projects\/([^/]+)\/cancel$/, "project.cancel", "project_id"],
+    [/^\/tax-regimes\/([^/]+)\/delete$/, "tax_regime.delete", "id"],
     [/^\/projects\/([^/]+)\/seller-commission$/, "project.commission", "project_id"],
     [/^\/saved-filters\/([^/]+)\/delete$/, "filter.delete", "filter_id"],
   ];

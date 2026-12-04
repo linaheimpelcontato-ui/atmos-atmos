@@ -23,7 +23,17 @@ export type FinanceDocument = {
   issuer_name: string | null; issuer_document: string | null; amount: string | null; tax_base: string | null; cbs: string | null; ibs: string | null;
   storage_path: string; file_name: string; mime_type: string | null; size_bytes: number | null; project_id: string | null; project_name: string | null;
   notes: string | null; created_at: string; version: number; amount_difference: string | null; links: DocLink[];
+  // Etapa 8.3 (§5.7): regime do emitente (vazio = o do cadastro do fornecedor), código de classificação das emitidas e crédito calculado.
+  supplier_regime?: SupplierRegime | null; effective_supplier_regime?: SupplierRegime | null; tax_classification_code?: string | null;
+  cbs_ibs_credit?: CbsIbsCredit | null;
 };
+export type SupplierRegime = "simples" | "mei" | "regular";
+export const SUPPLIER_REGIME_LABEL: Record<SupplierRegime, string> = { simples: "Simples Nacional", mei: "MEI", regular: "Regime regular" };
+export type CbsIbsCredit = {
+  status: "aproveitavel" | "nao_aproveitavel" | "a_verificar"; reason: string | null; amount: string | null;
+  atmos_regime?: "simples_dentro" | "simples_fora"; supplier_regime?: SupplierRegime; percent?: string;
+};
+export const CREDIT_STATUS_LABEL: Record<CbsIbsCredit["status"], string> = { aproveitavel: "Aproveitável", nao_aproveitavel: "Não aproveitável", a_verificar: "A verificar" };
 export type DocumentStatus = {
   key: string; label: string; concludes: boolean; sort_order: number; is_active: boolean; is_system: boolean; version: number; in_use: number;
 };

@@ -1,5 +1,6 @@
 // Documento (decisão #15 itens 2 e 3): envia o arquivo ao arquivo privado e registra os dados da nota,
 // ligada a um ou vários lançamentos (uma nota pode cobrir várias parcelas). Também edita um documento existente.
+// Etapa 8.3 (§5.7): regime do emitente e crédito CBS/IBS nas notas recebidas; código de classificação nas emitidas.
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import { financeApiCommand, financeApiGet, financeApiPatch, FinanceApiException 
 import { dateBr, money, parseMoney, type PayableRow } from "./payables";
 import {
   ACCEPT, DOC_KINDS, ISSUED_KINDS, docErrorText, fileProblem, removeFinanceFile, uploadFinanceFile,
-  type DocKind, type FinanceDocument,
+  CREDIT_STATUS_LABEL, SUPPLIER_REGIME_LABEL, type DocKind, type FinanceDocument, type SupplierRegime,
 } from "./documents";
 
 export type LinkDraft = { transaction_id: string; settlement_id?: string | null; description: string; amount?: string | null; due_date?: string | null };
@@ -34,7 +35,7 @@ const LABEL = "text-[10px] font-black uppercase tracking-widest text-muted-foreg
 const NONE = "__none";
 const toInput = (v: string | null | undefined) => (v == null ? "" : Number(v).toFixed(2).replace(".", ","));
 const empty = { kind: "nfse" as DocKind, direction: "recebido" as "recebido" | "emitido", number: "", issue_date: "", issuer_name: "", issuer_document: "",
-  amount: "", tax_base: "", cbs: "", ibs: "", project_id: "", notes: "" };
+  amount: "", tax_base: "", cbs: "", ibs: "", project_id: "", notes: "", supplier_regime: "" as "" | SupplierRegime, tax_classification_code: "" };
 
 export default function DocumentDialog({ open, onOpenChange, document: doc, initialLinks, defaultKind, defaultDirection, projects = [], onSaved }: Props) {
   const { toast } = useToast();
@@ -52,7 +53,7 @@ export default function DocumentDialog({ open, onOpenChange, document: doc, init
     if (doc) {
       setForm({ kind: doc.kind, direction: doc.direction, number: doc.number ?? "", issue_date: doc.issue_date ?? "", issuer_name: doc.issuer_name ?? "",
         issuer_document: doc.issuer_document ?? "", amount: toInput(doc.amount), tax_base: toInput(doc.tax_base), cbs: toInput(doc.cbs), ibs: toInput(doc.ibs),
-        project_id: doc.project_id ?? "", notes: doc.notes ?? "" });
+        project_id: doc.project_id ?? "", notes: doc.notes ?? "", supplier_regime: doc.supplier_regime ?? "", tax_classification_code: doc.tax_classification_code ?? "" });
       setLinks(doc.links.map(l => ({ transaction_id: l.transaction_id, settlement_id: l.settlement_id, description: l.description, amount: l.amount, due_date: l.due_date })));
       setSearchTab(doc.direction === "emitido" ? "receivable" : "payable");
     } else {
@@ -93,6 +94,8 @@ export default function DocumentDialog({ open, onOpenChange, document: doc, init
       kind: form.kind, direction: form.direction, number: form.number.trim() || null, issue_date: form.issue_date || null,
       issuer_name: form.issuer_name.trim() || null, issuer_document: digits || null, amount: amount.value, tax_base: base.value, cbs: cbs.value, ibs: ibs.value,
       notes: form.notes.trim() || null,
+      supplier_regime: form.direction === "recebido" && form.supplier_regime ? form.supplier_regime : null,
+      tax_classification_code: form.direction === "emitido" && form.tax_classification_code.trim() ? form.tax_classification_code.trim() : null,
       links: links.map(l => ({ transaction_id: l.transaction_id, ...(l.settlement_id ? { settlement_id: l.settlement_id } : {}) })),
     };
     if (form.project_id) fields.project_id = form.project_id; else if (doc?.project_id) fields.project_id = null;
@@ -156,6 +159,28 @@ export default function DocumentDialog({ open, onOpenChange, document: doc, init
               <div className="space-y-1"><Label htmlFor="doc-cbs" className={LABEL}>CBS</Label><Input id="doc-cbs" inputMode="decimal" className="font-mono" value={form.cbs} onChange={e => set({ cbs: e.target.value })} /></div>
               <div className="space-y-1"><Label htmlFor="doc-ibs" className={LABEL}>IBS</Label><Input id="doc-ibs" inputMode="decimal" className="font-mono" value={form.ibs} onChange={e => set({ ibs: e.target.value })} /></div>
             </div>
+            {form.direction === "recebido" ? (
+              <div className="space-y-1 md:col-span-3"><Label className={LABEL}>Regime do emitente</Label>
+                <Select value={form.supplier_regime || NONE} onValueChange={v => set({ supplier_regime: v === NONE ? "" : v as SupplierRegime })}>
+                  <SelectTrigger aria-label="Regime do emitente"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>O do cadastro do fornecedor{doc?.effective_supplier_regime && !doc.supplier_regime ? ` (${SUPPLIER_REGIME_LABEL[doc.effective_supplier_regime]})` : ""}</SelectItem>
+                    {(Object.keys(SUPPLIER_REGIME_LABEL) as SupplierRegime[]).map(k => <SelectItem key={k} value={k}>{SUPPLIER_REGIME_LABEL[k]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {doc?.cbs_ibs_credit && (
+                  <p className="text-[11px] text-muted-foreground" data-testid="doc-credit">
+                    Crédito CBS/IBS: <strong>{CREDIT_STATUS_LABEL[doc.cbs_ibs_credit.status]}</strong>
+                    {doc.cbs_ibs_credit.status === "aproveitavel" ? ` · ${money(doc.cbs_ibs_credit.amount)}` : ""}
+                    {doc.cbs_ibs_credit.reason ? ` · ${doc.cbs_ibs_credit.reason}` : ""} (calculado ao salvar)
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1 md:col-span-3"><Label htmlFor="doc-cclass" className={LABEL}>Código de classificação tributária</Label>
+                <Input id="doc-cclass" maxLength={20} className="font-mono" value={form.tax_classification_code} onChange={e => set({ tax_classification_code: e.target.value })} placeholder="A verificar com a contabilidade" />
+              </div>
+            )}
             <div className="space-y-1 md:col-span-3"><Label className={LABEL}>Projeto</Label>
               <Select value={form.project_id || NONE} onValueChange={v => set({ project_id: v === NONE ? "" : v })}>
                 <SelectTrigger aria-label="Projeto do documento"><SelectValue /></SelectTrigger>

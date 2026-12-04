@@ -40,6 +40,7 @@ export type Supplier = {
   city?: string | null;
   fiscal_address?: string | null;
   issues_invoice?: boolean | null;
+  tax_regime?: "simples" | "mei" | "regular" | null;
   document_required?: boolean | null;
   /** Calculado no banco: CPF/CNPJ do titular da conta ≠ do fornecedor. */
   bank_third_party?: boolean | null;
