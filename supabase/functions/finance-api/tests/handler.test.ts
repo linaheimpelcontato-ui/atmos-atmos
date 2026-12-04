@@ -373,3 +373,44 @@ Deno.test("project, signed contract and pendency routes map to their actions", a
     seen.join(","),
   );
 });
+
+Deno.test("payables, batch, partner and DAS routes map to their actions", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    const p = body.p_payload ?? {};
+    seen.push(`${body.p_action}:${p.id ?? p.transaction_id ?? p.tab ?? ""}`);
+    return Response.json({ data: { rows: [] }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  const id = "66666666-6666-4666-8666-666666666666";
+  const calls: [string, string, unknown][] = [
+    ["/payables?tab=payable&window=7", "GET", undefined],
+    ["/payables/summary", "GET", undefined],
+    ["/partners", "GET", undefined],
+    ["/tax-settings", "GET", undefined],
+    ["/settlements/batch", "POST", { items: [] }],
+    ["/transactions/batch", "POST", { items: [], notes: "x" }],
+    ["/transactions/confirm-values", "POST", { items: [] }],
+    [`/transactions/${id}/das-confirmation`, "POST", { expected_version: 1, amount: "10.00" }],
+    ["/partners", "POST", { name: "Sócia" }],
+    [`/partners/${id}`, "PATCH", { expected_version: 1, is_active: false }],
+    ["/tax-settings", "PATCH", { expected_version: 1, das_due_day: 20 }],
+    ["/das-rates", "POST", { competence_month: "2026-12-01", rate: "6.00" }],
+  ];
+  for (const [path, method, body] of calls) {
+    const [pathname, query] = path.split("?");
+    const response = await handler(
+      request(pathname + (query ? `?${query}` : ""), method, body, method === "GET" ? {} : { "idempotency-key": `fixture-payables-${seen.length}` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") ===
+      `payables.list:payable,payables.summary:,partners:,tax.settings:,settlement.batch:,transaction.batch_patch:,transaction.confirm_values:,das.confirm:${id},partner.save:,partner.save:${id},tax_settings.save:,das_rate.save:`,
+    seen.join(","),
+  );
+});

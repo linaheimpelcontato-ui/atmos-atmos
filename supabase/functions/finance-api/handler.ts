@@ -119,6 +119,10 @@ function route(
     "/projects": "projects",
     "/signed-contracts": "signed.contracts",
     "/pendencies": "pendencies",
+    "/payables": "payables.list",
+    "/payables/summary": "payables.summary",
+    "/partners": "partners",
+    "/tax-settings": "tax.settings",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -227,6 +231,16 @@ function route(
       payload: { ...body, id: match[1] },
     };
   }
+  if (method === "PATCH" && (match = path.match(/^\/partners\/([^/]+)$/))) {
+    return {
+      query: false,
+      action: "partner.save",
+      payload: { ...body, id: match[1] },
+    };
+  }
+  if (method === "PATCH" && path === "/tax-settings") {
+    return { query: false, action: "tax_settings.save", payload: body };
+  }
   if (method === "PATCH" && path === "/proposal-parameters") {
     return { query: false, action: "proposal_parameters.save", payload: body };
   }
@@ -243,6 +257,11 @@ function route(
     "/category-map": "category_map.save",
     "/prospects": "prospect.create",
     "/projects": "project.save",
+    "/settlements/batch": "settlement.batch",
+    "/transactions/batch": "transaction.batch_patch",
+    "/transactions/confirm-values": "transaction.confirm_values",
+    "/partners": "partner.save",
+    "/das-rates": "das_rate.save",
   };
   if (method === "POST" && commands[path]) {
     return { query: false, action: commands[path], payload: body };
@@ -303,6 +322,7 @@ function route(
     [/^\/chart-of-accounts\/([^/]+)\/delete$/, "chart.delete", "id"],
     [/^\/bank-accounts\/([^/]+)\/delete$/, "bank.account.delete", "id"],
     [/^\/payment-methods\/([^/]+)\/delete$/, "payment_method.delete", "id"],
+    [/^\/transactions\/([^/]+)\/das-confirmation$/, "das.confirm", "transaction_id"],
   ];
   if (method === "POST") {
     for (const [pattern, action, key] of patterns) {
