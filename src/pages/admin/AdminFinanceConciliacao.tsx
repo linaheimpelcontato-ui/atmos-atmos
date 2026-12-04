@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertCircle, CheckCheck, Link2, Lock, LockOpen, Plus, RefreshCw, Undo2, Upload } from "lucide-react";
+import { AlertCircle, CheckCheck, Download, Link2, Lock, LockOpen, Plus, RefreshCw, Undo2, Upload } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
 import { dateBr, money, type PaymentMethodOption } from "./finance/payables";
@@ -18,6 +18,7 @@ import {
   SITUATIONS, currentMonth, lineCents, monthName, parseSignedMoney, recErrorText, suggestionAllocation,
   type MonthSummary, type Statement, type StatementLine,
 } from "./finance/reconciliation";
+import { exportExcel, num } from "./finance/reports";
 import { ImportDialog, LineEntryDialog, MatchDialog, ReasonDialog } from "./finance/ReconciliationDialogs";
 
 const db = supabase as any;
@@ -131,6 +132,27 @@ export default function AdminFinanceConciliacao() {
 
   const openMonth = (m: MonthSummary) => setQuery({ aba: "extrato", mes: m.month.slice(0, 7) });
 
+  // Exportar a tela em Excel (decisão #17): o resumo por mês ou o extrato do mês, como estão na tela.
+  const exportScreen = () => {
+    const name = bank?.name ?? "conta";
+    if (tab === "resumo") {
+      exportExcel(`conciliacao-${name}`, [{
+        title: `Conciliação · ${name}`, head: ["Mês", "Saldo inicial", "Entradas", "Saídas", "Rendimento", "Saldo calculado", "Saldo do banco", "Diferença", "Situação", "Linhas sem vínculo", "Baixas sem linha"],
+        rows: shownMonths.map(m => [cap(monthName(m.month)), num(m.opening), num(m.inflows), num(m.outflows), num(m.income), num(m.calculated),
+          m.bank_balance !== null ? num(m.bank_balance) : "", m.difference !== null ? num(m.difference) : "", SITUATIONS[m.situation].label, m.unmatched_lines, m.unmatched_settlements]),
+      }]);
+    } else if (statement) {
+      exportExcel(`extrato-${name}-${month}`, [{
+        title: `Extrato · ${name} · ${cap(monthName(statement.summary.month))}`, head: ["Data", "Descrição", "Valor", "Vinculada", "Vínculos"],
+        rows: statement.lines.map(l => [dateBr(l.date), l.description, num((l.direction === "debit" ? -1 : 1) * Math.abs(Number(l.amount))), l.matched ? "Sim" : "Não",
+          l.matches.map(m => m.description).join("; ")]),
+      }, {
+        title: "Baixas sem linha", head: ["Data", "Descrição", "Contraparte", "Valor"],
+        rows: statement.unmatched_settlements.map(u => [dateBr(u.effective_date), u.description, u.counterparty ?? "", num((u.direction === "debit" ? -1 : 1) * Math.abs(Number(u.amount)))]),
+      }]);
+    }
+  };
+
   return (
     <div className="p-4 md:p-8 space-y-6 max-w-full mx-auto">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -147,6 +169,7 @@ export default function AdminFinanceConciliacao() {
             <SelectContent>{banks.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
           </Select>
           <Button onClick={() => setImportOpen(true)} disabled={!bank} className="rounded-xl"><Upload className="mr-2 h-4 w-4" />Importar extrato</Button>
+          <Button variant="outline" className="rounded-xl" disabled={tab === "resumo" ? !shownMonths.length : !statement} onClick={exportScreen}><Download className="mr-2 h-4 w-4" />Exportar Excel</Button>
           <Button variant="ghost" onClick={load} disabled={loading} className="rounded-xl" aria-label="Atualizar"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
         </div>
       </div>

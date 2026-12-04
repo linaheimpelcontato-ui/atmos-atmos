@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Ban, CheckCheck, Download, FileCheck2, Paperclip, PenLine, Receipt, Wallet, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
+import SavedFilters from "@/components/admin/finance/SavedFilters";
 import SettleDialog from "./finance/SettleDialog";
 import TransactionDocsDialog from "./finance/TransactionDocsDialog";
 import { docStatusStyle, type DocumentStatus } from "./finance/documents";
@@ -290,7 +291,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
       <div className="bg-white rounded-[1.5rem] border border-admin-border/60 shadow-sm overflow-x-auto">
         <div className="flex items-center justify-between px-4 pt-3">
           <p className="text-[11px] font-bold text-muted-foreground">{total} conta(s){truncated ? " — mostrando as primeiras; use os filtros" : ""}</p>
-          {selected.size === 0 && <Button size="sm" variant="ghost" onClick={exportExcel} disabled={!rows.length}><Download className="h-3.5 w-3.5 mr-1" /> Exportar Excel</Button>}
+          {selected.size === 0 && <div className="flex items-center gap-2"><SavedFilters screen={`contas-${tab}`} current={filters} onApply={v => setFilters({ ...emptyFilters, ...v })} /><Button size="sm" variant="ghost" onClick={exportExcel} disabled={!rows.length}><Download className="h-3.5 w-3.5 mr-1" /> Exportar Excel</Button></div>}
         </div>
         <Table className="w-full text-sm">
           <TableHeader>

@@ -14,10 +14,11 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { AlertTriangle, CalendarX, Pencil, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarX, Download, Pencil, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
 import { fmt } from "./financeCalcs";
+import { exportExcel, num } from "./reports";
 import { toDecimal } from "./PaymentMethodsTab";
 
 export type RecurringCost = {
@@ -169,9 +170,17 @@ export default function RecurringCostsTab({ accounts, bankAccounts }: { accounts
           Cadastre uma vez: os lançamentos ficam criados em Contas a pagar até o fim do mês seguinte, como "Previsto" e sem projeto.
           Para mudar o valor de um mês só, ajuste o lançamento daquele mês. Mudar aqui leva junto os lançamentos em aberto do mês atual em diante que ainda não foram conferidos, pagos ou ajustados.
         </p>
+        <div className="flex shrink-0 gap-2">
+        <Button size="sm" variant="outline" className="h-10 rounded-xl text-xs" disabled={!rows.length} onClick={() => exportExcel("custos-fixos", [{
+          title: "Custos fixos", head: ["Descrição", "A quem se paga", "Conta", "Recorrência", "Dia", "Valor", "Início", "Fim", "Próximo vencimento", "Situação", "Lançamentos", "Em aberto"],
+          rows: rows.map(r => [r.description, r.supplier_name ?? r.counterparty_label ?? "", r.account_code ? `${r.account_code} ${r.account_name}` : "A verificar",
+            FREQUENCY_LABELS[r.frequency], r.due_day, num(r.amount), monthLabel(r.start_month), r.end_month ? monthLabel(r.end_month) : "sem fim", dateLabel(r.next_due),
+            r.status === "revisar" ? "A revisar" : r.status === "encerrado" ? "Encerrado" : "Ativo", r.titles, r.open_titles]),
+        }])}><Download className="h-4 w-4 mr-1" /> Exportar Excel</Button>
         <Button onClick={openNew} size="sm" className="h-10 px-4 rounded-xl bg-admin-primary text-white hover:bg-admin-primary/90 font-black text-xs uppercase tracking-widest flex items-center gap-2 shrink-0">
           <Plus className="h-4 w-4" /> Novo Custo Fixo
         </Button>
+        </div>
       </div>
 
       <div className="bg-white rounded-[2rem] border border-admin-border/60 shadow-sm overflow-hidden">

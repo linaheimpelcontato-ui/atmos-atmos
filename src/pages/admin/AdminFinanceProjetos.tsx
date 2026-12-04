@@ -2,7 +2,7 @@
 // assinados pela Clicksign), projetos criados na assinatura e projetos manuais (pré-produção,
 // evento sem proposta). Custo fixo não tem projeto.
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, FolderKanban, Plus } from "lucide-react";
+import { AlertTriangle, Download, FolderKanban, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
 import SignatureReviewDialog, { PENDING_LABELS } from "@/components/admin/finance/SignatureReviewDialog";
+import { exportExcel, num } from "./finance/reports";
 import ProjectResultPanel from "@/components/admin/finance/ProjectResultPanel";
 
 type SignedRow = {
@@ -164,7 +165,14 @@ export default function AdminFinanceProjetos() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-black uppercase tracking-[0.2em] text-admin-primary/60">Projetos</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-black uppercase tracking-[0.2em] text-admin-primary/60">Projetos</h2>
+          <Button size="sm" variant="ghost" disabled={!projects.length} onClick={() => exportExcel("projetos", [{
+            title: "Projetos", head: ["Projeto", "Origem", "Cliente", "Tipo", "Início", "Fim", "A receber", "A pagar", "Pendências abertas", "Situação"],
+            rows: projects.map(p => [p.name, p.kind === "proposal" ? "Da proposta" : "Manual", p.prospect_name ?? "", p.segment?.toUpperCase() ?? "",
+              dateBR(p.start_date), dateBR(p.end_date), num(p.receivable), num(p.payable), p.open_pendencies, STATUS[p.status] ?? p.status]),
+          }])}><Download className="h-3.5 w-3.5 mr-1" /> Exportar Excel</Button>
+        </div>
         <div className={CARD}>
           <Table className="w-full text-sm">
             <TableHeader>

@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Archive, CheckCircle2, Download, ListChecks, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
+import SavedFilters from "@/components/admin/finance/SavedFilters";
 import { dateBr, isoDateSp, money, monthBr, parseMoney } from "./finance/payables";
 import {
   PENDENCY_KINDS, PRIORITIES, PRIORITY_STYLE, RESPONSIBLES, docErrorText, isOpenPendency, pendencyKindLabel, priorityLabel, responsibleLabel,
@@ -152,6 +153,7 @@ export default function AdminFinancePendencias() {
           <p className="text-sm text-muted-foreground">Documentos, cobranças e conferências que faltam. As automáticas nascem e fecham sozinhas.</p>
         </div>
         <div className="flex gap-2">
+          <SavedFilters screen="pendencias" current={filters} onApply={v => setFilters({ ...emptyFilters, ...v })} />
           <Button variant="outline" onClick={exportExcel} disabled={!rows.length}><Download className="h-4 w-4 mr-1" /> Exportar Excel</Button>
           <Button onClick={openNew}><Plus className="h-4 w-4 mr-1" /> Nova pendência</Button>
         </div>

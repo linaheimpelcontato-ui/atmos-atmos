@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Download, ExternalLink, Pencil, Trash2, Upload, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
+import SavedFilters from "@/components/admin/finance/SavedFilters";
 import DocumentDialog from "./finance/DocumentDialog";
 import { dateBr, isoDateSp, money } from "./finance/payables";
 import { DOC_KINDS, documentFiltersEmpty as emptyFilters, documentsQuery, docErrorText, kindLabel, openFinanceFile, removeFinanceFile, sizeLabel, type FinanceDocument } from "./finance/documents";
@@ -98,6 +99,7 @@ export default function AdminFinanceDocumentos() {
           <p className="text-sm text-muted-foreground">Notas, recibos, comprovantes, guias e extratos. Arquivos privados: abrem por link temporário.</p>
         </div>
         <div className="flex gap-2">
+          <SavedFilters screen="documentos" current={filters} onApply={v => setFilters({ ...emptyFilters, ...v })} />
           <Button variant="outline" onClick={exportExcel} disabled={!rows.length}><Download className="h-4 w-4 mr-1" /> Exportar Excel</Button>
           <Button onClick={() => setAdding(true)}><Upload className="h-4 w-4 mr-1" /> Enviar documento</Button>
         </div>
