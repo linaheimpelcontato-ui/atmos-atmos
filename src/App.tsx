@@ -60,8 +60,7 @@ const AdminMeetingCalendar = lazy(() => import("./pages/admin/AdminMeetingCalend
 const AdminFinanceDashboard = lazy(() => import("./pages/admin/AdminFinanceDashboard"));
 const AdminFinanceReceitas = lazy(() => import("./pages/admin/AdminFinanceReceitas"));
 const AdminFinanceDespesas = lazy(() => import("./pages/admin/AdminFinanceDespesas"));
-const AdminFinanceContasReceber = lazy(() => import("./pages/admin/AdminFinanceContasReceber"));
-const AdminFinanceContasPagar = lazy(() => import("./pages/admin/AdminFinanceContasPagar"));
+const AdminFinanceContas = lazy(() => import("./pages/admin/AdminFinanceContas"));
 const AdminFinanceLucroMargem = lazy(() => import("./pages/admin/AdminFinanceLucroMargem"));
 const AdminFinanceFluxoCaixa = lazy(() => import("./pages/admin/AdminFinanceFluxoCaixa"));
 const AdminFinanceReports = lazy(() => import("./pages/admin/AdminFinanceReports"));
@@ -170,8 +169,8 @@ const App = () => (
                     <Route path="financeiro/dashboard" element={<AdminFinanceDashboard />} />
                     <Route path="financeiro/receitas" element={<AdminFinanceReceitas />} />
                     <Route path="financeiro/despesas" element={<AdminFinanceDespesas />} />
-                    <Route path="financeiro/contas-receber" element={<AdminFinanceContasReceber />} />
-                    <Route path="financeiro/contas-pagar" element={<AdminFinanceContasPagar />} />
+                    <Route path="financeiro/contas-receber" element={<AdminFinanceContas initialTab="receivable" />} />
+                    <Route path="financeiro/contas-pagar" element={<AdminFinanceContas initialTab="payable" />} />
                     <Route path="financeiro/lucro-margem" element={<AdminFinanceLucroMargem />} />
                     <Route path="financeiro/fluxo-caixa" element={<AdminFinanceFluxoCaixa />} />
                     <Route path="financeiro/relatorios" element={<AdminFinanceReports />} />
