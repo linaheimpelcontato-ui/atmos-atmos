@@ -56,6 +56,8 @@ export function canAccessAdminRoute(pathname: string, search: string, allowedMod
   if (path !== "/admin" && !path.startsWith("/admin/")) return true;
   if (allowedModules == null || (Array.isArray(allowedModules) && allowedModules.length === 0)) return true;
   if (hasInvalidAdminModules(allowedModules)) return false;
+  // "Meus projetos" do perfil Comercial (decisão #18): sem módulo financeiro; o servidor decide o que mostra.
+  if (path === "/admin/financeiro/meus-projetos") return true;
   const module = routeModules[path];
   if (!module || !allowedModules.includes(module)) return false;
 

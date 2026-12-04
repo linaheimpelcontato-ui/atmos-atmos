@@ -133,6 +133,9 @@ function route(
     "/reports/cash-projection": "report.cash_projection",
     "/management-panel": "management.panel",
     "/saved-filters": "filters",
+    "/me/finance-role": "me.role",
+    "/team/finance-roles": "team.roles",
+    "/audit-events": "audit.events",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -160,6 +163,13 @@ function route(
       query: true,
       action: "proposal.financial_draft",
       payload: { proposal_id: match[1] },
+    };
+  }
+  if (method === "GET" && (match = path.match(/^\/transactions\/([^/]+)\/history$/))) {
+    return {
+      query: true,
+      action: "transaction.history",
+      payload: { transaction_id: match[1] },
     };
   }
   if (method === "GET" && (match = path.match(/^\/projects\/([^/]+)\/result$/))) {
@@ -327,6 +337,7 @@ function route(
     "/bank-months/close": "bank.month.close",
     "/bank-months/reopen": "bank.month.reopen",
     "/saved-filters": "filter.save",
+    "/team/finance-roles": "team.role.save",
   };
   if (method === "POST" && commands[path]) {
     return { query: false, action: commands[path], payload: body };

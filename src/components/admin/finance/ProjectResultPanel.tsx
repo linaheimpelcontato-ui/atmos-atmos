@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
+import { useFinanceRole } from "@/hooks/useFinanceRole";
 import { dateBr, money, statusLabel, type DisplayStatus } from "@/pages/admin/finance/payables";
 import { num, pct, reportErrorText, type ProjectResult, type ResultAccount, type ResultBlock } from "@/pages/admin/finance/reports";
 import { ReasonDialog } from "@/pages/admin/finance/ReconciliationDialogs";
@@ -35,6 +36,9 @@ function SummaryRow({ label, k, p, r, revenue = false, strong = false }: { label
 
 export default function ProjectResultPanel({ projectId, onChanged }: { projectId: string; onChanged?: () => void }) {
   const { toast } = useToast();
+  // Contabilidade e Comercial só leem (decisão #18).
+  const { role } = useFinanceRole();
+  const readOnly = role === "contabilidade" || role === "comercial";
   const [data, setData] = useState<ProjectResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -138,7 +142,7 @@ export default function ProjectResultPanel({ projectId, onChanged }: { projectId
           ))}
         </ul>
         {sc.percent !== "0" && <p className="text-[11px] text-muted-foreground">Comissão final = % da proposta × (recebido − pago − DAS rateado). Regra a confirmar com a Lina/contabilidade.</p>}
-        <div className="flex flex-wrap gap-2">
+        {!readOnly && <div className="flex flex-wrap gap-2">
           {!closed && project.kind === "proposal" && !sc.settled && (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => run(`/projects/${project.id}/seller-commission`, {}, "Comissão acertada")}>Acertar comissão</Button>
           )}
@@ -146,7 +150,7 @@ export default function ProjectResultPanel({ projectId, onChanged }: { projectId
             <Button size="sm" disabled={busy || !data.ready_to_close} onClick={() => run(`/projects/${project.id}/close`, {}, "Projeto fechado")}><Lock className="mr-1 h-3.5 w-3.5" />Fechar projeto</Button>
           )}
           {closed && <Button size="sm" variant="outline" disabled={busy} onClick={() => setReopenOpen(true)}><LockOpen className="mr-1 h-3.5 w-3.5" />Reabrir projeto</Button>}
-        </div>
+        </div>}
         {!closed && !data.ready_to_close && <p className="text-[11px] text-muted-foreground">Fecha só com o checklist completo. Fechado, o projeto não aceita conta nova, baixa nem estorno.</p>}
         {data.events.length > 0 && (
           <details className="text-[11px] text-muted-foreground"><summary className="cursor-pointer">Histórico</summary>

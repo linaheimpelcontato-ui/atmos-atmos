@@ -15,6 +15,9 @@ import CategoryAccountsTab from "./finance/CategoryAccountsTab";
 import RecurringCostsTab from "./finance/RecurringCostsTab";
 import DocumentStatusesTab from "./finance/DocumentStatusesTab";
 import ProposalParametersCard from "./finance/ProposalParametersCard";
+import FinanceRolesTab from "./finance/FinanceRolesTab";
+import AuditLogTab from "./finance/AuditLogTab";
+import { useFinanceRole } from "@/hooks/useFinanceRole";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,6 +61,7 @@ const bankTypeOptions = [
 
 export default function AdminFinanceConfig() {
   const { toast } = useToast();
+  const isPartner = useFinanceRole().role === "admin";
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
@@ -261,6 +265,14 @@ export default function AdminFinanceConfig() {
           <TabsTrigger value="doc-statuses" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
             <FileCheck2 className="h-3.5 w-3.5" /> Status Documental
           </TabsTrigger>
+          {isPartner && <>
+            <TabsTrigger value="roles" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
+              <ShieldCheck className="h-3.5 w-3.5" /> Perfis de acesso
+            </TabsTrigger>
+            <TabsTrigger value="audit" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
+              <Activity className="h-3.5 w-3.5" /> Histórico
+            </TabsTrigger>
+          </>}
         </TabsList>
 
         <AnimatePresence mode="wait">
@@ -464,6 +476,8 @@ export default function AdminFinanceConfig() {
           <TabsContent value="doc-statuses" className="space-y-6 focus-visible:ring-0">
             <DocumentStatusesTab />
           </TabsContent>
+          {isPartner && <TabsContent value="roles" className="space-y-6 focus-visible:ring-0"><FinanceRolesTab /></TabsContent>}
+          {isPartner && <TabsContent value="audit" className="space-y-6 focus-visible:ring-0"><AuditLogTab /></TabsContent>}
         </AnimatePresence>
       </Tabs>
 

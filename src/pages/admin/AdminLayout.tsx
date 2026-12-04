@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useAdminGuard } from "@/hooks/useAdminGuard";
 import { canAccessAdminRoute, hasInvalidAdminModules } from "@/lib/adminRouteAccess";
+import { useFinanceRole } from "@/hooks/useFinanceRole";
 import { storageUrl } from "@/lib/storage";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { motion, AnimatePresence } from "framer-motion";
@@ -98,12 +99,16 @@ const adminNavSections = [
   },
 ];
 
-function NavLinks({ location, allowedModules, onNavigate }: { location: ReturnType<typeof useLocation>; allowedModules: string[]; onNavigate?: () => void }) {
+function NavLinks({ location, allowedModules, financeRole, onNavigate }: { location: ReturnType<typeof useLocation>; allowedModules: string[]; financeRole?: string | null; onNavigate?: () => void }) {
   const isSuperAdmin = allowedModules.length === 0;
 
-  const visibleSections = hasInvalidAdminModules(allowedModules) ? [] : adminNavSections.filter(section =>
+  const baseSections = hasInvalidAdminModules(allowedModules) ? [] : adminNavSections.filter(section =>
     isSuperAdmin || allowedModules.includes(section.module)
   );
+  // Perfil Comercial (decisão #18): sem o módulo financeiro, vê só "Meus projetos".
+  const visibleSections = financeRole === "comercial" && !baseSections.some(s => s.module === "financeiro")
+    ? [...baseSections, { label: "Financeiro", module: "financeiro", links: [{ path: "/admin/financeiro/meus-projetos", label: "Meus projetos", icon: FolderKanban, exact: false }] }]
+    : baseSections;
 
   return (
     <>
@@ -163,6 +168,7 @@ export default function AdminLayout() {
 function AdminLayoutContent() {
   const { isAdmin, checking, allowedModules = [] } = useAdminGuard();
   const location = useLocation();
+  const { role: financeRole } = useFinanceRole(!!isAdmin);
   const invalidPermissions = hasInvalidAdminModules(allowedModules);
   const routeAllowed = canAccessAdminRoute(location.pathname, location.search, allowedModules);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -206,7 +212,7 @@ function AdminLayoutContent() {
             <span className="text-[9px] font-black text-admin-primary/30 uppercase tracking-[0.25em]">Admin Premium</span>
           </div>
         </div>
-        <NavLinks location={location} allowedModules={allowedModules} />
+        <NavLinks location={location} allowedModules={allowedModules} financeRole={financeRole} />
       </aside>
 
       {/* Mobile top header */}
@@ -237,7 +243,7 @@ function AdminLayoutContent() {
             </div>
           </div>
           <div className="flex flex-col flex-1 min-h-0 bg-white">
-            <NavLinks location={location} allowedModules={allowedModules} onNavigate={() => setMobileOpen(false)} />
+            <NavLinks location={location} allowedModules={allowedModules} financeRole={financeRole} onNavigate={() => setMobileOpen(false)} />
           </div>
         </SheetContent>
       </Sheet>
@@ -282,6 +288,11 @@ function AdminLayoutContent() {
                 transition={{ duration: 0.25, ease: "easeOut" }}
                 className="flex-1 flex flex-col"
               >
+                {financeRole === "contabilidade" && location.pathname.startsWith("/admin/financeiro") && (
+                  <p role="note" className="mx-6 mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+                    Perfil Contabilidade: somente leitura e exportação.
+                  </p>
+                )}
                 <Suspense fallback={<p role="status" className="p-8 text-sm text-muted-foreground">Carregando página...</p>}>
                   <Outlet />
                 </Suspense>

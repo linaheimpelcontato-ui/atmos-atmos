@@ -540,6 +540,39 @@ Deno.test("report, management panel, project closing and saved filter routes map
   );
 });
 
+Deno.test("finance role and history routes map to their actions", async () => {
+  const seen: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/v1/user")) {
+      return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+    }
+    const body = JSON.parse(String(init?.body));
+    const p = body.p_payload ?? {};
+    seen.push(`${body.p_action}:${p.transaction_id ?? p.user_id ?? p.actor_id ?? ""}`);
+    return Response.json({ data: { rows: [] }, replayed: false });
+  };
+  const handler = createHandler({ ...options, fetch: fetcher });
+  const id = "99999999-9999-4999-8999-999999999999";
+  const calls: [string, string, unknown][] = [
+    ["/me/finance-role", "GET", undefined],
+    ["/team/finance-roles", "GET", undefined],
+    ["/team/finance-roles", "POST", { user_id: id, finance_role: "contabilidade" }],
+    [`/audit-events?actor_id=${id}`, "GET", undefined],
+    [`/transactions/${id}/history`, "GET", undefined],
+  ];
+  for (const [path, method, body] of calls) {
+    const [pathname, query] = path.split("?");
+    const response = await handler(
+      request(pathname + (query ? `?${query}` : ""), method, body, method === "GET" ? {} : { "idempotency-key": `fixture-role-${seen.length}` }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") === `me.role:,team.roles:,team.role.save:${id},audit.events:${id},transaction.history:${id}`,
+    seen.join(","),
+  );
+});
+
 Deno.test("OFX upload sends rows and the ledger balance to bank.preview", async () => {
   let payload: Record<string, unknown> = {};
   const handler = createHandler({

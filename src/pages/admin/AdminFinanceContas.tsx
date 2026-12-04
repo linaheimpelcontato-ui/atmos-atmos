@@ -15,12 +15,14 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Ban, CheckCheck, Download, FileCheck2, Paperclip, PenLine, Receipt, Wallet, X } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Ban, CheckCheck, Download, FileCheck2, History, Paperclip, PenLine, Receipt, Wallet, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
 import SavedFilters from "@/components/admin/finance/SavedFilters";
 import SettleDialog from "./finance/SettleDialog";
 import TransactionDocsDialog from "./finance/TransactionDocsDialog";
+import TransactionHistoryDialog from "@/components/admin/finance/TransactionHistoryDialog";
+import { useFinanceRole } from "@/hooks/useFinanceRole";
 import { docStatusStyle, type DocumentStatus } from "./finance/documents";
 import {
   canCancel, dateBr, emptyFilters, errorText, isDasEstimate, isOpen, money, monthBr, parseMoney, payablesQuery, statusLabel, STATUS_STYLE,
@@ -61,6 +63,8 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
   const [das, setDas] = useState<PayableRow | null>(null);
   const [dasForm, setDasForm] = useState({ amount: "", due_date: "" });
   const [cancelling, setCancelling] = useState<PayableRow | null>(null);
+  const [history, setHistory] = useState<PayableRow | null>(null);
+  const readOnly = useFinanceRole().role === "contabilidade";
   const [cancelReason, setCancelReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [statuses, setStatuses] = useState<DocumentStatus[]>([]);
@@ -350,10 +354,11 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
                 </TableCell>
                 <TableCell className="p-3">
                   <div className="flex justify-end gap-1">
-                    {isOpen(r) && <Button size="sm" variant="outline" className="h-8 rounded-xl text-[10px] font-black uppercase" onClick={() => openSettle([r])}><Receipt className="h-3.5 w-3.5 mr-1" />{tab === "payable" ? "Pagar" : "Receber"}</Button>}
-                    {isOpen(r) && !r.values_confirmed && <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={`Conferir valores de ${r.description}`} title="Conferir valor e vencimento (Previsto → A vencer)" disabled={busy} onClick={() => confirmValues([r])}><CheckCheck className="h-4 w-4" /></Button>}
-                    {isDasEstimate(r) && <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label="Informar valor real do DAS" title="Informar o valor real da guia" onClick={() => { setDas(r); setDasForm({ amount: Number(r.amount).toFixed(2).replace(".", ","), due_date: r.due_date }); }}><FileCheck2 className="h-4 w-4" /></Button>}
-                    {canCancel(r) && <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-destructive" aria-label={`Cancelar ${r.description}`} title="Cancelar (fica no histórico)" onClick={() => { setCancelling(r); setCancelReason(""); }}><Ban className="h-4 w-4" /></Button>}
+                    {!readOnly && isOpen(r) && <Button size="sm" variant="outline" className="h-8 rounded-xl text-[10px] font-black uppercase" onClick={() => openSettle([r])}><Receipt className="h-3.5 w-3.5 mr-1" />{tab === "payable" ? "Pagar" : "Receber"}</Button>}
+                    {!readOnly && isOpen(r) && !r.values_confirmed && <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={`Conferir valores de ${r.description}`} title="Conferir valor e vencimento (Previsto → A vencer)" disabled={busy} onClick={() => confirmValues([r])}><CheckCheck className="h-4 w-4" /></Button>}
+                    {!readOnly && isDasEstimate(r) && <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label="Informar valor real do DAS" title="Informar o valor real da guia" onClick={() => { setDas(r); setDasForm({ amount: Number(r.amount).toFixed(2).replace(".", ","), due_date: r.due_date }); }}><FileCheck2 className="h-4 w-4" /></Button>}
+                    <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={`Histórico de ${r.description}`} title="Histórico (quem, quando, o que mudou)" onClick={() => setHistory(r)}><History className="h-4 w-4" /></Button>
+                    {!readOnly && canCancel(r) && <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-destructive" aria-label={`Cancelar ${r.description}`} title="Cancelar (fica no histórico)" onClick={() => { setCancelling(r); setCancelReason(""); }}><Ban className="h-4 w-4" /></Button>}
                   </div>
                 </TableCell>
               </TableRow>
@@ -405,6 +410,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
           <DialogFooter><Button variant="ghost" onClick={() => setCancelling(null)}>Voltar</Button><Button variant="destructive" disabled={busy || !cancelReason.trim()} onClick={doCancel}>Cancelar conta</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+      <TransactionHistoryDialog transactionId={history?.id ?? null} title={history?.description} onClose={() => setHistory(null)} />
     </div>
   );
 }
