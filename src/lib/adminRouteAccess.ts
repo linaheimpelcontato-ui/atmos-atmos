@@ -31,6 +31,8 @@ const routeModules: Record<string, AdminModule> = {
   "/admin/b2b/reunioes": "b2b",
   "/admin/b2b/descobrir": "b2b",
   "/admin/b2b/templates": "b2b",
+  "/admin/financeiro": "financeiro",
+  "/admin/financeiro/painel": "financeiro",
   "/admin/financeiro/dashboard": "financeiro",
   "/admin/financeiro/receitas": "financeiro",
   "/admin/financeiro/despesas": "financeiro",

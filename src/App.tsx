@@ -63,7 +63,8 @@ const AdminFinanceDespesas = lazy(() => import("./pages/admin/AdminFinanceDespes
 const AdminFinanceContas = lazy(() => import("./pages/admin/AdminFinanceContas"));
 const AdminFinanceLucroMargem = lazy(() => import("./pages/admin/AdminFinanceLucroMargem"));
 const AdminFinanceFluxoCaixa = lazy(() => import("./pages/admin/AdminFinanceFluxoCaixa"));
-const AdminFinanceReports = lazy(() => import("./pages/admin/AdminFinanceReports"));
+const AdminFinancePainel = lazy(() => import("./pages/admin/AdminFinancePainel"));
+const AdminFinanceRelatorios = lazy(() => import("./pages/admin/AdminFinanceRelatorios"));
 const AdminFinanceConciliacao = lazy(() => import("./pages/admin/AdminFinanceConciliacao"));
 const AdminFinanceConfig = lazy(() => import("./pages/admin/AdminFinanceConfig"));
 const AdminFinanceProjetos = lazy(() => import("./pages/admin/AdminFinanceProjetos"));
@@ -168,6 +169,8 @@ const App = () => (
                     <Route path="b2b/templates" element={<AdminTemplates />} />
                     <Route path="b2b/reunioes" element={<AdminMeetingCalendar />} />
                     
+                    <Route path="financeiro" element={<Navigate to="/admin/financeiro/painel" replace />} />
+                    <Route path="financeiro/painel" element={<AdminFinancePainel />} />
                     <Route path="financeiro/dashboard" element={<AdminFinanceDashboard />} />
                     <Route path="financeiro/receitas" element={<AdminFinanceReceitas />} />
                     <Route path="financeiro/despesas" element={<AdminFinanceDespesas />} />
@@ -175,7 +178,7 @@ const App = () => (
                     <Route path="financeiro/contas-pagar" element={<AdminFinanceContas initialTab="payable" />} />
                     <Route path="financeiro/lucro-margem" element={<AdminFinanceLucroMargem />} />
                     <Route path="financeiro/fluxo-caixa" element={<AdminFinanceFluxoCaixa />} />
-                    <Route path="financeiro/relatorios" element={<AdminFinanceReports />} />
+                    <Route path="financeiro/relatorios" element={<AdminFinanceRelatorios />} />
                     <Route path="financeiro/projetos" element={<AdminFinanceProjetos />} />
                     <Route path="financeiro/pendencias" element={<AdminFinancePendencias />} />
                     <Route path="financeiro/documentos" element={<AdminFinanceDocumentos />} />

@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
 import SignatureReviewDialog, { PENDING_LABELS } from "@/components/admin/finance/SignatureReviewDialog";
+import ProjectResultPanel from "@/components/admin/finance/ProjectResultPanel";
 
 type SignedRow = {
   proposal_id: string; code: string | null; title: string | null; segment: string | null; prospect_name: string | null;
@@ -259,6 +260,9 @@ export default function AdminFinanceProjetos() {
                   <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold" onClick={() => { const pid = detail.proposal_id; setDetail(null); setReviewId(pid); }}>Revisar lançamentos da proposta</Button>
                 </div>
               )}
+              <section className="space-y-2 rounded-2xl bg-admin-muted/20 p-4">
+                <ProjectResultPanel projectId={detail.id} onChanged={load} />
+              </section>
               <section className="space-y-2">
                 <h3 className="text-xs font-black uppercase tracking-[0.2em] text-admin-primary/70">Contas</h3>
                 {detail.titles.length === 0 ? <p className="text-xs text-muted-foreground">Nenhuma conta neste projeto.</p> : (

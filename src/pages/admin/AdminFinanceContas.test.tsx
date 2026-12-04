@@ -89,6 +89,12 @@ describe("payables helpers", () => {
 });
 
 describe("Contas a pagar e receber", () => {
+  it("opens already filtered when the management panel links with ?window", async () => {
+    render(<MemoryRouter initialEntries={["/admin/financeiro/contas-pagar?window=overdue"]}><AdminFinanceContas initialTab="payable" /></MemoryRouter>);
+    await waitFor(() => expect(state.get.mock.calls.some(c => String(c[0]).startsWith("/payables?") && String(c[0]).includes("window=overdue"))).toBe(true));
+    expect((await screen.findByTestId("card-overdue")).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("shows panel, alerts and the open payables with their status", async () => {
     renderPage();
     expect(await screen.findByText("Hotel Village")).toBeInTheDocument();

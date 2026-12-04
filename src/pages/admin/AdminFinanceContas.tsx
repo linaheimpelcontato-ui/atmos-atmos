@@ -38,6 +38,8 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const linkedSearch = params.get("search") ?? "";
+  // Link do Painel de gestão abre já filtrado: ?window=overdue|7|30.
+  const linkedWindow = ["overdue", "7", "30"].includes(params.get("window") ?? "") ? params.get("window")! : "";
   const [tab, setTab] = useState<PayablesTab>(initialTab);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [rows, setRows] = useState<PayableRow[]>([]);
@@ -66,8 +68,9 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
   // ?search= vem do link "ver lançamento" das Pendências: mostra em qualquer situação.
   useEffect(() => {
     setTab(initialTab); setSelected(new Set());
-    setFilters(linkedSearch ? { ...emptyFilters, status: "todas", search: linkedSearch } : emptyFilters);
-  }, [initialTab, linkedSearch]);
+    setFilters(linkedSearch ? { ...emptyFilters, status: "todas", search: linkedSearch }
+      : linkedWindow ? { ...emptyFilters, window: linkedWindow } : emptyFilters);
+  }, [initialTab, linkedSearch, linkedWindow]);
 
   // Cadastros de apoio (uma vez).
   useEffect(() => {

@@ -197,4 +197,14 @@ DO $$ DECLARE f record; BEGIN SELECT * INTO f FROM rp_fixture;
  PERFORM pg_temp.ok(public.finance_command_v1('filter.delete',jsonb_build_object('filter_id',f.ids->>'filter'),'local-rp-26'),'apagar filtro');
 END $$;
 
+-- Conexões da API carregam safeupdate: nenhuma função do financeiro pode ter DELETE sem WHERE
+-- (os testes rodam como postgres, sem a extensão; achado na conferência da 7.2).
+DO $$ DECLARE bad text; BEGIN
+ SELECT string_agg(DISTINCT p.proname, ', ') INTO bad
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace,
+      regexp_matches(p.prosrc, '(delete\s+from\s+[a-z_."]+[^;]*;)', 'gi') m
+ WHERE n.nspname IN ('finance_private','public') AND m[1] !~* '\mwhere\M';
+ IF bad IS NOT NULL THEN RAISE EXCEPTION 'DELETE sem WHERE (safeupdate recusa): %', bad; END IF;
+END $$;
+
 ROLLBACK;

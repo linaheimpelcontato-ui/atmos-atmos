@@ -5,7 +5,7 @@ import {
   Kanban, Building2, Package, UsersRound, Settings, Settings2, 
   CalendarDays, Mail, BarChart3, Sparkles, Target, DollarSign, 
   BookOpen, PieChart, TrendingUp, TrendingDown, ArrowDownLeft, 
-  ArrowUpRight, Percent, Truck, Palette, MapPin, Bell, Search, LogOut, Link2, FolderKanban, ListChecks, FileArchive
+  ArrowUpRight, Percent, Truck, Palette, MapPin, Bell, Search, LogOut, Link2, FolderKanban, ListChecks, FileArchive, Gauge
 } from "lucide-react";
 import { useAdminGuard } from "@/hooks/useAdminGuard";
 import { canAccessAdminRoute, hasInvalidAdminModules } from "@/lib/adminRouteAccess";
@@ -73,6 +73,7 @@ const adminNavSections = [
     label: "Financeiro",
     module: "financeiro",
     links: [
+      { path: "/admin/financeiro/painel", label: "Painel de gestão", icon: Gauge, exact: false },
       { path: "/admin/financeiro/dashboard", label: "Dashboard", icon: LayoutDashboard, exact: false },
       { path: "/admin/financeiro/projetos", label: "Projetos", icon: FolderKanban, exact: false },
       { path: "/admin/financeiro/receitas", label: "Receitas", icon: TrendingUp, exact: false },
