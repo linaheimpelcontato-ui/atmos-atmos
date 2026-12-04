@@ -1,5 +1,20 @@
 import { downloadStream } from "./exports.ts";
 import { parseStatement } from "./statements.ts";
+import {
+  buildWorkbook,
+  buildZip,
+  Drive,
+  type Entry,
+  googleAccessToken,
+  mimeOf,
+  type PackageData,
+  packageRoot,
+  parseServiceAccount,
+  sendToDrive,
+  sha256,
+  workbookName,
+  XLSX_MIME,
+} from "./accounting.ts";
 
 type Json = Record<string, unknown>;
 export type Config = {
@@ -9,6 +24,7 @@ export type Config = {
   fetch?: typeof fetch;
   timeoutMs?: number;
   background?: (task: Promise<unknown>) => void;
+  googleServiceAccount?: string;
 };
 const errorStatuses: Record<string, number> = {
   INVALID_REQUEST: 400,
@@ -33,6 +49,9 @@ const errorStatuses: Record<string, number> = {
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_FILE: 415,
   DEPENDENCY_UNAVAILABLE: 503,
+  DRIVE_NOT_CONFIGURED: 422,
+  DRIVE_FOLDER_UNAVAILABLE: 422,
+  DRIVE_UNAVAILABLE: 503,
   TIMEOUT: 504,
 };
 
@@ -79,6 +98,136 @@ async function limitedBody(
     offset += chunk.length;
   }
   return bytes;
+}
+
+// deno-lint-ignore no-control-regex
+const safeName = (name: string) =>
+  name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 150) || "arquivo";
+const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+function upstreamError(result: Json): string {
+  const known = String(result?.message ?? "").split(":")[0];
+  return Object.hasOwn(errorStatuses, known)
+    ? known
+    : result?.code === "P0429"
+    ? "RATE_LIMITED"
+    : result?.code === "42501"
+    ? "MODULE_FORBIDDEN"
+    : ["22023", "22P02"].includes(String(result?.code))
+    ? "INVALID_REQUEST"
+    : result?.code === "P0002"
+    ? "NOT_FOUND"
+    : "DEPENDENCY_UNAVAILABLE";
+}
+
+// POST /accounting/packages {month}: monta o pacote do mês, entrega no Drive ou guarda o .zip, e registra o envio.
+async function accountingPackage(ctx: {
+  config: Config;
+  fetcher: typeof fetch;
+  headers: Record<string, string>;
+  key: string;
+  request: Request;
+  fail: (code: string) => Response;
+  respond: (data: Json) => Response;
+}): Promise<Response> {
+  const { config, fetcher, headers, fail } = ctx;
+  let input: Json;
+  try {
+    input = JSON.parse(new TextDecoder().decode(await limitedBody(ctx.request, 4096, AbortSignal.timeout(15000))));
+  } catch (error) {
+    if (error instanceof Error && error.message === "PAYLOAD_TOO_LARGE") return fail("PAYLOAD_TOO_LARGE");
+    return fail("INVALID_REQUEST");
+  }
+  if (
+    !input || typeof input !== "object" || Array.isArray(input) ||
+    Object.keys(input).some((k) => k !== "month") || !/^\d{4}-\d{2}-01$/.test(String(input.month))
+  ) return fail("INVALID_REQUEST");
+  const signal = AbortSignal.timeout(Math.max(config.timeoutMs ?? 15000, 120000));
+  const rpc = async (query: boolean, action: string, payload: Json): Promise<Json> => {
+    const response = await fetcher(`${config.supabaseUrl}/rest/v1/rpc/${query ? "finance_query_v1" : "finance_command_v1"}`, {
+      method: "POST",
+      headers,
+      signal,
+      body: JSON.stringify({ p_action: action, p_payload: payload, ...(query ? {} : { p_idempotency_key: ctx.key }) }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(upstreamError(result));
+    if (result?.error) throw new Error(String(result.error.code));
+    return result.data as Json;
+  };
+  const data = await rpc(true, "accounting.package_data", { month: input.month }) as unknown as PackageData;
+  const sa = parseServiceAccount(config.googleServiceAccount);
+  if (data.drive_folder_id && !sa) return fail("DRIVE_NOT_CONFIGURED");
+
+  const entries: Entry[] = [{ name: workbookName(data), bytes: await buildWorkbook(data.sheets), mime: XLSX_MIME }];
+  const missing: string[] = [];
+  let total = entries[0].bytes.length;
+  for (const file of data.files) {
+    const response = await fetcher(
+      `${config.supabaseUrl}/storage/v1/object/authenticated/${file.bucket}/${encodePath(file.path)}`,
+      { headers: { apikey: headers.apikey, Authorization: headers.Authorization }, signal },
+    );
+    if (!response.ok) {
+      await response.arrayBuffer().catch(() => undefined);
+      missing.push(file.name);
+      continue;
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    total += bytes.length;
+    if (total > 150 * 1024 * 1024) return fail("PAYLOAD_TOO_LARGE");
+    entries.push({ name: file.name, bytes, mime: mimeOf(file.name) });
+  }
+  const manifest: Json = {
+    workbook: entries[0].name,
+    sheets: data.sheets.map((s) => ({ name: s.name, rows: s.rows.length })),
+    files: entries.slice(1).map((e) => e.name),
+    missing,
+  };
+  const register: Json = {
+    month: data.month,
+    version: data.next_version,
+    file_count: entries.length,
+    manifest,
+  };
+  if (data.drive_folder_id && sa) {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("pt-BR", {
+        timeZone: "America/Sao_Paulo",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(new Date()).map((p) => [p.type, p.value]),
+    );
+    const drive = new Drive(await googleAccessToken(sa, fetcher, signal), fetcher, signal);
+    const folder = await sendToDrive(
+      drive,
+      data.drive_folder_id,
+      data,
+      entries,
+      `${parts.day}-${parts.month}-${parts.year} ${parts.hour}h${parts.minute}`,
+    );
+    Object.assign(register, {
+      destination: "drive",
+      drive_folder_id: folder,
+      size_bytes: entries.reduce((n, e) => n + e.bytes.length, 0),
+    });
+  } else {
+    const zip = await buildZip(packageRoot(data), entries);
+    const path = `pacotes/${data.month.slice(0, 7)}/v${data.next_version}-${crypto.randomUUID().slice(0, 8)}.zip`;
+    const stored = await fetcher(`${config.supabaseUrl}/storage/v1/object/finance-accounting/${path}`, {
+      method: "POST",
+      signal,
+      headers: { apikey: headers.apikey, Authorization: headers.Authorization, "Content-Type": "application/zip", "x-upsert": "false" },
+      body: new Uint8Array(zip),
+    });
+    await stored.arrayBuffer().catch(() => undefined);
+    if (!stored.ok) return fail(stored.status === 413 ? "PAYLOAD_TOO_LARGE" : stored.status === 403 ? "MODULE_FORBIDDEN" : "DEPENDENCY_UNAVAILABLE");
+    Object.assign(register, { destination: "zip", storage_path: path, size_bytes: zip.length, sha256: await sha256(zip) });
+  }
+  return ctx.respond({ data: await rpc(false, "accounting.package.register", register) });
 }
 
 function route(
@@ -139,6 +288,7 @@ function route(
     "/client-credits": "client.credits",
     "/tax-config": "tax.config",
     "/reports/cbs-ibs": "report.cbs_ibs",
+    "/accounting/packages": "accounting.packages",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -318,6 +468,9 @@ function route(
   }
   if (method === "PATCH" && (match = path.match(/^\/cbs-ibs-rules\/([^/]+)$/))) {
     return { query: false, action: "cbs_ibs_rule.save", payload: { ...body, supplier_regime: match[1] } };
+  }
+  if (method === "PATCH" && path === "/accounting-settings") {
+    return { query: false, action: "accounting.settings.save", payload: body };
   }
   if (method === "PATCH" && path === "/cbs-ibs-rates") {
     return { query: false, action: "cbs_ibs_rates.save", payload: body };
@@ -508,6 +661,11 @@ export function createHandler(
       UNSUPPORTED_FILE: "Este formato de arquivo não é aceito.",
       TIMEOUT:
         "O prazo da operação foi excedido. Consulte o estado antes de repetir.",
+      DRIVE_NOT_CONFIGURED:
+        "A pasta do Drive está configurada, mas falta a conta de serviço do Google no servidor.",
+      DRIVE_FOLDER_UNAVAILABLE:
+        "A pasta do Drive não foi encontrada ou não está compartilhada com a conta de serviço.",
+      DRIVE_UNAVAILABLE: "O Google Drive não respondeu. Tente de novo.",
     };
     const fail = (code: string, status?: number, retryable = false) => {
       if (code === "RATE_LIMITED") headers.set("Retry-After", "60");
@@ -621,6 +779,17 @@ export function createHandler(
           { headers },
         );
       }
+      if (request.method === "POST" && path === "/accounting/packages") {
+        return await accountingPackage({
+          config,
+          fetcher,
+          headers: upstreamHeaders,
+          key: key!,
+          request,
+          fail,
+          respond: (data) => respond({ ...data, request_id: requestId }),
+        });
+      }
       let body: Json = {};
       if (request.method !== "GET") {
         const fileUpload = path === "/bank-imports/file-preview";
@@ -663,7 +832,27 @@ export function createHandler(
               ),
             ),
           ).map((v) => v.toString(16).padStart(2, "0")).join("");
+          // Guarda o arquivo original do extrato para o pacote da contabilidade (falha não impede a importação).
+          let storagePath: string | undefined;
+          try {
+            const candidate = `extratos/${hash}/${safeName(name)}`;
+            const stored = await fetcher(
+              `${config.supabaseUrl}/storage/v1/object/finance-accounting/${encodePath(candidate)}`,
+              {
+                method: "POST",
+                signal,
+                headers: { apikey: config.anonKey, Authorization: authorization, "Content-Type": "application/octet-stream", "x-upsert": "false" },
+                body: new Uint8Array(bytes),
+              },
+            );
+            const text = await stored.text().catch(() => "");
+            // Mesmo arquivo já guardado: o Storage responde 409 ou 400 "Duplicate", conforme a versão.
+            if (stored.ok || stored.status === 409 || /duplicate|already exists/i.test(text)) storagePath = candidate;
+          } catch {
+            storagePath = undefined;
+          }
           body = {
+            ...(storagePath ? { source_storage_path: storagePath } : {}),
             bank_account_id: bank,
             source_name: name,
             file_sha256: hash,
@@ -739,6 +928,9 @@ export function createHandler(
           undefined,
           result.error.retryable === true,
         );
+      }
+      if (selected.action === "accounting.packages" && result?.data) {
+        result.data.drive_credentials = parseServiceAccount(config.googleServiceAccount) !== null;
       }
       if (selected.action === "bank.queue" && result?.data?.run_required) {
         const task = fetcher(

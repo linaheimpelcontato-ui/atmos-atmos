@@ -1,14 +1,15 @@
 {
   "version": "5",
   "specifiers": {
-    "npm:@types/node@*": "24.2.0",
-    "npm:exceljs@4.4.0": "4.4.0"
+    "npm:@types/node@*": "14.18.63",
+    "npm:exceljs@4.4.0": "4.4.0",
+    "npm:jszip@3.10.2": "3.10.2"
   },
   "npm": {
     "@fast-csv/format@4.3.5": {
       "integrity": "sha512-8iRn6QF3I8Ak78lNAa+Gdl5MJJBM5vRHivFtMRUWINdevNo00K7OXxS2PshawLKTejVwieIlPmK5YlLu6w4u8A==",
       "dependencies": [
-        "@types/node@14.18.63",
+        "@types/node",
         "lodash.escaperegexp",
         "lodash.isboolean",
         "lodash.isequal",
@@ -19,7 +20,7 @@
     "@fast-csv/parse@4.3.6": {
       "integrity": "sha512-uRsLYksqpbDmWaSmzvJcuApSEe38+6NQZBUsuAyMZKqHxH0g1wcJgsKUvN3WC8tewaqFjBMMGrkHmC+T7k8LvA==",
       "dependencies": [
-        "@types/node@14.18.63",
+        "@types/node",
         "lodash.escaperegexp",
         "lodash.groupby",
         "lodash.isfunction",
@@ -30,12 +31,6 @@
     },
     "@types/node@14.18.63": {
       "integrity": "sha512-fAtCfv4jJg+ExtXhvCkCqUKZ+4ok/JQk01qDKhL5BDDoS3AxKXhV5/MAVUZyQnSEd2GT92fkgZl0pz0Q0AzcIQ=="
-    },
-    "@types/node@24.2.0": {
-      "integrity": "sha512-3xyG3pMCq3oYCNg7/ZP+E1ooTaGB4cG8JWRsqqOYQdbWNY4zbaV0Ennrd7stjiJEFZCaybcIgpTjJWHRfBSIDw==",
-      "dependencies": [
-        "undici-types"
-      ]
     },
     "archiver-utils@2.1.0": {
       "integrity": "sha512-bEL/yUb/fNNiNTuUz979Z0Yg5L+LzLxGJz8x79lYmR54fmTIb6ob/hNQgkQnIUDWIFjZVQwl9Xs356I6BAMHfw==",
@@ -1128,9 +1123,6 @@
         "which-boxed-primitive"
       ]
     },
-    "undici-types@7.10.0": {
-      "integrity": "sha512-t5Fy/nfn+14LuOc2KNYg75vZqClpAiqscVvMygNnlsHBFpSXdJaYtXMcdNLpl/Qvc3P2cB3s6lOV51nqsFq4ag=="
-    },
     "unzipper@0.10.14": {
       "integrity": "sha512-ti4wZj+0bQTiX2KmKWuwj7lhV+2n//uXEotUmGuQqrbVZSEGFMbI68+c6JCQ8aAmUWYvtHEz2A8K6wXvueR/6g==",
       "dependencies": [
@@ -1220,11 +1212,13 @@
   },
   "workspace": {
     "dependencies": [
-      "npm:exceljs@4.4.0"
+      "npm:exceljs@4.4.0",
+      "npm:jszip@3.10.2"
     ],
     "packageJson": {
       "dependencies": [
-        "npm:exceljs@4.4.0"
+        "npm:exceljs@4.4.0",
+        "npm:jszip@3.10.2"
       ]
     }
   }

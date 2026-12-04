@@ -591,3 +591,29 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
     - código 000001 gravado na emitida (o aviso "sem classificação" sumiu); PDF e Excel gerados.
     - Dados de teste removidos e parâmetros devolvidos ao estado inicial.
   - **Em aberto (a confirmar com a contabilidade):** o regime da ATMOS e o mês da troca; o % de crédito de cada regime de fornecedor; as alíquotas CBS/IBS; os códigos de classificação. O crédito usa a data de emissão como competência da nota.
+
+- **04/12/2026 — Etapa 8.4 (pacote da contabilidade, decisão #18 item 4, §5.8):** migration `20261204160000_finance_accounting_package_v2`.
+  - **Onde fica:** Relatórios → aba **Contabilidade**. Escolhe o mês e clica em **Enviar para a contabilidade** (sócio e Financeiro). A Contabilidade vê o histórico e baixa os pacotes, sem montar nem configurar.
+  - **O que vai no pacote:**
+    - planilha `ATMOS Contabilidade AAAA-MM vN.xlsx` com as abas Resumo, DRE (competência, com subtotais), Lançamentos (competência no mês: previsto, realizado, situação, status documental e notas ligadas), Movimentos (baixas com data no mês, por conta ou "pago pela sócia"/crédito do cliente), Conciliação (resumo do mês por conta), Pendências (abertas + as do mês) e Documentos (com o nome do arquivo no pacote);
+    - pasta **Notas e comprovantes** com os arquivos renomeados (`AAAA-MM-DD Tipo Nº Emitente R$ valor.ext`; nome repetido ganha "(2)");
+    - pasta **Extratos** com os arquivos dos extratos que têm linhas no mês.
+    - Arquivo que não está no arquivo privado não trava o envio: fica listado como "não encontrado" no histórico.
+  - **Extrato guardado:** a importação passou a guardar o arquivo original (arquivo privado novo `finance-accounting`, caminho `extratos/<hash>/<nome>`). Extratos importados antes da 8.4 não têm arquivo; o Resumo conta quantos.
+  - **Destino:**
+    - **Sem pasta do Drive** (estado atual): sai um `.zip`, guardado no arquivo privado e baixado pelo histórico (link temporário de 5 minutos).
+    - **Com pasta do Drive** (o sócio cola o link ou o ID na mesma aba): `<pasta>/AAAA/MM - Mês/Envio N - dd-mm-aaaa HHhMM/` com a planilha e as subpastas. Acesso por **conta de serviço do Google** (segredo `GOOGLE_SERVICE_ACCOUNT_JSON` na função `finance-api`). Pasta configurada sem a conta instalada → o envio é recusado com aviso.
+  - **Versões:** cada envio do mês é uma versão nova (1, 2, …), com quem, quando, destino, tamanho e lista de arquivos; nada é apagado nem substituído.
+  - **Corrigido junto:** o gateway local (`scripts/start-isolated-frontend.sh`) não subia com a planilha carregada na partida (o `exceljs` pede `--allow-sys=umask`); a biblioteca passou a ser carregada só ao montar o pacote e o script ganhou a permissão (também resolve a leitura de extrato XLSX no ambiente isolado).
+  - **Testes:**
+    - SQL 28/28 (suíte nova `finance_v2_accounting`: dados do mês, nomes repetidos, versão única, histórico, pasta só do sócio, perfis, caminhos aceitos no arquivo privado, caminho do extrato na prévia);
+    - Deno 41/41 (novo `accounting.test.ts`: .zip com planilha e arquivos, recusa sem conta de serviço, envio ao Drive com assinatura do token e estrutura de pastas simulada, extrato guardado na importação, rotas);
+    - Vitest 682/682 (novo `AccountingPackage.test.tsx`); `tsc` limpo.
+  - **Conferido no ambiente isolado, pelo gateway local** (chamadas reais à `finance-api`, ao banco e ao Storage):
+    - nota de teste anexada a um lançamento de novembro e extrato CSV importado e confirmado → o lote gravou o caminho do arquivo;
+    - dois envios de novembro → versões 1 e 2 no histórico; o `.zip` da v2 tem a planilha com as 7 abas, a nota renomeada (idêntica ao original) e o extrato.
+    - Dados e arquivos de teste removidos.
+  - **Não conferido no navegador:** a aba Contabilidade na tela (a sessão de teste do navegador tinha expirado; coberta pelo teste Vitest) e o envio real ao Google Drive (sem conta de serviço; coberto pelo teste Deno com o Google simulado).
+  - **Ida para produção (anotar):**
+    - para usar o Drive: criar projeto no Google Cloud, ativar a Drive API, criar a conta de serviço, gravar o JSON da chave no segredo `GOOGLE_SERVICE_ACCOUNT_JSON` da função; a pasta tem de estar num **Drive compartilhado** (conta de serviço não tem espaço próprio) e compartilhada com o e-mail da conta de serviço como editor;
+    - conferir no painel do Supabase que o bucket `finance-accounting` ficou privado.

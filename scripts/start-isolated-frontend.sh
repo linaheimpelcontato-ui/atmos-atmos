@@ -7,7 +7,7 @@ eval "$(supabase status --workdir backend/.local/runtime -o env 2>/dev/null | gr
 [ "${API_URL:-}" = "http://127.0.0.1:55321" ] || { echo "Ambiente isolado fora do ar: rode bash scripts/start-isolated-env.sh"; exit 1; }
 export SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY"
 lsof -ti tcp:55290 | xargs kill 2>/dev/null || true
-deno run --config supabase/functions/finance-api/deno.json --allow-read \
+deno run --config supabase/functions/finance-api/deno.json --allow-read --allow-sys=umask \
   --allow-net=127.0.0.1:55290,127.0.0.1:55321 \
   --allow-env=SUPABASE_URL,SUPABASE_ANON_KEY,READABLE_STREAM,NODE_DEBUG,GRACEFUL_FS_PLATFORM,TEST_GRACEFUL_FS_GLOBAL_PATCH,TEST_GRACEFUL_FS_DEBUG,BLUEBIRD_DEBUG,BLUEBIRD_WARNINGS,BLUEBIRD_LONG_STACK_TRACES,BLUEBIRD_W_FORGOTTEN_RETURN,NODE_ENV \
   scripts/local-gateway.ts > backend/.local/local-gateway.log 2>&1 &
