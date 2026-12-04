@@ -136,6 +136,7 @@ function route(
     "/me/finance-role": "me.role",
     "/team/finance-roles": "team.roles",
     "/audit-events": "audit.events",
+    "/client-credits": "client.credits",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -170,6 +171,13 @@ function route(
       query: true,
       action: "transaction.history",
       payload: { transaction_id: match[1] },
+    };
+  }
+  if (method === "GET" && (match = path.match(/^\/projects\/([^/]+)\/cancel-draft$/))) {
+    return {
+      query: true,
+      action: "project.cancel_draft",
+      payload: { project_id: match[1] },
     };
   }
   if (method === "GET" && (match = path.match(/^\/projects\/([^/]+)\/result$/))) {
@@ -408,6 +416,7 @@ function route(
     [/^\/pendencies\/([^/]+)\/delete$/, "pendency.delete", "pendency_id"],
     [/^\/projects\/([^/]+)\/close$/, "project.close", "project_id"],
     [/^\/projects\/([^/]+)\/reopen$/, "project.reopen", "project_id"],
+    [/^\/projects\/([^/]+)\/cancel$/, "project.cancel", "project_id"],
     [/^\/projects\/([^/]+)\/seller-commission$/, "project.commission", "project_id"],
     [/^\/saved-filters\/([^/]+)\/delete$/, "filter.delete", "filter_id"],
   ];

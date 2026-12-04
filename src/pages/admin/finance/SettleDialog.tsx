@@ -1,6 +1,7 @@
 // Baixa pelo valor real (decisão #14 item 3): parcial ou quitar com diferença (motivo obrigatório),
 // conta bancária ou "pago pela sócia" (só a pagar), forma do cadastro com taxa no recebimento, e baixa em lote.
 // Etapa 5.2 (decisão #15): alerta de conta de terceiro e comprovante/nota anexado à própria baixa.
+// Etapa 8.2 (decisão #18): recebimento com o crédito do cliente (saldo de cancelamento), sem banco.
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
+import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
 import { AlertTriangle } from "lucide-react";
 import { ACCEPT, docErrorText, fileProblem, removeFinanceFile, uploadFinanceFile, type DocKind } from "./documents";
 import { dateBr, errorText, methodFee, money, parseMoney, todaySp, type PayableRow, type PayablesTab, type PaymentMethodOption } from "./payables";
@@ -37,7 +38,8 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
   const incoming = tab === "receivable";
   const [date, setDate] = useState(todaySp());
   const [amount, setAmount] = useState("");
-  const [payer, setPayer] = useState(""); // "bank:<id>" | "partner:<id>"
+  const [payer, setPayer] = useState(""); // "bank:<id>" | "partner:<id>" | "credit"
+  const [creditBalance, setCreditBalance] = useState(0);
   const [methodId, setMethodId] = useState("");
   const [methodText, setMethodText] = useState("");
   const [installments, setInstallments] = useState("1");
@@ -54,7 +56,13 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
     if (!open) return;
     setDate(todaySp()); setAmount(single ? balance.toFixed(2).replace(".", ",") : ""); setPayer(banks.length === 1 ? `bank:${banks[0].id}` : "");
     setMethodId(""); setMethodText(""); setInstallments("1"); setFee(""); setFeeTouched(false); setMode("partial"); setReason(""); setReference("");
-    setFile(null); setFileKind("comprovante");
+    setFile(null); setFileKind("comprovante"); setCreditBalance(0);
+    // Saldo de crédito do cliente (cancelamento com crédito para viagem futura).
+    if (single && incoming && single.type === "receivable" && single.prospect_id) {
+      financeApiGet<{ balance: string }>(`/client-credits?prospect_id=${single.prospect_id}`)
+        .then(r => setCreditBalance(Number(r?.balance ?? 0)))
+        .catch(() => setCreditBalance(0));
+    }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const method = methods.find(m => m.id === methodId);
@@ -64,7 +72,8 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
   const mustClose = diff > 0;
   const closing = single && diff !== 0 && (mustClose || mode === "close");
   const isPartner = payer.startsWith("partner:");
-  const showFee = incoming && !!method && !isPartner;
+  const isCredit = payer === "credit";
+  const showFee = incoming && !!method && !isPartner && !isCredit;
   const instOptions = useMemo(() => ["1", ...Object.keys(method?.installment_fees ?? {}).sort((a, b) => Number(a) - Number(b))], [method]);
   const suggestedFee = showFee ? methodFee(method, single ? (Number.isNaN(value) ? 0 : value) : 0, Number(installments)) : null;
 
@@ -100,17 +109,21 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
 
   const submit = async () => {
     if (!payer) { toast({ title: isPartner || !incoming ? "Escolha a conta bancária ou a sócia" : "Escolha a conta bancária", variant: "destructive" }); return; }
-    if (!methodId && !methodText.trim() && !isPartner) { toast({ title: "Informe a forma de pagamento", variant: "destructive" }); return; }
+    if (!methodId && !methodText.trim() && !isPartner && !isCredit) { toast({ title: "Informe a forma de pagamento", variant: "destructive" }); return; }
     if (single && (parsed === null || value <= 0)) { toast({ title: "Valor inválido", description: "Use um valor como 1.234,56.", variant: "destructive" }); return; }
+    if (isCredit && value > creditBalance) { toast({ title: "Crédito insuficiente", description: `O cliente tem ${money(creditBalance)} de crédito.`, variant: "destructive" }); return; }
     if (closing && !reason.trim()) { toast({ title: "Explique a diferença", description: "Quitar com valor diferente do previsto pede o motivo.", variant: "destructive" }); return; }
     const feeValue = showFee && feeTouched ? parseMoney(fee || "0") : undefined;
     if (feeValue === null) { toast({ title: "Taxa inválida", variant: "destructive" }); return; }
     if (file) { const problem = fileProblem(file); if (problem) { toast({ title: "Arquivo recusado", description: problem, variant: "destructive" }); return; } }
     const common: Record<string, unknown> = { effective_date: date };
-    if (isPartner) common.partner_id = payer.slice(8); else common.bank_account_id = payer.slice(5);
-    if (methodId && methodId !== OTHER) common.payment_method_id = methodId;
-    if (methodText.trim()) common.payment_method = methodText.trim();
-    if (method && Number(installments) > 1) common.card_installments = Number(installments);
+    if (isCredit) common.client_credit = true;
+    else if (isPartner) common.partner_id = payer.slice(8); else common.bank_account_id = payer.slice(5);
+    if (!isCredit) {
+      if (methodId && methodId !== OTHER) common.payment_method_id = methodId;
+      if (methodText.trim()) common.payment_method = methodText.trim();
+      if (method && Number(installments) > 1) common.card_installments = Number(installments);
+    }
     if (reference.trim()) common.reference = reference.trim();
     setSaving(true);
     try {
@@ -170,11 +183,13 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
               <SelectContent>
                 {banks.map(b => <SelectItem key={b.id} value={`bank:${b.id}`}>{b.name}</SelectItem>)}
                 {!incoming && partners.map(p => <SelectItem key={p.id} value={`partner:${p.id}`}>Pago pela sócia: {p.name}</SelectItem>)}
+                {single && incoming && creditBalance > 0 && <SelectItem value="credit">Crédito do cliente (saldo {money(creditBalance)})</SelectItem>}
               </SelectContent>
             </Select>
+            {isCredit && <p className="text-[11px] text-amber-700">Sem entrada no banco: usa o crédito que o cliente tem de um cancelamento. Saldo {money(creditBalance)}.</p>}
             {isPartner && <p className="text-[11px] text-amber-700">Sem saída no banco: cria um reembolso a pagar para a sócia (conta 6.04, fora da DRE).</p>}
           </div>
-          {!isPartner && (
+          {!isPartner && !isCredit && (
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1"><Label className={LABEL}>Forma</Label>
                 <Select value={methodId} onValueChange={v => { setMethodId(v); setInstallments("1"); setFeeTouched(false); if (v !== OTHER) setMethodText(""); }}>

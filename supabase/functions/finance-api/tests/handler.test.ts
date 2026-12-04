@@ -573,6 +573,37 @@ Deno.test("finance role and history routes map to their actions", async () => {
   );
 });
 
+Deno.test("cancellation and client credit routes reach their actions", async () => {
+  const seen: string[] = [];
+  const handler = createHandler({
+    ...options,
+    fetch: async (input, init) => {
+      if (String(input).endsWith("/auth/v1/user")) return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+      const body = JSON.parse(String(init?.body));
+      const p = body.p_payload ?? {};
+      seen.push(`${body.p_action}:${p.project_id ?? p.prospect_id ?? ""}`);
+      return Response.json({ data: {}, replayed: false });
+    },
+  });
+  const id = "99999999-9999-4999-8999-999999999999";
+  const calls: [string, string, unknown][] = [
+    [`/projects/${id}/cancel-draft`, "GET", undefined],
+    [`/projects/${id}/cancel`, "POST", { expected_version: 1, reason: "Cliente desistiu", total: true }],
+    [`/client-credits?prospect_id=${id}`, "GET", undefined],
+  ];
+  for (const [path, method, body] of calls) {
+    const [pathname, query] = path.split("?");
+    const response = await handler(
+      request(pathname + (query ? `?${query}` : ""), method, body, method === "GET" ? {} : { "idempotency-key": "fixture-cancel-01" }),
+    );
+    assert(response.status === 200, `${method} ${path} → ${response.status}`);
+  }
+  assert(
+    seen.join(",") === `project.cancel_draft:${id},project.cancel:${id},client.credits:${id}`,
+    seen.join(","),
+  );
+});
+
 Deno.test("OFX upload sends rows and the ledger balance to bank.preview", async () => {
   let payload: Record<string, unknown> = {};
   const handler = createHandler({

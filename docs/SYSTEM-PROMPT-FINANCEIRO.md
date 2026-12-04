@@ -532,3 +532,30 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
     - Dados de teste removidos.
   - **Não conferido no navegador:** a visão logada como Contabilidade e como Comercial (há um só login de teste local). Essas regras estão cobertas pelo teste SQL.
   - **Ida para produção (anotar):** depois de aplicar, o sócio marca em Perfis de acesso quem é Contabilidade ou Comercial; até lá todos com o módulo seguem Financeiro.
+
+- **04/12/2026 — Etapa 8.2 (cancelamento, reembolso e crédito do cliente, decisão #18 item 2):** migration `20261204140000_finance_cancellation_credit_v2`.
+  - **Servidor:**
+    - Comando `project.cancel` (`POST /projects/{id}/cancel`), total ou parcial, e resumo `GET /projects/{id}/cancel-draft`.
+    - **Total:** cancela as contas abertas sem baixa (ficam no histórico) e encerra o saldo das que têm baixa parcial; o projeto fica "Cancelado" e não aceita lançamento novo. Exige destinar todo o recebido do cliente.
+    - **Parcial:** cancela só as contas escolhidas; conta com baixa não se cancela.
+    - O recebido do cliente vai, por valor, para **reembolso** (conta a pagar ao cliente, categoria nova "Reembolso ao cliente", conta a verificar), **multa retida** (só registrada no cancelamento) e **crédito para viagem futura** (saldo no cadastro do cliente). Destinar mais que o recebido é recusado.
+    - Sinal pago a fornecedor: **devolvido** (conta a receber do fornecedor, categoria nova "Devolução de fornecedor", conta a verificar) ou **perdido** (continua como custo).
+    - **Crédito do cliente:** tabela `finance_client_credits`; saldo = créditos − baixas com crédito (estorno devolve o saldo); leitura `GET /client-credits`. Baixa de conta a receber do cliente com `client_credit: true`, sem banco, sem taxa, forma "Crédito do cliente"; não passa do saldo. A regra "banco ou sócia" da baixa passou a aceitar o crédito como terceira opção.
+  - **Telas:**
+    - Detalhe do projeto ganha **Cancelar projeto** (só sócio e Financeiro, projeto aberto): tipo, motivo, contas que saem, destino do recebido (reembolso com vencimento, multa, crédito) com "falta destinar", sinais de fornecedor, cancelamentos anteriores; **Revisar** mostra o resumo e **Confirmar cancelamento** grava.
+    - Baixa de conta a receber mostra **"Crédito do cliente (saldo R$ X)"** quando o cliente tem saldo.
+  - **Testes:**
+    - SQL 26/26 (suíte nova `finance_v2_cancellation`; `finance_v2_suppliers_payments` passa a contar 17 categorias);
+    - Deno 35/35 (rotas novas);
+    - Vitest 672/673 na suíte cheia (falha = estouro de tempo conhecido do editor de propostas, que passa isolado 12/12; numa primeira execução, com o navegador aberto, foram 7 falhas de tempo em 3 arquivos); teste novo `ProjectCancelDialog.test.tsx` 3/3;
+    - `tsc` limpo.
+  - **Conferido no navegador, ambiente isolado:**
+    - projeto com 400 recebidos de 1.000, parcela 2 de 600 em aberto e hotel com sinal de 200 de 500;
+    - cancelamento total com reembolso 100, multa 50, crédito 250 e hotel devolvendo 150: o resumo listou tudo; depois de confirmar, a parcela 2 foi cancelada, a parcela 1 e o hotel tiveram o saldo encerrado, nasceram o reembolso a pagar (100) e a devolução a receber (150), e o projeto ficou Cancelado;
+    - em outro projeto do mesmo cliente, a baixa mostrou "Crédito do cliente (saldo R$ 250,00)"; o recebimento de 250 ficou parcial (falta 50), sem banco, e o saldo de crédito foi a 0.
+    - Dados de teste removidos (incluindo a previsão de DAS gerada pelo recebimento de teste).
+  - **Em aberto (a confirmar com a Lina/contabilidade):**
+    - contas do reembolso ao cliente e da devolução de fornecedor (estão "a verificar");
+    - a multa só fica registrada no cancelamento — se deve virar receita na DRE;
+    - o recebimento com crédito gera a pendência "Recebimento sem NFS-e", embora o dinheiro tenha entrado antes, no projeto cancelado;
+    - o "Previsto" do resultado do projeto cancelado continua com o valor das contas canceladas.

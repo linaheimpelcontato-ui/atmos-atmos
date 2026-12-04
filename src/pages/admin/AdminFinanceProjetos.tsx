@@ -16,6 +16,8 @@ import { financeApiCommand, financeApiGet, financeApiPatch, FinanceApiException 
 import SignatureReviewDialog, { PENDING_LABELS } from "@/components/admin/finance/SignatureReviewDialog";
 import { exportExcel, num } from "./finance/reports";
 import ProjectResultPanel from "@/components/admin/finance/ProjectResultPanel";
+import ProjectCancelDialog from "@/components/admin/finance/ProjectCancelDialog";
+import { useFinanceRole } from "@/hooks/useFinanceRole";
 
 type SignedRow = {
   proposal_id: string; code: string | null; title: string | null; segment: string | null; prospect_name: string | null;
@@ -57,6 +59,9 @@ export default function AdminFinanceProjetos() {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
+  const [cancelId, setCancelId] = useState<string | null>(null);
+  const { role } = useFinanceRole();
+  const canCancel = role === "admin" || role === "financeiro";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -251,6 +256,11 @@ export default function AdminFinanceProjetos() {
         </DialogContent>
       </Dialog>
 
+      {cancelId && (
+        <ProjectCancelDialog projectId={cancelId} open={!!cancelId} onOpenChange={o => { if (!o) setCancelId(null); }}
+          onDone={() => { const p = projects.find(x => x.id === cancelId); load(); if (p) openDetail(p); }} />
+      )}
+
       <Dialog open={!!detail} onOpenChange={o => { if (!o) setDetail(null); }}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           {detail && (
@@ -262,6 +272,12 @@ export default function AdminFinanceProjetos() {
                   {" · "}A receber {brl(detail.receivable)} · A pagar {brl(detail.payable)}
                 </DialogDescription>
               </DialogHeader>
+              {detail.status === "open" && canCancel && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-red-100 bg-red-50/40 p-3 text-xs">
+                  <span className="flex-1 min-w-[12rem]">Cliente desistiu ou a viagem mudou? O cancelamento (total ou parcial) cancela as contas abertas e destina o que já foi pago.</span>
+                  <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold text-red-700" onClick={() => setCancelId(detail.id)}>Cancelar projeto</Button>
+                </div>
+              )}
               {detail.kind === "proposal" && detail.proposal_id && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl bg-admin-muted/30 p-3 text-xs">
                   <span className="flex-1 min-w-[12rem]">Faltou alguma conta (por exemplo, parcela sem vencimento)? Abra o resumo da proposta: confirmar de novo só acrescenta o que falta.</span>

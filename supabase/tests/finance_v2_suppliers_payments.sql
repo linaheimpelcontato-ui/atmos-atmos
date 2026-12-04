@@ -76,7 +76,7 @@ DO $$ DECLARE f record;r jsonb;mid uuid;cid uuid;aid uuid;v bigint;BEGIN SELECT 
 
  -- Conta padrão por categoria.
  r:=public.finance_query_v1('category.accounts','{}');
- PERFORM pg_temp.check_true(jsonb_array_length(r#>'{data,rows}')=15,'12 categorias do guia + Taxas de pagamento (Etapa 4.1) + Rendimento e Tarifas bancárias (Etapa 6.1)');
+ PERFORM pg_temp.check_true(jsonb_array_length(r#>'{data,rows}')=17,'12 categorias do guia + Taxas de pagamento (Etapa 4.1) + Rendimento e Tarifas bancárias (Etapa 6.1) + Reembolso ao cliente e Devolução de fornecedor (Etapa 8.2)');
  PERFORM pg_temp.check_true(r::text LIKE '%"account_code": "3.01.004"%','cachoeiras default account listed');
  SELECT (e->>'id')::uuid,(e->>'version')::bigint INTO cid,v FROM jsonb_array_elements(r#>'{data,rows}') e WHERE e->>'key'='guias';
  PERFORM pg_temp.check_true((SELECT e->>'account_id' IS NULL FROM jsonb_array_elements(r#>'{data,rows}') e WHERE e->>'key'='guias'),'guias stays a verificar');
