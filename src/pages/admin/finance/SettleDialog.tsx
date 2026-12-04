@@ -1,5 +1,6 @@
 // Baixa pelo valor real (decisão #14 item 3): parcial ou quitar com diferença (motivo obrigatório),
 // conta bancária ou "pago pela sócia" (só a pagar), forma do cadastro com taxa no recebimento, e baixa em lote.
+// Etapa 5.2 (decisão #15): alerta de conta de terceiro e comprovante/nota anexado à própria baixa.
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
+import { AlertTriangle } from "lucide-react";
+import { ACCEPT, docErrorText, fileProblem, removeFinanceFile, uploadFinanceFile, type DocKind } from "./documents";
 import { dateBr, errorText, methodFee, money, parseMoney, todaySp, type PayableRow, type PayablesTab, type PaymentMethodOption } from "./payables";
 
 type Option = { id: string; name: string };
@@ -22,7 +25,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
 };
-type SettleResult = { fee_status?: string; fee_amount?: string | null; refund_transaction_id?: string | null; difference?: string | null };
+type SettleResult = { settlement_id?: string; fee_status?: string; fee_amount?: string | null; refund_transaction_id?: string | null; difference?: string | null };
 
 const LABEL = "text-[10px] font-black uppercase tracking-widest text-muted-foreground";
 const OTHER = "__other";
@@ -44,11 +47,14 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
   const [reason, setReason] = useState("");
   const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileKind, setFileKind] = useState<DocKind>("comprovante");
 
   useEffect(() => {
     if (!open) return;
     setDate(todaySp()); setAmount(single ? balance.toFixed(2).replace(".", ",") : ""); setPayer(banks.length === 1 ? `bank:${banks[0].id}` : "");
     setMethodId(""); setMethodText(""); setInstallments("1"); setFee(""); setFeeTouched(false); setMode("partial"); setReason(""); setReference("");
+    setFile(null); setFileKind("comprovante");
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const method = methods.find(m => m.id === methodId);
@@ -67,6 +73,30 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
   }, [suggestedFee, feeTouched]);
 
   const batchTotal = rows.reduce((s, r) => s + Number(r.balance ?? r.amount), 0);
+  const thirdParty = !incoming ? rows.filter(r => r.third_party) : [];
+  const fileKinds: { value: DocKind; label: string }[] = incoming
+    ? [{ value: "comprovante", label: "Comprovante do recebimento" }, { value: "nfse", label: "NFS-e emitida pela ATMOS" }]
+    : [{ value: "comprovante", label: "Comprovante do pagamento" }, { value: "nfse", label: "NFS-e" }, { value: "nfe", label: "NF-e" },
+      { value: "nfce", label: "NFC-e" }, { value: "recibo", label: "Recibo" }];
+
+  /** Anexa o arquivo à baixa recém-feita. A baixa já valeu: se o anexo falhar, só avisa. */
+  const attach = async (transactionId: string, settlementId: string | undefined): Promise<string | null> => {
+    if (!file) return null;
+    let path: string | null = null;
+    try {
+      path = await uploadFinanceFile(file);
+      await financeApiCommand("/documents", {
+        storage_path: path, kind: fileKind, direction: incoming && fileKind !== "comprovante" ? "emitido" : "recebido",
+        links: [{ transaction_id: transactionId, ...(settlementId ? { settlement_id: settlementId } : {}) }],
+      });
+      return "Arquivo anexado à baixa.";
+    } catch (e) {
+      if (path) await removeFinanceFile(path);
+      const code = e instanceof FinanceApiException ? e.code : undefined;
+      toast({ title: "Baixa feita, mas o arquivo não foi anexado", description: `${docErrorText(code, (e as Error).message)} Anexe pela coluna Documento.`, variant: "destructive" });
+      return null;
+    }
+  };
 
   const submit = async () => {
     if (!payer) { toast({ title: isPartner || !incoming ? "Escolha a conta bancária ou a sócia" : "Escolha a conta bancária", variant: "destructive" }); return; }
@@ -75,6 +105,7 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
     if (closing && !reason.trim()) { toast({ title: "Explique a diferença", description: "Quitar com valor diferente do previsto pede o motivo.", variant: "destructive" }); return; }
     const feeValue = showFee && feeTouched ? parseMoney(fee || "0") : undefined;
     if (feeValue === null) { toast({ title: "Taxa inválida", variant: "destructive" }); return; }
+    if (file) { const problem = fileProblem(file); if (problem) { toast({ title: "Arquivo recusado", description: problem, variant: "destructive" }); return; } }
     const common: Record<string, unknown> = { effective_date: date };
     if (isPartner) common.partner_id = payer.slice(8); else common.bank_account_id = payer.slice(5);
     if (methodId && methodId !== OTHER) common.payment_method_id = methodId;
@@ -93,6 +124,8 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
         if (res?.fee_status === "a_verificar") notes.push("Taxa a verificar: ficou uma pendência para preencher a taxa da forma.");
         if (res?.refund_transaction_id) notes.push("Reembolso à sócia criado em Contas a pagar.");
         if (res?.difference) notes.push(`Diferença registrada: ${money(res.difference)}.`);
+        const attached = await attach(single.id, res?.settlement_id);
+        if (attached) notes.push(attached);
         toast({ title: incoming ? "Recebimento registrado" : "Pagamento registrado", description: notes.join(" ") || undefined });
       } else {
         await financeApiCommand("/settlements/batch", {
@@ -121,6 +154,12 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          {thirdParty.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex gap-2" role="alert" data-testid="third-party-alert">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span><strong>Conta de terceiro.</strong> O titular da conta bancária não é o próprio fornecedor{single ? "" : ` (${thirdParty.map(r => r.counterparty ?? r.description).join(", ")})`}. Confira antes de pagar; a baixa gera uma pendência para registrar a justificativa.</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1"><Label htmlFor="st-date" className={LABEL}>Data</Label><Input id="st-date" type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
             {single && <div className="space-y-1"><Label htmlFor="st-amount" className={LABEL}>Valor {incoming ? "recebido" : "pago"}</Label><Input id="st-amount" inputMode="decimal" className="font-mono" value={amount} onChange={e => setAmount(e.target.value)} /></div>}
@@ -185,6 +224,17 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
             </div>
           )}
           <div className="space-y-1"><Label htmlFor="st-ref" className={LABEL}>Referência / comprovante</Label><Input id="st-ref" placeholder="Opcional" value={reference} onChange={e => setReference(e.target.value)} /></div>
+          {single && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1"><Label htmlFor="st-file" className={LABEL}>Anexar arquivo (opcional)</Label>
+                <Input id="st-file" type="file" accept={ACCEPT} onChange={e => setFile(e.target.files?.[0] ?? null)} /></div>
+              <div className="space-y-1"><Label className={LABEL}>O que é</Label>
+                <Select value={fileKind} onValueChange={v => setFileKind(v as DocKind)}>
+                  <SelectTrigger aria-label="Tipo do arquivo"><SelectValue /></SelectTrigger>
+                  <SelectContent>{fileKinds.map(k => <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>)}</SelectContent>
+                </Select></div>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>

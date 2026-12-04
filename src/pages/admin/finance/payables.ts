@@ -10,6 +10,9 @@ export type PayableRow = {
   account_code: string | null; account_name: string | null; installment_number: number | null; installment_total: number | null;
   origin_type: string | null; invoice_number: string | null; notes: string | null; estimate: boolean; values_confirmed: boolean;
   finance_managed: boolean; version: number;
+  // Etapa 5 (decisão #15): status documental efetivo ("pendente" é calculado), documentos, pendências e conta de terceiro.
+  document_status: string | null; document_status_label: string | null; document_concludes: boolean; document_note: string | null;
+  documents_count: number; open_pendencies: number; third_party: boolean;
 };
 
 export type Bucket = { count: number; amount: string };
@@ -59,11 +62,15 @@ export const money = (v: string | number | null | undefined) =>
 export const dateBr = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
 export const monthBr = (d: string | null | undefined) => (d ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
 export const todaySp = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+/** Data (AAAA-MM-DD) de um instante, no fuso de Brasília. */
+export const isoDateSp = (ts: string) => new Date(ts).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 export type Filters = {
   status: string; window: string; project_id: string; counterparty_id: string; account_id: string; competence: string; search: string;
+  /** Chave do status documental, ou "sem" (sem status). */
+  document_status: string;
 };
-export const emptyFilters: Filters = { status: "abertas", window: "", project_id: "", counterparty_id: "", account_id: "", competence: "", search: "" };
+export const emptyFilters: Filters = { status: "abertas", window: "", project_id: "", counterparty_id: "", account_id: "", competence: "", search: "", document_status: "" };
 
 /** Monta a consulta de GET /payables (só os filtros preenchidos). */
 export function payablesQuery(tab: PayablesTab, f: Filters): string {
@@ -79,6 +86,7 @@ export function payablesQuery(tab: PayablesTab, f: Filters): string {
     q.set("competence_from", `${f.competence}-01`);
     q.set("competence_to", `${f.competence}-${String(last).padStart(2, "0")}`);
   }
+  if (f.document_status) q.set("document_status", f.document_status);
   if (f.search.trim()) q.set("search", f.search.trim());
   return `/payables?${q.toString()}`;
 }

@@ -41,6 +41,9 @@ const routeModules: Record<string, AdminModule> = {
   "/admin/financeiro/relatorios": "financeiro",
   "/admin/financeiro/conciliacao": "financeiro",
   "/admin/financeiro/configuracoes": "financeiro",
+  "/admin/financeiro/projetos": "financeiro",
+  "/admin/financeiro/pendencias": "financeiro",
+  "/admin/financeiro/documentos": "financeiro",
   "/admin/configuracoes": "configuracoes",
 };
 

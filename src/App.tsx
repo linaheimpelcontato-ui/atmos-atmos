@@ -67,6 +67,8 @@ const AdminFinanceReports = lazy(() => import("./pages/admin/AdminFinanceReports
 const AdminFinanceConciliacao = lazy(() => import("./pages/admin/AdminFinanceConciliacao"));
 const AdminFinanceConfig = lazy(() => import("./pages/admin/AdminFinanceConfig"));
 const AdminFinanceProjetos = lazy(() => import("./pages/admin/AdminFinanceProjetos"));
+const AdminFinancePendencias = lazy(() => import("./pages/admin/AdminFinancePendencias"));
+const AdminFinanceDocumentos = lazy(() => import("./pages/admin/AdminFinanceDocumentos"));
 
 // Guide Pages - Lazy Loaded
 const GuideLayout = lazy(() => import("./pages/guide/GuideLayout"));
@@ -175,6 +177,8 @@ const App = () => (
                     <Route path="financeiro/fluxo-caixa" element={<AdminFinanceFluxoCaixa />} />
                     <Route path="financeiro/relatorios" element={<AdminFinanceReports />} />
                     <Route path="financeiro/projetos" element={<AdminFinanceProjetos />} />
+                    <Route path="financeiro/pendencias" element={<AdminFinancePendencias />} />
+                    <Route path="financeiro/documentos" element={<AdminFinanceDocumentos />} />
                     <Route path="financeiro/conciliacao" element={<AdminFinanceConciliacao />} />
                     <Route path="financeiro/configuracoes" element={<AdminFinanceConfig />} />
                     <Route path="configuracoes" element={<AdminSettings />} />

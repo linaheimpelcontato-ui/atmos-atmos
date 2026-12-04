@@ -2,7 +2,7 @@
 // Abas A pagar / A receber, painel (vencido, 7 e 30 dias, saldo previsto no fim do mês), filtros,
 // baixa pelo valor real, baixa e edição em lote, conferência de valores, valor real do DAS e cancelamento.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -15,10 +15,12 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Ban, CheckCheck, Download, FileCheck2, PenLine, Receipt, Wallet, X } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Ban, CheckCheck, Download, FileCheck2, Paperclip, PenLine, Receipt, Wallet, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
 import SettleDialog from "./finance/SettleDialog";
+import TransactionDocsDialog from "./finance/TransactionDocsDialog";
+import { docStatusStyle, type DocumentStatus } from "./finance/documents";
 import {
   canCancel, dateBr, emptyFilters, errorText, isDasEstimate, isOpen, money, monthBr, parseMoney, payablesQuery, statusLabel, STATUS_STYLE,
   type Filters, type PayableRow, type PayablesSummary, type PayablesTab, type PaymentMethodOption,
@@ -34,6 +36,8 @@ const ANY = "__any";
 export default function AdminFinanceContas({ initialTab }: { initialTab: PayablesTab }) {
   const { toast } = useToast();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const linkedSearch = params.get("search") ?? "";
   const [tab, setTab] = useState<PayablesTab>(initialTab);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [rows, setRows] = useState<PayableRow[]>([]);
@@ -56,8 +60,14 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
   const [cancelling, setCancelling] = useState<PayableRow | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [statuses, setStatuses] = useState<DocumentStatus[]>([]);
+  const [docsRowId, setDocsRowId] = useState<string | null>(null);
 
-  useEffect(() => { setTab(initialTab); setFilters(emptyFilters); setSelected(new Set()); }, [initialTab]);
+  // ?search= vem do link "ver lançamento" das Pendências: mostra em qualquer situação.
+  useEffect(() => {
+    setTab(initialTab); setSelected(new Set());
+    setFilters(linkedSearch ? { ...emptyFilters, status: "todas", search: linkedSearch } : emptyFilters);
+  }, [initialTab, linkedSearch]);
 
   // Cadastros de apoio (uma vez).
   useEffect(() => {
@@ -66,6 +76,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
     financeApiGet<{ rows: (Option & { is_active: boolean })[] }>("/partners").then(r => setPartners((r.rows ?? []).filter(p => p.is_active))).catch(() => setPartners([]));
     financeApiGet<{ rows: PaymentMethodOption[] }>("/payment-methods").then(r => setMethods(r.rows ?? [])).catch(() => setMethods([]));
     financeApiGet<{ rows: Option[] }>("/projects").then(r => setProjects(r.rows ?? [])).catch(() => setProjects([]));
+    financeApiGet<{ rows: DocumentStatus[] }>("/document-statuses").then(r => setStatuses(r.rows ?? [])).catch(() => setStatuses([]));
   }, []);
   useEffect(() => {
     const table = tab === "payable" ? "suppliers" : "prospects";
@@ -166,7 +177,8 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
       Vencimento: dateBr(r.due_date), Competência: monthBr(r.competence_date), Descrição: r.description, Contraparte: r.counterparty ?? "",
       Projeto: r.project_name ?? "", Conta: r.account_code ? `${r.account_code} ${r.account_name}` : "A verificar",
       Previsto: Number(r.amount), Realizado: Number(r.paid_amount ?? 0), "Em aberto": Number(r.balance ?? 0),
-      Diferença: r.difference ? Number(r.difference) : "", Status: statusLabel(r.display_status, tab), Observação: r.notes ?? "",
+      Diferença: r.difference ? Number(r.difference) : "", Status: statusLabel(r.display_status, tab),
+      "Status documental": r.document_status_label ?? "", Documentos: r.documents_count ?? 0, Observação: r.notes ?? "",
     })));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, tab === "payable" ? "A pagar" : "A receber");
@@ -220,7 +232,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
         </div>
       </div>
 
-      <div className="bg-white rounded-[1.5rem] border border-admin-border/60 p-4 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+      <div className="bg-white rounded-[1.5rem] border border-admin-border/60 p-4 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
         <div className="space-y-1 col-span-2 md:col-span-1 xl:col-span-2"><Label htmlFor="f-search" className={LABEL}>Busca</Label>
           <Input id="f-search" placeholder="Descrição ou contraparte" value={filters.search} onChange={e => setF({ search: e.target.value })} /></div>
         <div className="space-y-1"><Label className={LABEL}>Status</Label>
@@ -246,6 +258,13 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
           <Select value={filters.account_id || ANY} onValueChange={v => setF({ account_id: v === ANY ? "" : v })}>
             <SelectTrigger aria-label="Conta do plano"><SelectValue /></SelectTrigger>
             <SelectContent className="max-h-72"><SelectItem value={ANY}>Todas</SelectItem>{accounts.map(a => <SelectItem key={a.id} value={a.id}>{a.code} {a.name}</SelectItem>)}</SelectContent>
+          </Select></div>
+        <div className="space-y-1"><Label className={LABEL}>Status documental</Label>
+          <Select value={filters.document_status || ANY} onValueChange={v => setF({ document_status: v === ANY ? "" : v })}>
+            <SelectTrigger aria-label="Status documental"><SelectValue /></SelectTrigger>
+            <SelectContent className="max-h-72"><SelectItem value={ANY}>Todos</SelectItem>
+              {statuses.map(st => <SelectItem key={st.key} value={st.key}>{st.label}</SelectItem>)}
+              <SelectItem value="sem">Sem status</SelectItem></SelectContent>
           </Select></div>
         <div className="space-y-1"><Label htmlFor="f-comp" className={LABEL}>Competência</Label>
           <Input id="f-comp" type="month" value={filters.competence} onChange={e => setF({ competence: e.target.value })} /></div>
@@ -282,14 +301,15 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
               <TableHead className={`${TH} text-right`}>Previsto</TableHead>
               <TableHead className={`${TH} text-right`}>Realizado</TableHead>
               <TableHead className={`${TH} text-center`}>Status</TableHead>
+              <TableHead className={`${TH} text-center`}>Documento</TableHead>
               <TableHead className="p-3" />
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-admin-border/40">
             {loading ? (
-              <TableRow><TableCell colSpan={9} className="text-center py-16 opacity-40 font-black text-[10px] uppercase tracking-widest">Carregando...</TableCell></TableRow>
+              <TableRow><TableCell colSpan={10} className="text-center py-16 opacity-40 font-black text-[10px] uppercase tracking-widest">Carregando...</TableCell></TableRow>
             ) : rows.length === 0 ? (
-              <TableRow><TableCell colSpan={9} className="text-center py-16 opacity-40 font-black text-[10px] uppercase tracking-widest">Nenhuma conta {word} com esses filtros.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={10} className="text-center py-16 opacity-40 font-black text-[10px] uppercase tracking-widest">Nenhuma conta {word} com esses filtros.</TableCell></TableRow>
             ) : rows.map(r => (
               <TableRow key={r.id} className={`hover:bg-admin-muted/40 ${r.display_status === "cancelado" ? "opacity-50" : ""}`} data-testid={`row-${r.id}`}>
                 <TableCell className="p-3"><Checkbox aria-label={`Selecionar ${r.description}`} checked={selected.has(r.id)} disabled={!r.finance_managed || r.display_status === "cancelado"} onCheckedChange={() => toggle(r.id)} /></TableCell>
@@ -301,6 +321,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
                     {r.estimate && r.display_status !== "cancelado" && <span className="text-[10px] font-bold text-amber-700">{r.origin_type === "das" ? "Previsão do DAS (recebimentos × alíquota)" : "Estimativa"}</span>}
                     {r.difference && <span className="text-[10px] font-bold text-amber-700">Diferença {money(r.difference)}: {r.closure_reason}</span>}
                     {!r.finance_managed && <span className="text-[10px] font-bold text-muted-foreground">Lançamento antigo: revisar antes de dar baixa</span>}
+                    {r.third_party && <span className="text-[10px] font-bold text-red-700">Conta de terceiro: titular da conta bancária ≠ fornecedor</span>}
                   </div>
                 </TableCell>
                 <TableCell className="p-3 text-[11px]">{r.account_code ? `${r.account_code} ${r.account_name}` : <span className="text-amber-700 font-bold">A verificar</span>}</TableCell>
@@ -313,6 +334,15 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
                 </TableCell>
                 <TableCell className="p-3 text-center">
                   <Badge variant="outline" className={`rounded-lg px-2 py-0.5 text-[9px] font-black uppercase whitespace-nowrap ${STATUS_STYLE[r.display_status]}`}>{statusLabel(r.display_status, tab)}</Badge>
+                </TableCell>
+                <TableCell className="p-3 text-center">
+                  <button type="button" className="inline-flex flex-col items-center gap-0.5" onClick={() => setDocsRowId(r.id)} aria-label={`Documentos de ${r.description}`} data-testid={`docs-${r.id}`}>
+                    {r.document_status_label
+                      ? <Badge variant="outline" className={`rounded-lg px-2 py-0.5 text-[9px] font-black uppercase whitespace-nowrap ${docStatusStyle(r.document_status, r.document_concludes)}`}>{r.document_status_label}</Badge>
+                      : <span className="text-[10px] text-muted-foreground">—</span>}
+                    <span className="text-[10px] text-muted-foreground inline-flex items-center gap-1"><Paperclip className="h-3 w-3" />{r.documents_count ?? 0}
+                      {(r.open_pendencies ?? 0) > 0 && <span className="text-red-700 font-bold">· {r.open_pendencies} pend.</span>}</span>
+                  </button>
                 </TableCell>
                 <TableCell className="p-3">
                   <div className="flex justify-end gap-1">
@@ -330,6 +360,9 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
 
       <SettleDialog tab={tab} rows={settleRows} banks={banks} partners={partners} methods={methods}
         open={settleRows.length > 0} onOpenChange={o => { if (!o) setSettleRows([]); }} onDone={() => { setSelected(new Set()); load(); }} />
+
+      <TransactionDocsDialog row={rows.find(r => r.id === docsRowId) ?? null} statuses={statuses} projects={projects}
+        onOpenChange={o => { if (!o) setDocsRowId(null); }} onChanged={load} />
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="max-w-md rounded-[2rem]">

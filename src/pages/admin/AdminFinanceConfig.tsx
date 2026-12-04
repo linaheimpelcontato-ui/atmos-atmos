@@ -9,10 +9,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Plus, Pencil, Trash2, Power, BookOpen, RefreshCw, Landmark, Building2, ChevronRight, Settings2, ShieldCheck, Wallet, MapPin, DollarSign, Activity, CreditCard, Tags } from "lucide-react";
+import { Plus, Pencil, Trash2, Power, BookOpen, RefreshCw, Landmark, Building2, ChevronRight, Settings2, ShieldCheck, Wallet, MapPin, DollarSign, Activity, CreditCard, Tags, FileCheck2 } from "lucide-react";
 import PaymentMethodsTab from "./finance/PaymentMethodsTab";
 import CategoryAccountsTab from "./finance/CategoryAccountsTab";
 import RecurringCostsTab from "./finance/RecurringCostsTab";
+import DocumentStatusesTab from "./finance/DocumentStatusesTab";
 import ProposalParametersCard from "./finance/ProposalParametersCard";
 import {
   AlertDialog,
@@ -257,6 +258,9 @@ export default function AdminFinanceConfig() {
           <TabsTrigger value="recurring" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
             <RefreshCw className="h-3.5 w-3.5" /> Custos Fixos
           </TabsTrigger>
+          <TabsTrigger value="doc-statuses" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
+            <FileCheck2 className="h-3.5 w-3.5" /> Status Documental
+          </TabsTrigger>
         </TabsList>
 
         <AnimatePresence mode="wait">
@@ -456,6 +460,9 @@ export default function AdminFinanceConfig() {
 
           <TabsContent value="recurring" className="space-y-6 focus-visible:ring-0">
             <RecurringCostsTab accounts={accounts} bankAccounts={bankAccounts.map(b => ({ id: b.id, name: b.name }))} />
+          </TabsContent>
+          <TabsContent value="doc-statuses" className="space-y-6 focus-visible:ring-0">
+            <DocumentStatusesTab />
           </TabsContent>
         </AnimatePresence>
       </Tabs>
