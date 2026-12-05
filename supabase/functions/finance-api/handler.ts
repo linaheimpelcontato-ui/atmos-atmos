@@ -25,6 +25,9 @@ export type Config = {
   timeoutMs?: number;
   background?: (task: Promise<unknown>) => void;
   googleServiceAccount?: string;
+  resendApiKey?: string;
+  cronSecret?: string;
+  serviceRoleKey?: string;
 };
 const errorStatuses: Record<string, number> = {
   INVALID_REQUEST: 400,
@@ -100,8 +103,8 @@ async function limitedBody(
   return bytes;
 }
 
-// deno-lint-ignore no-control-regex
 const safeName = (name: string) =>
+  // deno-lint-ignore no-control-regex
   name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 150) || "arquivo";
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
@@ -118,6 +121,71 @@ function upstreamError(result: Json): string {
     : result?.code === "P0002"
     ? "NOT_FOUND"
     : "DEPENDENCY_UNAVAILABLE";
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+type Claimed = {
+  messages: { id: string; kind: string; to: string[] | null; subject: string; body: string }[];
+  from_name: string;
+  from_email: string | null;
+  reply_to: string | null;
+};
+
+// Envia as mensagens reservadas pelo Resend; sem chave do provedor, registra como "simulado" (ambiente local).
+export async function billingDispatch(
+  config: Config,
+  fetcher: typeof fetch,
+  claim: (limit: number) => Promise<Json>,
+  mark: (results: Json[]) => Promise<Json>,
+): Promise<Json> {
+  const totals: Record<string, number> = { enviado: 0, simulado: 0, falhou: 0 };
+  for (let round = 0; round < 4; round++) {
+    const batch = await claim(50) as unknown as Claimed;
+    if (!batch.messages?.length) break;
+    const results: Json[] = [];
+    for (const m of batch.messages) {
+      if (!config.resendApiKey) {
+        results.push({ id: m.id, status: "simulado" });
+        continue;
+      }
+      if (!batch.from_email || !m.to?.length) {
+        results.push({ id: m.id, status: "falhou", error: !batch.from_email ? "Remetente não configurado." : "Sem destinatário." });
+        continue;
+      }
+      try {
+        const r = await fetcher("https://api.resend.com/emails", {
+          method: "POST",
+          signal: AbortSignal.timeout(15000),
+          headers: { Authorization: `Bearer ${config.resendApiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from: `${batch.from_name} <${batch.from_email}>`,
+            to: m.to,
+            subject: m.subject,
+            text: m.body,
+            ...(batch.reply_to ? { reply_to: batch.reply_to } : {}),
+          }),
+        });
+        const out = await r.json().catch(() => ({}));
+        results.push(
+          r.ok && out?.id
+            ? { id: m.id, status: "enviado", provider_id: String(out.id) }
+            : { id: m.id, status: "falhou", error: `Provedor respondeu ${r.status}${out?.message ? `: ${String(out.message).slice(0, 200)}` : ""}` },
+        );
+      } catch {
+        results.push({ id: m.id, status: "falhou", error: "Provedor de e-mail indisponível." });
+      }
+    }
+    await mark(results);
+    for (const r of results) totals[String(r.status)]++;
+  }
+  return totals;
 }
 
 // POST /accounting/packages {month}: monta o pacote do mês, entrega no Drive ou guarda o .zip, e registra o envio.
@@ -289,6 +357,7 @@ function route(
     "/tax-config": "tax.config",
     "/reports/cbs-ibs": "report.cbs_ibs",
     "/accounting/packages": "accounting.packages",
+    "/billing/messages": "billing.messages",
   };
   if (method === "GET" && queries[path]) {
     return {
@@ -468,6 +537,9 @@ function route(
   }
   if (method === "PATCH" && (match = path.match(/^\/cbs-ibs-rules\/([^/]+)$/))) {
     return { query: false, action: "cbs_ibs_rule.save", payload: { ...body, supplier_regime: match[1] } };
+  }
+  if (method === "PATCH" && path === "/billing-settings") {
+    return { query: false, action: "billing.settings.save", payload: body };
   }
   if (method === "PATCH" && path === "/accounting-settings") {
     return { query: false, action: "accounting.settings.save", payload: body };
@@ -688,6 +760,27 @@ export function createHandler(
       if (!["GET", "POST", "PATCH"].includes(request.method)) {
         return fail("INVALID_REQUEST", 405);
       }
+      if (request.method === "POST" && /\/billing\/send$/.test(new URL(request.url).pathname)) {
+        // Rotina diária (pg_cron → pg_net): só com o segredo do agendamento; usa a chave de serviço.
+        const given = request.headers.get("x-finance-cron-secret") ?? "";
+        if (!config.cronSecret || !config.serviceRoleKey || !config.supabaseUrl || !safeEqual(given, config.cronSecret)) {
+          return fail("AUTH_REQUIRED");
+        }
+        const service = { apikey: config.serviceRoleKey, Authorization: `Bearer ${config.serviceRoleKey}`, "Content-Type": "application/json" };
+        const cron = async (action: string, payload: Json): Promise<Json> => {
+          const r = await fetcher(`${config.supabaseUrl}/rest/v1/rpc/finance_billing_cron_v1`, {
+            method: "POST",
+            headers: service,
+            signal: AbortSignal.timeout(30000),
+            body: JSON.stringify({ p_action: action, p_payload: payload }),
+          });
+          const result = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(upstreamError(result));
+          return result.data as Json;
+        };
+        const sent = await billingDispatch(config, fetcher, (limit) => cron("claim", { limit }), (results) => cron("mark", { results }));
+        return respond({ data: sent, request_id: requestId });
+      }
       const key = request.headers.get("idempotency-key");
       if (
         request.method !== "GET" && (!key || key.length < 8 || key.length > 200)
@@ -778,6 +871,31 @@ export function createHandler(
             })).rows as Json[]),
           { headers },
         );
+      }
+      if (request.method === "POST" && path === "/billing/run") {
+        // "Processar agora" na tela: gera as mensagens do dia e envia (ou simula sem provedor).
+        const command = async (action: string, payload: Json, suffix: string): Promise<Json> => {
+          const r = await fetcher(`${config.supabaseUrl}/rest/v1/rpc/finance_command_v1`, {
+            method: "POST",
+            headers: upstreamHeaders,
+            signal: AbortSignal.timeout(30000),
+            body: JSON.stringify({ p_action: action, p_payload: payload, p_idempotency_key: `${key}${suffix}`.slice(0, 200) }),
+          });
+          const result = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(upstreamError(result));
+          if (result?.error) throw new Error(String(result.error.code));
+          return result.data as Json;
+        };
+        await limitedBody(request, 4096, signal);
+        const enqueued = await command("billing.run", {}, "");
+        let round = 0;
+        const sent = await billingDispatch(
+          config,
+          fetcher,
+          (limit) => command("billing.claim", { limit }, `:claim:${round++}`),
+          (results) => command("billing.mark", { results }, `:mark:${round}`),
+        );
+        return respond({ data: { ...enqueued, ...sent }, request_id: requestId });
       }
       if (request.method === "POST" && path === "/accounting/packages") {
         return await accountingPackage({

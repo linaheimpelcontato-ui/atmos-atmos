@@ -9,12 +9,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Plus, Pencil, Trash2, Power, BookOpen, RefreshCw, Landmark, Building2, ChevronRight, Settings2, ShieldCheck, Wallet, MapPin, DollarSign, Activity, CreditCard, Tags, FileCheck2, Percent } from "lucide-react";
+import { Plus, Pencil, Trash2, Power, BookOpen, RefreshCw, Landmark, Building2, ChevronRight, Settings2, ShieldCheck, Wallet, MapPin, DollarSign, Activity, CreditCard, Tags, FileCheck2, Percent, Mail } from "lucide-react";
 import PaymentMethodsTab from "./finance/PaymentMethodsTab";
 import CategoryAccountsTab from "./finance/CategoryAccountsTab";
 import RecurringCostsTab from "./finance/RecurringCostsTab";
 import DocumentStatusesTab from "./finance/DocumentStatusesTab";
 import TaxTab from "./finance/TaxTab";
+import BillingTab from "./finance/BillingTab";
 import ProposalParametersCard from "./finance/ProposalParametersCard";
 import FinanceRolesTab from "./finance/FinanceRolesTab";
 import AuditLogTab from "./finance/AuditLogTab";
@@ -62,7 +63,9 @@ const bankTypeOptions = [
 
 export default function AdminFinanceConfig() {
   const { toast } = useToast();
-  const isPartner = useFinanceRole().role === "admin";
+  const financeRole = useFinanceRole().role;
+  const isPartner = financeRole === "admin";
+  const canBilling = isPartner || financeRole === "financeiro";
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
@@ -269,6 +272,11 @@ export default function AdminFinanceConfig() {
           <TabsTrigger value="taxes" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
             <Percent className="h-3.5 w-3.5" /> Impostos
           </TabsTrigger>
+          {canBilling && (
+            <TabsTrigger value="billing" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
+              <Mail className="h-3.5 w-3.5" /> Cobrança e avisos
+            </TabsTrigger>
+          )}
           {isPartner && <>
             <TabsTrigger value="roles" className="px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-admin-primary data-[state=active]:shadow-sm transition-all flex items-center gap-2">
               <ShieldCheck className="h-3.5 w-3.5" /> Perfis de acesso
@@ -483,6 +491,7 @@ export default function AdminFinanceConfig() {
           <TabsContent value="taxes" className="space-y-6 focus-visible:ring-0">
             <TaxTab />
           </TabsContent>
+          {canBilling && <TabsContent value="billing" className="space-y-6 focus-visible:ring-0"><BillingTab /></TabsContent>}
           {isPartner && <TabsContent value="roles" className="space-y-6 focus-visible:ring-0"><FinanceRolesTab /></TabsContent>}
           {isPartner && <TabsContent value="audit" className="space-y-6 focus-visible:ring-0"><AuditLogTab /></TabsContent>}
         </AnimatePresence>

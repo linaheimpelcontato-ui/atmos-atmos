@@ -617,3 +617,36 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
   - **Ida para produção (anotar):**
     - para usar o Drive: criar projeto no Google Cloud, ativar a Drive API, criar a conta de serviço, gravar o JSON da chave no segredo `GOOGLE_SERVICE_ACCOUNT_JSON` da função; a pasta tem de estar num **Drive compartilhado** (conta de serviço não tem espaço próprio) e compartilhada com o e-mail da conta de serviço como editor;
     - conferir no painel do Supabase que o bucket `finance-accounting` ficou privado.
+
+- **04/12/2026 — Etapa 8.5 (cobrança e avisos, decisão #18 item 5, §5.5/§5.9):** migration `20261204170000_finance_billing_notices_v2`.
+  - **Onde fica:** Financeiro → Configurações → aba **Cobrança e avisos**. Só o sócio altera; o Financeiro vê o registro e usa "Processar agora"; a Contabilidade não vê.
+  - **Mensagens:**
+    - **lembrete** antes do vencimento da parcela do cliente, com a chave Pix da ATMOS;
+    - **aviso de atraso** depois do vencimento;
+    - **recibo** de cada recebimento do cliente;
+    - **resumo diário à equipe** com as contas vencidas e as que vencem em até 3 dias (a pagar e a receber).
+  - **Configurável:** ligar/desligar, nome e e-mail do remetente, "responder para", chave Pix e tipo, e-mails da equipe, dias antes e depois, recibo e resumo ligados ou não, e os textos (assunto e corpo) com campos `{cliente}` `{valor}` `{vencimento}` `{descricao}` `{projeto}` `{pix}` `{dias}` `{data_pagamento}` `{data}`.
+  - **Tudo nasce desligado.** Ativar exige e-mail de envio. Sem chave Pix, lembretes e atrasos ficam "Não enviado" com o motivo; cliente sem e-mail também.
+  - **Registro de envios** (`finance_billing_messages`): tipo, destinatário, assunto, texto, lançamento, situação (na fila, enviado, simulado, falhou, não enviado) e motivo; filtros por tipo e situação. Uma chave por mensagem impede repetir o mesmo aviso; falha é tentada de novo até 3 vezes.
+  - **Rotina diária** (`pg_cron`, todo dia às 8h de Brasília): gera os custos fixos (Etapa 4.2) e as mensagens do dia e chama a `finance-api` (`POST /billing/send`, protegida por segredo) para enviar. "Processar agora" faz o mesmo na hora.
+  - **Envio** pelo **Resend**. Sem a chave do provedor (ambiente local), a mensagem é marcada "simulado" e nada sai.
+  - **Testes:**
+    - SQL: suíte nova `finance_v2_billing` PASS; financeiras todas PASS; de contrato preservado 8/9 (`approve_proposal_atomic` com o problema de fuso já conhecido, rodado às 22h);
+    - Deno 45/45 (novo `billing.test.ts`: simulado sem provedor, envio pelo Resend com sucesso e falha, segredo da rotina, rotas);
+    - Vitest 686/686 numa segunda execução (a primeira teve 1 estouro de tempo); novo `BillingTab.test.tsx` 4/4;
+    - `tsc` limpo.
+  - **Conferido no navegador, ambiente isolado:**
+    - aba aberta com o padrão (desligada);
+    - ativada pela tela com e-mail de envio, chave Pix e e-mail da equipe de teste;
+    - cliente de teste com parcela de 1.000,00 vencendo em 3 dias e outra de 250,50 vencida ontem;
+    - "Processar agora" gerou lembrete, atraso e resumo, todos "Simulado (sem provedor)", com valores, datas, projeto e chave Pix nos textos;
+    - processar de novo não duplicou.
+    - Dados de teste removidos e configuração devolvida ao padrão (desligada).
+  - **Não conferido:** recibo pela tela (coberto pelo teste SQL) e envio real pelo Resend (coberto pelo teste Deno com o provedor simulado).
+  - **A confirmar com a Lina:** dias padrão (lembrete 3 dias antes; atraso 1 e 7 dias depois), textos padrão, chave Pix e e-mail de envio. WhatsApp fica para depois (ManyChat).
+  - **Ida para produção (anotar):**
+    - Resend: criar a conta, verificar o domínio do e-mail de envio e gravar `RESEND_API_KEY` na função `finance-api`;
+    - gravar `FINANCE_CRON_SECRET` na função e, no Vault do Supabase, os segredos `finance_api_url` (endereço da função) e `finance_cron_secret` (o mesmo valor); sem eles a rotina só gera as mensagens e os custos fixos, e o envio fica para "Processar agora";
+    - `SUPABASE_SERVICE_ROLE_KEY` já vem na função;
+    - conferir que a extensão `pg_cron` ficou com o job `finance-daily-routine` (resolve também a sincronização diária dos custos fixos anotada na 4.2).
+  - **Fase 1 (Etapas 0–8) concluída.** Próximo: teste de aceitação com setembro e outubro de 2026 da planilha.

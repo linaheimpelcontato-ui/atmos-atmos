@@ -8,6 +8,9 @@ Deno.serve(createHandler({
   supabaseUrl: Deno.env.get("SUPABASE_URL") ?? "",
   anonKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
   googleServiceAccount: Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON") ?? undefined,
+  resendApiKey: Deno.env.get("RESEND_API_KEY") ?? undefined,
+  cronSecret: Deno.env.get("FINANCE_CRON_SECRET") ?? undefined,
+  serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? undefined,
   allowedOrigins: (Deno.env.get("FINANCE_ALLOWED_ORIGINS") ?? "").split(",")
     .map((v) => v.trim()).filter(Boolean),
 }));
