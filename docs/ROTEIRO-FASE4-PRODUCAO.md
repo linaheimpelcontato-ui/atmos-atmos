@@ -8,7 +8,7 @@
 
 - [ ] Janela combinada com a Lina e o João: ninguém usando o admin durante a troca (cerca de 1 hora).
 - [ ] PR da branch `integracao-financeiro-v1` para a `main` revisado, com o preview da Vercel construído sem erro.
-- [ ] Resposta do passo 1 da Fase 3: data de publicação de cada Edge Function no Supabase e de qual commit/branch sai o site de produção na Vercel. Com ela, a lista do passo 4 abaixo fica fechada.
+- [ ] De qual commit/branch sai o site de produção na Vercel (passo 1 da Fase 3).
 - [ ] Supabase CLI instalada (`supabase --version`) e sessão aberta:
 
 ```bash
@@ -84,11 +84,13 @@ A `finance-api` sempre:
 supabase functions deploy finance-api --project-ref ekbsqckzelabjabuodmo
 ```
 
-As que mudaram na branch desde a `main`: publicar as que o passo 1 da Fase 3 mostrar como anteriores a 12/09/2026. São elas: `approve-proposal`, `calendly-setup`, `clicksign-create-document`, `clicksign-webhook`, `discover-prospects`, `enrich-prospect`, `manage-admin`, `manychat-webhook`, `meeting-reminders`, `r2-storage`, `rename-storage-folders`, `report-insights` e `sitemap`. Uma por vez, no mesmo formato:
+Depois, as 13 que mudaram na branch desde a `main`. Em 08/12/2026 o painel mostrava todas publicadas "há 3 meses" (setembro), mas a `enrich-prospect` mudou de novo em outubro, e a data aproximada não prova que as outras estão na versão final. Por isso todas são publicadas de novo: se já estiverem iguais, nada muda. Uma por vez:
 
 ```bash
-supabase functions deploy NOME-DA-FUNCAO --project-ref ekbsqckzelabjabuodmo
+for f in approve-proposal calendly-setup clicksign-create-document clicksign-webhook discover-prospects enrich-prospect manage-admin manychat-webhook meeting-reminders r2-storage rename-storage-folders report-insights sitemap; do supabase functions deploy "$f" --project-ref ekbsqckzelabjabuodmo || break; done
 ```
+
+Se uma falhar, o comando para nela. Copiar a mensagem e trazer para a conversa. A `calendly-webhook` e a `og-meta` não mudaram e ficam como estão.
 
 ## 5. Segredos
 
