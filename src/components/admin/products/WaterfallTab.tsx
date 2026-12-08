@@ -141,6 +141,7 @@ function WaterfallRow({
       <td className="p-3">
         <SupplierCombobox
           supplierId={product.supplier_id}
+          productId={product.id}
           supplierName={(vars.empresa as string) || ""}
           onSelect={async (s) => {
             onUpdate({ id: product.id, supplier_id: s?.id || null, variables: { ...vars, empresa: s?.name || "" } });

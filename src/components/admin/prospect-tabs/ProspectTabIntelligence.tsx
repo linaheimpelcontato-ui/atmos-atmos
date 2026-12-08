@@ -6,10 +6,22 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Brain, Loader2, Globe, Sparkles, Save, DollarSign, Users, MapPin, Briefcase } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import type { TablesUpdate } from "@/integrations/supabase/types";
 import { toast } from "@/hooks/use-toast";
 
+const ENRICHMENT_ERROR_MESSAGES: Record<string, string> = {
+  ENRICHMENT_NOT_CONFIGURED: "Enriquecimento por IA não está configurado neste ambiente (falta credencial do provedor).",
+  INVALID_REQUEST: "Dados do cliente insuficientes para buscar (é preciso nome ou empresa).",
+  ENRICHMENT_PAYMENT_REQUIRED: "O provedor de IA recusou por falta de crédito/plano configurado.",
+  ENRICHMENT_RATE_LIMITED: "Muitas tentativas em sequência. Aguarde um pouco e tente de novo.",
+  ENRICHMENT_UNAVAILABLE: "O serviço de enriquecimento está indisponível no momento.",
+  ENRICHMENT_INVALID_RESPONSE: "A IA respondeu em um formato inesperado; nada foi aplicado.",
+  ENRICHMENT_NO_RESULTS: "Nenhuma informação nova foi encontrada para este cliente.",
+  ENRICHMENT_TIMEOUT: "A busca demorou demais e foi cancelada. Tente novamente.",
+};
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default function ProspectTabIntelligence({ prospect, onUpdate, segment }: { prospect: any; onUpdate: (patch: Record<string, unknown>) => void; segment?: string }) {
+export default function ProspectTabIntelligence({ prospect, onUpdate, segment }: { prospect: any; onUpdate: (patch: TablesUpdate<"prospects">) => void; segment?: string }) {
   const [loading, setLoading] = useState(false);
   const [websiteUrl, setWebsiteUrl] = useState(prospect.website ?? "");
   const isB2B = segment === "b2b";
@@ -46,7 +58,7 @@ export default function ProspectTabIntelligence({ prospect, onUpdate, segment }:
   const handleEnrich = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("enrich-prospect", {
+      const { data, error, response } = await supabase.functions.invoke("enrich-prospect", {
         body: {
           name: prospect.name,
           company_name: prospect.company_name,
@@ -54,9 +66,17 @@ export default function ProspectTabIntelligence({ prospect, onUpdate, segment }:
           country: prospect.country,
         },
       });
-      if (error) throw error;
+      if (error) {
+        let code: string | undefined;
+        try {
+          code = (await (response as Response | undefined)?.clone().json())?.error?.code;
+        } catch {
+          code = undefined;
+        }
+        throw new Error(ENRICHMENT_ERROR_MESSAGES[code ?? ""] ?? "Não foi possível enriquecer o perfil agora. Tente novamente em instantes.");
+      }
       if (data?.result) {
-        const patch: Record<string, unknown> = {};
+        const patch: TablesUpdate<"prospects"> = {};
         if (data.result.description) patch.description = data.result.description;
         if (data.result.linkedin) patch.linkedin = data.result.linkedin;
         if (data.result.instagram) patch.instagram = data.result.instagram;
@@ -71,7 +91,7 @@ export default function ProspectTabIntelligence({ prospect, onUpdate, segment }:
         }
       }
     } catch (err) {
-      toast({ title: "Erro ao enriquecer", description: String(err), variant: "destructive" });
+      toast({ title: "Erro ao enriquecer", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     } finally {
       setLoading(false);
     }

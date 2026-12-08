@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { CatalogStatus } from "@/components/CatalogStatus";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import PageSEO from "@/components/seo/PageSEO";
 import Layout from "@/components/layout/Layout";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -168,9 +169,54 @@ export default function MonteSeuRoteiro() {
   const { language = "pt", t } = useLanguage();
   const { count } = useWishlist();
   const { category } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState(category || TABS[0].id);
   const [searchQuery, setSearchQuery] = useState("");
+  const [catalogToolsVisible, setCatalogToolsVisible] = useState(true);
+  const lastScrollY = useRef(0);
+
+  // Keep the catalog controls available while the visitor explores, but hide
+  // the sticky strip on downward scroll and bring it back on upward scroll.
+  useEffect(() => {
+    lastScrollY.current = window.scrollY;
+    const onScroll = () => {
+      const currentScrollY = window.scrollY;
+      const delta = currentScrollY - lastScrollY.current;
+
+      if (currentScrollY <= 160) {
+        setCatalogToolsVisible(true);
+      } else if (delta > 6) {
+        setCatalogToolsVisible(false);
+      } else if (delta < -6) {
+        setCatalogToolsVisible(true);
+      }
+
+      lastScrollY.current = currentScrollY;
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // New visitors arriving from signup should see the explanatory curation
+  // section first, instead of landing on the cinematic hero with no context.
+  const shouldFocusCategories = location.state?.scrollTo === "categorias";
+  useEffect(() => {
+    if (!shouldFocusCategories) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      const section = document.getElementById("categorias");
+      if (section) {
+        const headerOffset = window.innerWidth >= 1024 ? 112 : 80;
+        const top = section.getBoundingClientRect().top + window.scrollY - headerOffset;
+        window.scrollTo({ top: Math.max(0, top), left: 0, behavior: "auto" });
+      }
+      navigate(location.pathname, { replace: true, state: null });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.pathname, navigate, shouldFocusCategories]);
 
   // Sync tab with URL
   useEffect(() => {
@@ -201,10 +247,14 @@ export default function MonteSeuRoteiro() {
   const [srvRegionFilter, setSrvRegionFilter] = useState<string[]>([]);
 
   // Dialog states
-  const { data: dbWaterfalls = [] } = useProducts("waterfall");
-  const { data: dbExperiences = [] } = useProducts("experience");
-  const { data: dbAccommodations = [] } = useProducts("accommodation");
-  const { data: dbServices = [] } = useProducts("service");
+  const dbWaterfallsQuery = useProducts("waterfall");
+  const { data: dbWaterfalls = [] } = dbWaterfallsQuery;
+  const dbExperiencesQuery = useProducts("experience");
+  const { data: dbExperiences = [] } = dbExperiencesQuery;
+  const dbAccommodationsQuery = useProducts("accommodation");
+  const { data: dbAccommodations = [] } = dbAccommodationsQuery;
+  const dbServicesQuery = useProducts("service");
+  const { data: dbServices = [] } = dbServicesQuery;
 
   useEffect(() => {
     const uniqueRegions = [...new Set(dbWaterfalls.map(d => d.segment).filter(Boolean))];
@@ -218,7 +268,7 @@ export default function MonteSeuRoteiro() {
   }, [dbWaterfalls, dbExperiences, dbAccommodations, dbServices]);
 
   const waterfalls = useMemo(() => {
-    if (!dbWaterfalls || dbWaterfalls.length === 0) return staticWaterfalls;
+    if (!dbWaterfalls || dbWaterfalls.length === 0) return [];
 
     return dbWaterfalls.map(db => {
       const staticEntry = staticWaterfalls.find(s => s.id === db.source_id || s.name.pt.toLowerCase() === getLangVal(db.name, 'pt').toLowerCase());
@@ -236,8 +286,8 @@ export default function MonteSeuRoteiro() {
         distanceCarKm: Number(vars.distanceCarKm || staticEntry?.distanceCarKm || 0),
         difficulty: (vars.difficulty || staticEntry?.difficulty || "facil") as any,
         seasonality: (vars.seasonality || staticEntry?.seasonality || "anual") as any,
-        requiresGuide: vars.requiresGuide === "true" || vars.requiresGuide === true || staticEntry?.requiresGuide || false,
-        requires4x4: vars.requires4x4 === "true" || vars.requires4x4 === true || staticEntry?.requires4x4 || false,
+        requiresGuide: vars.requiresGuide ?? staticEntry?.requiresGuide ?? false,
+        requires4x4: vars.requires4x4 ?? staticEntry?.requires4x4 ?? false,
         description: { 
           pt: getLangVal(db.description || "", 'pt') || staticEntry?.description.pt || "", 
           en: staticEntry?.description.en || getLangVal(db.description || "", 'en') || "", 
@@ -250,7 +300,7 @@ export default function MonteSeuRoteiro() {
   }, [dbWaterfalls]);
 
   const experiences = useMemo(() => {
-    if (!dbExperiences || dbExperiences.length === 0) return staticExperiences;
+    if (!dbExperiences || dbExperiences.length === 0) return [];
 
     return dbExperiences.map(db => {
       const staticEntry = staticExperiences.find(s => s.id === db.source_id || s.name.pt.toLowerCase() === getLangVal(db.name, 'pt').toLowerCase());
@@ -280,7 +330,7 @@ export default function MonteSeuRoteiro() {
   }, [dbExperiences]);
 
   const accommodations = useMemo(() => {
-    if (!dbAccommodations || dbAccommodations.length === 0) return staticAccommodations;
+    if (!dbAccommodations || dbAccommodations.length === 0) return [];
 
     return dbAccommodations.map(db => {
       const staticEntry = staticAccommodations.find(s => s.id === db.source_id || s.name.toLowerCase() === getLangVal(db.name, 'pt').toLowerCase());
@@ -303,17 +353,17 @@ export default function MonteSeuRoteiro() {
           es: staticEntry?.description.es || getLangVal(db.description || "", 'es') || "",
         },
         longDescription: staticEntry?.longDescription,
-        instagram: vars.instagram || staticEntry?.instagram,
-        website: vars.website || staticEntry?.website,
-        bookingUrl: vars.bookingUrl || staticEntry?.bookingUrl,
-        phone: vars.phone || staticEntry?.phone,
+        instagram: vars.public_instagram ?? staticEntry?.instagram,
+        website: vars.public_website ?? staticEntry?.website,
+        bookingUrl: vars.public_bookingUrl ?? staticEntry?.bookingUrl,
+        phone: vars.public_phone ?? staticEntry?.phone,
         storageId: staticEntry?.id || normalize(db.name),
       } as Accommodation;
     });
   }, [dbAccommodations]);
 
   const services = useMemo(() => {
-    if (!dbServices || dbServices.length === 0) return staticServices;
+    if (!dbServices || dbServices.length === 0) return [];
 
     return dbServices.map(db => {
       const staticEntry = staticServices.find(s => s.id === db.source_id);
@@ -375,6 +425,7 @@ export default function MonteSeuRoteiro() {
 
   return (
     <Layout hideWishlist={true}>
+      <CatalogStatus queries={[dbWaterfallsQuery, dbExperiencesQuery, dbAccommodationsQuery, dbServicesQuery]} />
       <PageSEO
         title={`${TABS.find(t => t.id === activeTab)?.label || "Monte seu Roteiro"} | ATMOS`}
         description={`Explore nossa seleção de ${activeTab} na Chapada dos Veadeiros e monte seu roteiro personalizado com a ATMOS.`}
@@ -415,7 +466,7 @@ export default function MonteSeuRoteiro() {
 
 
       {/* Content area: Tabs & Grids */}
-      <section className="py-24 bg-white" id="categorias">
+      <section className="py-24 bg-white scroll-mt-[112px]" id="categorias">
         <div className="container px-6 max-w-7xl mx-auto">
           
           <div className="text-left mb-16">
@@ -445,7 +496,7 @@ export default function MonteSeuRoteiro() {
             </p>
           </div>
 
-          <div className="sticky top-[80px] md:top-[112px] z-40 bg-white/95 backdrop-blur-md py-4 -mx-6 px-6 border-b border-[#1A261B]/5 transition-all duration-300">
+          <div className={`sticky top-[80px] md:top-[112px] z-40 bg-white/95 backdrop-blur-md py-4 -mx-6 px-6 border-b border-[#1A261B]/5 transition-transform duration-300 will-change-transform ${catalogToolsVisible ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}>
             {/* Category Menu with Photos */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
               {TABS.map((tab) => {

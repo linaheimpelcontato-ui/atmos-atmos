@@ -1,6 +1,10 @@
+import { accommodationAmounts } from "@/lib/accommodationCalcs";
+import { money, moneyProduct, moneySum } from "@/lib/proposalCalcs";
+import { formatBRL } from "@/lib/currency";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -71,17 +75,17 @@ const MODALITY_LABELS: Record<string, string> = {
 function calcRoomSubtotal(room: ProposalRoom, nights: number): number {
   if (!room.available) return 0;
   if (room.pricing_type === "per_person") {
-    return room.units * room.capacity * room.price * nights;
+    return moneyProduct(room.units, room.capacity, room.price, nights);
   }
-  return room.units * room.price * nights;
+  return moneyProduct(room.units, room.price, nights);
 }
 
 function calcRoomCostTotal(room: ProposalRoom, nights: number): number {
   if (!room.available) return 0;
   if (room.pricing_type === "per_person") {
-    return room.units * room.capacity * room.cost * nights;
+    return moneyProduct(room.units, room.capacity, room.cost, nights);
   }
-  return room.units * room.cost * nights;
+  return moneyProduct(room.units, room.cost, nights);
 }
 
 function calcNights(checkin: string, checkout: string): number {
@@ -113,29 +117,21 @@ export function calcAccommodationTotals(accommodations: ProposalAccommodation[])
   let atmosCommission = 0;
   let hospedagemCommission = 0;
   for (const acc of selected) {
-    const commPct = acc._commission_percent || 0;
-    const isAtmos = acc.payment_type === "atmos";
-    for (const unit of acc.unit_configs) {
-      for (const room of unit.rooms) {
-        if (!room.available) continue;
-        const rev = calcRoomSubtotal(room, acc.num_nights);
-        const cost = calcRoomCostTotal(room, acc.num_nights);
-        totalRevenue += rev;
-        totalCost += cost;
-        totalPeople += room.units * room.capacity;
-        const comm = cost * (commPct / 100);
-        totalCommission += comm;
-        if (isAtmos) {
-          atmosRevenue += rev;
-          atmosCost += cost;
-          atmosCommission += comm;
-        } else {
-          hospedagemCommission += comm;
-        }
-      }
-    }
+    const amounts = accommodationAmounts(acc.unit_configs, acc.num_nights);
+    totalRevenue = moneySum(totalRevenue, amounts.revenue);
+    totalCost = moneySum(totalCost, amounts.cost);
+    totalPeople += amounts.people;
+    totalCommission = moneySum(totalCommission, amounts.commission);
+    if (acc.payment_type === "atmos") {
+      atmosRevenue = moneySum(atmosRevenue, amounts.revenue);
+      atmosCost = moneySum(atmosCost, amounts.cost);
+      atmosCommission = moneySum(atmosCommission, amounts.commission);
+    } else hospedagemCommission = moneySum(hospedagemCommission, amounts.commission);
   }
-  return { totalRevenue, totalCost, totalPeople, totalCommission, atmosRevenue, atmosCost, atmosCommission, hospedagemCommission };
+
+  return { totalRevenue: money(totalRevenue), totalCost: money(totalCost), totalPeople,
+    totalCommission: money(totalCommission), atmosRevenue: money(atmosRevenue), atmosCost: money(atmosCost),
+    atmosCommission: money(atmosCommission), hospedagemCommission: money(hospedagemCommission) };
 }
 
 /** Collect unique unit+modality variants across all ATMOS-type accommodations */
@@ -153,7 +149,7 @@ export function getAccommodationVariants(accommodations: ProposalAccommodation[]
         const modalityLabel = MODALITY_LABELS[room.type] || room.type;
         const label = `${unit.unit_label} ${modalityLabel}`;
         const prev = variantTotals.get(key) || { label, totalRev: 0, totalPax: 0 };
-        variantTotals.set(key, { label, totalRev: prev.totalRev + rev, totalPax: prev.totalPax + pax });
+        variantTotals.set(key, { label, totalRev: moneySum(prev.totalRev, rev), totalPax: prev.totalPax + pax });
       }
     }
   }
@@ -362,6 +358,7 @@ export default function ProposalAccommodationsSection({
       cost: catalogModality.cost_price,
       pricing_type: catalogModality.pricing_type,
       available: true,
+      commission_percent: acc._commission_percent ?? 0,
     };
 
     const arr = [...accommodations];
@@ -503,7 +500,7 @@ export default function ProposalAccommodationsSection({
                         <span>·</span>
                         <span>{accPeople} pax</span>
                         <span>·</span>
-                        <span className="font-medium text-foreground tabular-nums">R$ {accTotal.toFixed(0)}</span>
+                        <span className="font-medium text-foreground tabular-nums">{formatBRL(accTotal)}</span>
                       </>
                     )}
                     <AccommodationCostChecklistButton
@@ -637,27 +634,35 @@ export default function ProposalAccommodationsSection({
                             </div>
                             <div className="flex items-center gap-1">
                               <Label className="text-[10px] text-muted-foreground">Custo</Label>
-                              <Input
-                                className="h-7 w-20 text-xs text-right tabular-nums"
-                                type="number" step="0.01" min={0}
-                                value={room.cost || ""}
-                                onChange={(e) => updateRoom(accIdx, unitIdx, rIdx, { cost: parseFloat(e.target.value) || 0 })}
+                              <CurrencyInput
+                                aria-label="Custo da hospedagem"
+                                className="h-7 w-32 text-xs text-right tabular-nums"
+                                min={0}
+                                value={room.cost}
+                                onValueChange={(cost) => updateRoom(accIdx, unitIdx, rIdx, { cost })}
                               />
                             </div>
                             <div className="flex items-center gap-1">
+                              <Label className="text-[10px]">Comissão %</Label>
+                              <Input aria-label="Comissão do fornecedor (%)" type="number" min={0} max={100} step="0.01" className="h-7 w-20 text-xs"
+                                placeholder="Confirmar" value={room.commission_percent ?? ""}
+                                onChange={e => updateRoom(accIdx, unitIdx, rIdx, { commission_percent: e.target.value === "" ? undefined : Number(e.target.value) })} />
+                            </div>
+                            <div className="flex items-center gap-1">
                               <Label className="text-[10px] text-muted-foreground">Venda</Label>
-                              <Input
-                                className="h-7 w-20 text-xs text-right tabular-nums"
-                                type="number" step="0.01" min={0}
-                                value={room.price || ""}
-                                onChange={(e) => updateRoom(accIdx, unitIdx, rIdx, { price: parseFloat(e.target.value) || 0 })}
+                              <CurrencyInput
+                                aria-label="Valor de venda da hospedagem"
+                                className="h-7 w-32 text-xs text-right tabular-nums"
+                                min={0}
+                                value={room.price}
+                                onValueChange={(price) => updateRoom(accIdx, unitIdx, rIdx, { price })}
                               />
                             </div>
                             <span className="text-[10px] text-muted-foreground">
                               {room.pricing_type === "per_person" ? "/pax" : "/quarto"}
                             </span>
                             <span className="text-xs tabular-nums font-medium ml-auto">
-                              {room.available ? `R$ ${calcRoomSubtotal(room, acc.num_nights).toFixed(0)}` : "—"}
+                              {room.available ? `${formatBRL(calcRoomSubtotal(room, acc.num_nights))}` : "—"}
                             </span>
                             <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-destructive shrink-0" onClick={() => removeRoom(accIdx, unitIdx, rIdx)}>
                               <Trash2 className="h-3 w-3" />
@@ -726,16 +731,14 @@ export default function ProposalAccommodationsSection({
                   <div className="flex items-center justify-between text-xs border-t border-border pt-2 flex-wrap gap-1">
                     <span className="text-muted-foreground">
                       {acc.num_nights} diária{acc.num_nights !== 1 ? "s" : ""} · {accPeople} pessoa{accPeople !== 1 ? "s" : ""}
-                      {(acc._commission_percent || 0) > 0 && (
-                        <span className="ml-2 text-green-600">Comissão: {acc._commission_percent}%</span>
-                      )}
+                      {accommodationAmounts(acc.unit_configs, acc.num_nights).missingCommissions > 0 && <span className="ml-2 text-amber-700">Comissão histórica não informada: confirme por modalidade antes de salvar.</span>}
                     </span>
                     <div className="flex gap-4">
-                      <span className="text-muted-foreground">Custo: <span className="tabular-nums text-destructive">R$ {accCost.toFixed(0)}</span></span>
-                      {acc.payment_type === "hospedagem" && (acc._commission_percent || 0) > 0 && (
-                        <span className="text-green-600">Comissão a receber: <span className="tabular-nums">R$ {(accCost * (acc._commission_percent || 0) / 100).toFixed(0)}</span></span>
+                      <span className="text-muted-foreground">Custo: <span className="tabular-nums text-destructive">{formatBRL(accCost)}</span></span>
+                      {acc.payment_type === "hospedagem" && (
+                        <span className="text-green-600">Comissão a receber: <span className="tabular-nums">{formatBRL(accommodationAmounts(acc.unit_configs, acc.num_nights).commission)}</span></span>
                       )}
-                      <span className="font-semibold">Total: <span className="tabular-nums">R$ {accTotal.toFixed(0)}</span></span>
+                      <span className="font-semibold">Total: <span className="tabular-nums">{formatBRL(accTotal)}</span></span>
                     </div>
                   </div>
                   {acc.payment_type === "atmos" && (
@@ -763,17 +766,17 @@ export default function ProposalAccommodationsSection({
             {selectedAccs.length} hospedagem{selectedAccs.length !== 1 ? "ns" : ""} selecionada{selectedAccs.length !== 1 ? "s" : ""}
           </span>
           <div className="flex gap-4 flex-wrap">
-            <span className="text-xs text-muted-foreground">Custo: <span className="tabular-nums text-destructive">R$ {totalCost.toFixed(0)}</span></span>
+            <span className="text-xs text-muted-foreground">Custo: <span className="tabular-nums text-destructive">{formatBRL(totalCost)}</span></span>
             {totalCommission > 0 && (
-              <span className="text-xs text-green-600">Comissão: <span className="tabular-nums">R$ {totalCommission.toFixed(0)}</span></span>
+              <span className="text-xs text-green-600">Comissão: <span className="tabular-nums">{formatBRL(totalCommission)}</span></span>
             )}
             {summaryTotals.atmosRevenue > 0 && (
-              <span className="text-xs text-primary font-medium">ATMOS: <span className="tabular-nums">R$ {summaryTotals.atmosRevenue.toFixed(0)}</span></span>
+              <span className="text-xs text-primary font-medium">ATMOS: <span className="tabular-nums">{formatBRL(summaryTotals.atmosRevenue)}</span></span>
             )}
             {summaryTotals.hospedagemCommission > 0 && (
-              <span className="text-xs text-green-600">Comissão a receber: <span className="tabular-nums">R$ {summaryTotals.hospedagemCommission.toFixed(0)}</span></span>
+              <span className="text-xs text-green-600">Comissão a receber: <span className="tabular-nums">{formatBRL(summaryTotals.hospedagemCommission)}</span></span>
             )}
-            <span className="font-semibold">Total hospedagens: <span className="tabular-nums">R$ {totalRevenue.toFixed(0)}</span></span>
+            <span className="font-semibold">Total hospedagens: <span className="tabular-nums">{formatBRL(totalRevenue)}</span></span>
           </div>
         </div>
       )}

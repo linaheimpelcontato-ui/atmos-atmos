@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Product, UpdatePayload, ProductTable, InlinePrice, InlineText, InlineNumber, InlineSelect, SupplierCombobox, buildExtractors, regionLabels, serviceTypeLabels, type Supplier, type ColumnDef, getProductRegion, getProductSubcategory } from "./shared";
+import { Product, UpdatePayload, ProductTable, InlinePrice, InlineText, InlineNumber, InlineSelect, SupplierCombobox, buildExtractors, regionLabels, serviceTypeLabels, pricingTypeLabels, type Supplier, type ColumnDef, getProductRegion, getProductSubcategory } from "./shared";
 import { ProductImageCell } from "./ProductImageCell";
 import { useSmartFilters } from "@/components/admin/SmartTableHead";
 import { DeleteButton } from "./DeleteButton";
@@ -58,7 +58,7 @@ function LancheRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -70,7 +70,7 @@ function LancheRow({
         <InlineNumber value={(vars.comissao as number) || 0} onSave={(v) => saveVar("comissao", v)} suffix="%" inputClassName="w-16" />
       </td>
       <td className="p-3">
-        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={{ por_pessoa: "Por pessoa", total: "Total" }} onSave={(v) => saveVar("pricingType", v)} />
+        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={pricingTypeLabels} onSave={(v) => saveVar("pricingType", v)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.pontoColeta as string) || ""} onSave={(v) => saveVar("pontoColeta", v)} placeholder="—" inputClassName="w-28" />
@@ -127,7 +127,7 @@ function GastronomiaRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -139,7 +139,7 @@ function GastronomiaRow({
         <InlineNumber value={(vars.comissao as number) || 0} onSave={(v) => saveVar("comissao", v)} suffix="%" inputClassName="w-16" />
       </td>
       <td className="p-3">
-        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={{ por_pessoa: "Por pessoa", total: "Total" }} onSave={(v) => saveVar("pricingType", v)} />
+        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={pricingTypeLabels} onSave={(v) => saveVar("pricingType", v)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.localizacao as string) || ""} onSave={(v) => saveVar("localizacao", v)} placeholder="—" inputClassName="w-28" />
@@ -193,7 +193,7 @@ function DroneRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -210,8 +210,7 @@ function DroneRow({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="por_pessoa">Valor por pessoa</SelectItem>
-            <SelectItem value="total">Valor total</SelectItem>
+            {Object.entries(pricingTypeLabels).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
           </SelectContent>
         </Select>
       </td>
@@ -264,7 +263,7 @@ function TransferRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -281,8 +280,7 @@ function TransferRow({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="por_pessoa">Valor por pessoa</SelectItem>
-            <SelectItem value="total">Valor total</SelectItem>
+            {Object.entries(pricingTypeLabels).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
           </SelectContent>
         </Select>
       </td>
@@ -336,7 +334,7 @@ function StandardServiceRow({
         </Badge>
       </td>
       <td className="p-3">
-        <SupplierCombobox supplierId={product.supplier_id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
+        <SupplierCombobox supplierId={product.supplier_id} productId={product.id} supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""} onSelect={(s) => linkSupplier(product, s, onUpdate)} />
       </td>
       <td className="p-3">
         <InlineText value={(vars.responsavel as string) || ""} onSave={(v) => saveVar("responsavel", v)} placeholder="—" inputClassName="w-24" />
@@ -372,7 +370,7 @@ const LANCHE_DEFS: ColumnDef[] = [
   { label: "Contato", sortKey: "_responsavel", valueExtractor: (r: any) => (r.variables?.responsavel as string) || "" },
   { label: "Telefone", sortKey: "_telefone", valueExtractor: (r: any) => (r.variables?.telefone as string) || "" },
   { label: "Comissão (%)", sortKey: "_comissao", valueExtractor: (r: any) => (r.variables?.comissao as number) || 0 },
-  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: { por_pessoa: "Por pessoa", total: "Total" } },
+  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: pricingTypeLabels },
   { label: "Ponto de Coleta", sortKey: "_pontoColeta", valueExtractor: (r: any) => (r.variables?.pontoColeta as string) || "" },
   { label: "Entrega (R$)", sortKey: "_entrega", valueExtractor: (r: any) => (r.variables?.entrega as number) || 0 },
   { label: "Custo (R$)", sortKey: "cost_price" },
@@ -388,7 +386,7 @@ const GASTRO_DEFS: ColumnDef[] = [
   { label: "Contato", sortKey: "_responsavel", valueExtractor: (r: any) => (r.variables?.responsavel as string) || "" },
   { label: "Telefone", sortKey: "_telefone", valueExtractor: (r: any) => (r.variables?.telefone as string) || "" },
   { label: "Comissão (%)", sortKey: "_comissao", valueExtractor: (r: any) => (r.variables?.comissao as number) || 0 },
-  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: { por_pessoa: "Por pessoa", total: "Total" } },
+  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: pricingTypeLabels },
   { label: "Localização", sortKey: "_localizacao", valueExtractor: (r: any) => (r.variables?.localizacao as string) || "" },
   { label: "Custo (R$)", sortKey: "cost_price" },
   { label: "Venda (R$)", sortKey: "unit_price" },
@@ -403,7 +401,7 @@ const DRONE_DEFS: ColumnDef[] = [
   { label: "Contato", sortKey: "_responsavel", valueExtractor: (r: any) => (r.variables?.responsavel as string) || "" },
   { label: "Telefone", sortKey: "_telefone", valueExtractor: (r: any) => (r.variables?.telefone as string) || "" },
   { label: "Comissão (%)", sortKey: "_comissao", valueExtractor: (r: any) => (r.variables?.comissao as number) || 0 },
-  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "total", labelMap: { por_pessoa: "Por pessoa", total: "Total" } },
+  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "total", labelMap: pricingTypeLabels },
   { label: "Custo (R$)", sortKey: "cost_price" },
   { label: "Venda (R$)", sortKey: "unit_price" },
   { label: "Visibilidade", sortKey: "is_active", labelMap: { true: "Público", false: "Oculto" } },
@@ -417,7 +415,7 @@ const TRANSFER_DEFS: ColumnDef[] = [
   { label: "Contato", sortKey: "_responsavel", valueExtractor: (r: any) => (r.variables?.responsavel as string) || "" },
   { label: "Telefone", sortKey: "_telefone", valueExtractor: (r: any) => (r.variables?.telefone as string) || "" },
   { label: "Comissão (%)", sortKey: "_comissao", valueExtractor: (r: any) => (r.variables?.comissao as number) || 0 },
-  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "total", labelMap: { por_pessoa: "Por pessoa", total: "Total" } },
+  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "total", labelMap: pricingTypeLabels },
   { label: "Limite Pessoas", sortKey: "_limitPeople", valueExtractor: (r: any) => (r.variables?.limitPeople as number) || (r.variables?.limitePessoas as number) || 0 },
   { label: "Custo (R$)", sortKey: "cost_price" },
   { label: "Venda (R$)", sortKey: "unit_price" },
@@ -443,6 +441,7 @@ const subCategories = [
   { key: "drone", label: "Registro Drone" },
   { key: "transfer", label: "Transfer" },
   { key: "especial", label: "Especial" },
+  { key: "extra", label: "Serviço Extra" },
 ];
 
 export default function ServiceTab({
@@ -457,13 +456,14 @@ export default function ServiceTab({
   const droneFilter = useSmartFilters();
   const transferFilter = useSmartFilters();
   const especialFilter = useSmartFilters();
+  const extraFilter = useSmartFilters();
 
   const handleSubChange = (v: string) => {
     setSub(v);
     onSubChange?.(v);
   };
 
-  const defsMap: Record<string, ColumnDef[]> = { lanche: LANCHE_DEFS, gastronomia: GASTRO_DEFS, drone: DRONE_DEFS, transfer: TRANSFER_DEFS, especial: STANDARD_DEFS };
+  const defsMap: Record<string, ColumnDef[]> = { lanche: LANCHE_DEFS, gastronomia: GASTRO_DEFS, drone: DRONE_DEFS, transfer: TRANSFER_DEFS, especial: STANDARD_DEFS, extra: STANDARD_DEFS };
   const getFiltered = (key: string, fs: ReturnType<typeof useSmartFilters>) => fs.applyFilters(
     products.filter((p) => {
       const vars = (p.variables || {}) as Record<string, unknown>;
@@ -558,6 +558,17 @@ export default function ServiceTab({
             products={getFiltered("especial", especialFilter)}
             columnDefs={STANDARD_DEFS}
             filterState={especialFilter}
+            selectedIds={selectedIds} onToggleRow={onToggleRow} onToggleAll={onToggleAll}
+            renderRow={(p) => <StandardServiceRow key={p.id} product={p} onUpdate={onUpdate} onEdit={onEdit} onDelete={onDelete} {...makeRowProps(p)} />}
+            isLoading={isLoading}
+          />
+        )}
+
+        {sub === "extra" && (
+          <ProductTable
+            products={getFiltered("extra", extraFilter)}
+            columnDefs={STANDARD_DEFS}
+            filterState={extraFilter}
             selectedIds={selectedIds} onToggleRow={onToggleRow} onToggleAll={onToggleAll}
             renderRow={(p) => <StandardServiceRow key={p.id} product={p} onUpdate={onUpdate} onEdit={onEdit} onDelete={onDelete} {...makeRowProps(p)} />}
             isLoading={isLoading}

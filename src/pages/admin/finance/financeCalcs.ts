@@ -1,3 +1,6 @@
+import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { accommodationAmounts, normalizeSavedRooms } from "@/lib/accommodationCalcs";
+import { lineTotal, money, moneySum, moneyProduct, proposalDiscount, supplierCommission, operatingProfit } from "@/lib/proposalCalcs";
 import type { Proposal, DayItem, ProposalCost, Guide, Product } from "./useFinanceData";
 import { format, startOfMonth, endOfMonth, subMonths, eachMonthOfInterval, addDays, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -8,34 +11,34 @@ export function calcProposalProfit(
 ) {
   const pItems = items.filter(i => i.proposal_id === p.id);
 
-  // Guide profit: (value - cost) for guide items
-  const guideProfit = pItems
-    .filter(i => i.category === "Diária Guia ATMOS" || i.category === "Guia")
-    .reduce((s, i) => s + (Number(i.value) - Number(i.cost_price)) * (i.quantity || 1), 0);
-
-  // Markup profit: (value - cost) for non-guide, non-waterfall items
-  const markupProfit = pItems
-    .filter(i => i.category !== "Diária Guia ATMOS" && i.category !== "Guia" && i.category !== "Cachoeira / Ingresso" && Number(i.cost_price) > 0)
-    .reduce((s, i) => s + (Number(i.value) - Number(i.cost_price)) * (i.quantity || 1), 0);
-
-  // Commission profit: cost * commission% for non-guide, non-waterfall
-  const commissionProfit = pItems
-    .filter(i => i.category !== "Diária Guia ATMOS" && i.category !== "Guia" && i.category !== "Cachoeira / Ingresso" && Number(i.commission_percent) > 0)
-    .reduce((s, i) => s + Number(i.cost_price) * (i.quantity || 1) * Number(i.commission_percent) / 100, 0);
-
-  // ATMOS service revenue
+  const isGuide = (category: string) => ["Guia ATMOS", "Diária Guia ATMOS", "Guia"].includes(category);
+  const billableItems = pItems.filter(i => i.category !== "Hospedagens");
+  const itemProfit = (i: DayItem) => moneySum(lineTotal(Number(i.value), i.quantity ?? 1), -lineTotal(Number(i.cost_price), i.quantity ?? 1));
+  const guideProfit = billableItems.filter(i => isGuide(i.category)).reduce((s, i) => moneySum(s, itemProfit(i)), 0);
+  const markupProfit = billableItems.filter(i => !isGuide(i.category)).reduce((s, i) => moneySum(s, itemProfit(i)), 0);
+  const commissionProfit = billableItems.reduce((s, i) => moneySum(s, supplierCommission(lineTotal(Number(i.cost_price), i.quantity ?? 1), Number(i.commission_percent || 0))), 0);
   const atmos = p.atmos_service || {};
-  const atmosRevenue = Number(atmos.price_per_person_day || 0) * Number(p.num_people || 1) * Number(p.num_days || 1);
-  const atmosInternalCosts = (atmos.internal_costs || []).reduce((s: number, ic: any) => s + Number(ic.amount || 0), 0);
+  const atmosRevenue = moneyProduct(Number(atmos.price_per_person_day || 0), Number(p.num_people ?? 1), Number(p.num_days ?? 1));
+  const atmosInternalCosts = moneySum(...(atmos.internal_costs || []).map((ic: any) => Number(ic.amount || 0)));
+  const directCosts = moneySum(...costs.filter(c => c.proposal_id === p.id).map(c => Number(c.amount)));
+  let accommodationProfit = 0;
+  let missingAccommodationCommissions = 0;
+  for (const acc of p.proposal_accommodations || []) {
+    if (!acc.is_selected) continue;
+    const amounts = accommodationAmounts(normalizeSavedRooms(acc.rooms), Number(acc.num_nights ?? 0));
+    missingAccommodationCommissions += amounts.missingCommissions;
+    accommodationProfit = moneySum(accommodationProfit, acc.payment_type === "atmos" ? amounts.revenue - amounts.cost : 0, amounts.commission);
+  }
 
-  // Direct costs from proposal_costs
-  const directCosts = costs.filter(c => c.proposal_id === p.id).reduce((s, c) => s + Number(c.amount), 0);
-
-  const profit = guideProfit + markupProfit + commissionProfit + atmosRevenue - atmosInternalCosts - directCosts;
+  const discount = proposalDiscount(Number(p.subtotal || 0), Number(p.discount_percent || 0), Number(p.discount_fixed || 0));
+  // Seller commission is an outgoing commission, separate from supplier commission.
+  const sellerCommission = supplierCommission(Number(p.total), Number(atmos.seller_commission_percent || 0));
+  const profit = operatingProfit(moneySum(guideProfit, markupProfit, atmosRevenue, accommodationProfit), 0, commissionProfit,
+    moneySum(atmosInternalCosts, directCosts, discount, sellerCommission));
   const revenue = Number(p.total);
   const margin = revenue > 0 ? (profit / revenue) * 100 : 0;
 
-  return { revenue, profit, margin, guideProfit, markupProfit, commissionProfit, atmosRevenue, atmosInternalCosts, directCosts };
+  return { revenue, profit, margin, resultIncomplete: missingAccommodationCommissions > 0, missingAccommodationCommissions, guideProfit, markupProfit, commissionProfit, atmosRevenue, atmosInternalCosts, directCosts };
 }
 
 export function getProposalCost(p: Proposal, costs: ProposalCost[], items?: DayItem[]) {
@@ -43,9 +46,9 @@ export function getProposalCost(p: Proposal, costs: ProposalCost[], items?: DayI
     const pf = calcProposalProfit(p, items, costs);
     return pf.revenue - pf.profit; // effective cost = revenue - profit
   }
-  const directCosts = costs.filter(c => c.proposal_id === p.id).reduce((s, c) => s + Number(c.amount), 0);
+  const directCosts = moneySum(...costs.filter(c => c.proposal_id === p.id).map(c => Number(c.amount)));
   const atmos = p.atmos_service || {};
-  const internalCosts = (atmos.internal_costs || []).reduce((s: number, ic: any) => s + Number(ic.amount || 0), 0);
+  const internalCosts = moneySum(...(atmos.internal_costs || []).map((ic: any) => Number(ic.amount || 0)));
   return directCosts + internalCosts;
 }
 
@@ -67,7 +70,7 @@ export function filterProposals(
     if (segment !== "all" && p.segment !== segment) return false;
     return true;
   });
-  const accepted = inRange.filter(p => p.status === "accepted");
+  const accepted = inRange.filter(p => isApprovedProposalStatus(p.status));
   const rejected = inRange.filter(p => p.status === "rejected");
   const acceptedIds = new Set(accepted.map(p => p.id));
   const filteredItems = dayItems.filter(i => acceptedIds.has(i.proposal_id));
@@ -75,11 +78,13 @@ export function filterProposals(
 }
 
 export function calcOverviewKPIs(fd: FilteredData, costs: ProposalCost[]) {
-  let totalRevenue = 0, totalProfit = 0;
+  let totalRevenue = 0, totalProfit = 0, incompleteProposals = 0, missingAccommodationCommissions = 0;
   for (const p of fd.accepted) {
     const pf = calcProposalProfit(p, fd.dayItems, costs);
-    totalRevenue += pf.revenue;
-    totalProfit += pf.profit;
+    totalRevenue = moneySum(totalRevenue, pf.revenue);
+    totalProfit = moneySum(totalProfit, pf.profit);
+    if (pf.resultIncomplete) incompleteProposals++;
+    missingAccommodationCommissions += pf.missingAccommodationCommissions;
   }
   const totalCost = totalRevenue - totalProfit;
   const margin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0;
@@ -92,7 +97,7 @@ export function calcOverviewKPIs(fd: FilteredData, costs: ProposalCost[]) {
   const ticketB2B = b2b.length > 0 ? b2b.reduce((s, p) => s + Number(p.total), 0) / b2b.length : 0;
   const closed = fd.accepted.length + fd.rejected.length;
   const cancelRate = closed > 0 ? (fd.rejected.length / closed) * 100 : 0;
-  return { revenue: totalRevenue, totalCost, profit: totalProfit, margin, roi, clients, avgTicket, ticketB2C, ticketB2B, cancelRate };
+  return { resultIncomplete: incompleteProposals > 0, incompleteProposals, missingAccommodationCommissions, revenue: totalRevenue, totalCost, profit: totalProfit, margin, roi, clients, avgTicket, ticketB2C, ticketB2B, cancelRate };
 }
 
 export function calcMonthlyEvolution(
@@ -110,13 +115,14 @@ export function calcMonthlyEvolution(
       const d = p.created_at.slice(0, 10);
       if (d < ms || d > me) return false;
       if (segment !== "all" && p.segment !== segment) return false;
-      return p.status === "accepted";
+      return isApprovedProposalStatus(p.status);
     });
-    let rev = 0, profit = 0;
+    let rev = 0, profit = 0, incompleteProposals = 0;
     for (const p of mp) {
       const pf = calcProposalProfit(p, dayItems, costs);
-      rev += pf.revenue;
-      profit += pf.profit;
+      rev = moneySum(rev, pf.revenue);
+      profit = moneySum(profit, pf.profit);
+      if (pf.resultIncomplete) incompleteProposals++;
     }
     return {
       name: format(m, "MMM/yy", { locale: ptBR }),
@@ -124,6 +130,7 @@ export function calcMonthlyEvolution(
       custos: rev - profit,
       lucro: profit,
       clientes: mp.length,
+      resultIncomplete: incompleteProposals > 0, incompleteProposals,
     };
   });
 }
@@ -134,29 +141,35 @@ export function calcGuideRanking(
   const guideMap = new Map<string, { name: string; revenue: number; cost: number; count: number; proposalIds: Set<string> }>();
 
   for (const item of fd.dayItems) {
-    if (item.category !== "Guia" || !item.catalog_item_id) continue;
+    if (!["Guia", "Guia ATMOS", "Diária Guia ATMOS"].includes(item.category) || !item.catalog_item_id) continue;
     const guide = guides.find(g => g.id === item.catalog_item_id);
     if (!guide) continue;
     const existing = guideMap.get(guide.id) || { name: guide.name, revenue: 0, cost: 0, count: 0, proposalIds: new Set<string>() };
-    existing.revenue += Number(item.value);
+    existing.cost += lineTotal(Number(item.cost_price), item.quantity ?? 1);
     existing.proposalIds.add(item.proposal_id);
     guideMap.set(guide.id, existing);
   }
 
-  // Calculate guide-specific costs from proposal_day_items value as cost proxy
-  // The "value" in day items for guides IS the cost to the company
+  // Attribute each associated proposal once per guide, with its full cost model.
+  // A proposal with multiple guides appears in each row; rows are not additive.
   const result = Array.from(guideMap.entries()).map(([id, g]) => {
     const proposalRevenues = fd.accepted
       .filter(p => g.proposalIds.has(p.id))
       .reduce((s, p) => s + Number(p.total), 0);
     const count = g.proposalIds.size;
     const avgTicket = count > 0 ? proposalRevenues / count : 0;
-    const profit = proposalRevenues - g.revenue; // revenue to company minus guide cost
+    const results = fd.accepted.filter(p => g.proposalIds.has(p.id))
+      .map(p => calcProposalProfit(p, fd.dayItems, costs));
+    const profit = moneySum(...results.map(p => p.profit));
+    const incompleteProposals = results.filter(p => p.resultIncomplete).length;
+    const missingAccommodationCommissions = results.reduce((sum, p) => sum + p.missingAccommodationCommissions, 0);
     const margin = proposalRevenues > 0 ? (profit / proposalRevenues) * 100 : 0;
-    const roiVal = g.revenue > 0 ? (profit / g.revenue) * 100 : 0;
+    const proposalCost = money(proposalRevenues - profit);
+    const roiVal = proposalCost > 0 ? (profit / proposalCost) * 100 : 0;
     return {
       id, name: g.name, proposals: count, revenue: proposalRevenues,
-      guideCost: g.revenue, profit, margin, roi: roiVal, avgTicket,
+      guideCost: money(g.cost), profit, margin, roi: roiVal, avgTicket,
+      resultIncomplete: incompleteProposals > 0, incompleteProposals, missingAccommodationCommissions,
     };
   });
 
@@ -165,12 +178,12 @@ export function calcGuideRanking(
 
 export function calcCategoryBreakdown(fd: FilteredData) {
   const catMap = new Map<string, { revenue: number; count: number }>();
-  const totalRevenue = fd.dayItems.reduce((s, i) => s + Number(i.value), 0);
+  const totalRevenue = fd.dayItems.reduce((s, i) => s + lineTotal(Number(i.value), i.quantity ?? 1), 0);
 
   for (const item of fd.dayItems) {
     const cat = item.category || "Outros";
     const existing = catMap.get(cat) || { revenue: 0, count: 0 };
-    existing.revenue += Number(item.value);
+    existing.revenue += lineTotal(Number(item.value), item.quantity ?? 1);
     existing.count += 1;
     catMap.set(cat, existing);
   }
@@ -197,7 +210,7 @@ export function calcProductRanking(fd: FilteredData, products: Product[], typeFi
     if (typeFilter !== "all" && cat !== typeFilter && item.category !== typeFilter) continue;
 
     const existing = prodMap.get(key) || { name, category: cat, revenue: 0, count: 0 };
-    existing.revenue += Number(item.value);
+    existing.revenue += lineTotal(Number(item.value), item.quantity ?? 1);
     existing.count += 1;
     prodMap.set(key, existing);
   }
@@ -226,18 +239,26 @@ export function calcCashFlow(transactions: any[], dateFrom: string, dateTo: stri
   });
 }
 
-export function calcCashForecast(transactions: any[]) {
-  const now = new Date();
+/** Open obligations only. Past-due balances are actionable now (week one),
+ * including old pending rows. Future pending/overdue rows retain their due date.
+ * Approval of a proposal is neither a cash transaction nor proof of payment.
+ */
+export function calcCashForecast(transactions: any[], now = new Date()) {
   const today = format(now, "yyyy-MM-dd");
-  const weeks: { name: string; entradas: number; saidas: number }[] = [];
-  for (let i = 0; i < 4; i++) {
-    const ws = format(addDays(startOfWeek(now, { weekStartsOn: 1 }), i * 7), "yyyy-MM-dd");
-    const we = format(addDays(startOfWeek(now, { weekStartsOn: 1 }), i * 7 + 6), "yyyy-MM-dd");
-    const weekIn = transactions.filter((t: any) => (t.type === "receivable" || t.type === "commission_in") && t.status === "pending" && t.due_date >= ws && t.due_date <= we).reduce((s: number, t: any) => s + Number(t.amount), 0);
-    const weekOut = transactions.filter((t: any) => (t.type === "payable" || t.type === "commission_out") && t.status === "pending" && t.due_date >= ws && t.due_date <= we).reduce((s: number, t: any) => s + Number(t.amount), 0);
-    weeks.push({ name: `Sem ${i + 1}`, entradas: weekIn, saidas: weekOut });
-  }
-  return weeks;
+  const start = startOfWeek(now, { weekStartsOn: 1 });
+  return Array.from({ length: 4 }, (_, i) => {
+    const ws = format(addDays(start, i * 7), "yyyy-MM-dd");
+    const we = format(addDays(start, i * 7 + 6), "yyyy-MM-dd");
+    const due = transactions.filter(t => {
+      if (t.status !== "pending" && t.status !== "overdue") return false;
+      if (typeof t.due_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(t.due_date)) return false;
+      if (t.due_date < today) return i === 0;
+      return t.due_date >= ws && t.due_date <= we;
+    });
+    const entradas = moneySum(...due.filter(t => t.type === "receivable" || t.type === "commission_in").map(t => Number(t.amount)));
+    const saidas = moneySum(...due.filter(t => t.type === "payable" || t.type === "commission_out").map(t => Number(t.amount)));
+    return { name: `Sem ${i + 1}`, entradas, saidas };
+  });
 }
 
 export const fmt = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });

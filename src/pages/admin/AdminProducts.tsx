@@ -20,6 +20,8 @@ import {
   getProductRegion, regionLabels
 } from "@/components/admin/products/shared";
 import { ProductTableRow } from "@/components/admin/products/ProductTableRow";
+import { priceTierLabels } from "@/lib/guideTariffs";
+import { GuideTariffsCard } from "@/components/admin/products/GuideTariffsCard";
 import { useRowSelection } from "@/hooks/useRowSelection";
 
 import { exportProductsToExcel, importProductsFromExcel } from "@/lib/excelUtils";
@@ -250,6 +252,8 @@ export default function AdminProducts() {
           tax_rate: "variables->fiscal_tax_rate",
           pricing_type: "variables->pricingType",
           limit_pax: "variables->limitPeople",
+          price_tier: "variables->priceTier",
+          guide_limit: "variables->guideLimit",
         };
         
         return {
@@ -270,13 +274,15 @@ export default function AdminProducts() {
               tax_rate: "fiscal_tax_rate",
               cnpj: "fiscal_cnpj",
               pricing_type: "pricingType",
-              limit_pax: "limitPeople"
+              limit_pax: "limitPeople",
+              price_tier: "priceTier",
+              guide_limit: "guideLimit",
             };
             const vKey = varMap[key] || key;
             const val = v[vKey] !== undefined ? v[vKey] : (p[vKey] !== undefined ? p[vKey] : p[key]);
             return val;
           },
-          labelMap: key === "region" ? regionLabels : (key === "status" ? { true: "Público", false: "Oculto" } : undefined),
+          labelMap: key === "region" ? regionLabels : key === "price_tier" ? priceTierLabels : (key === "status" ? { true: "Público", false: "Oculto" } : undefined),
         };
       }),
       { label: "Ações" }
@@ -361,6 +367,7 @@ export default function AdminProducts() {
           />
 
           <div className="flex-1 py-6">
+            {activeTab === "waterfall" && <GuideTariffsCard />}
             <ProductTable
               products={filteredProducts}
               columnDefs={columns}

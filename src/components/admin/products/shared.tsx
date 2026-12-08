@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { SmartTh, useSmartFilters, type SmartFilterState } from "@/components/admin/SmartTableHead";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
+import { toast } from "sonner";
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -31,7 +33,41 @@ export type Supplier = {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  // Dados fiscais (decisão #7). NULL = a verificar.
+  person_type?: "PF" | "PJ" | null;
+  legal_name?: string | null;
+  cpf?: string | null;
+  city?: string | null;
+  fiscal_address?: string | null;
+  issues_invoice?: boolean | null;
+  tax_regime?: "simples" | "mei" | "regular" | null;
+  document_required?: boolean | null;
+  /** Calculado no banco: CPF/CNPJ do titular da conta ≠ do fornecedor. */
+  bank_third_party?: boolean | null;
 };
+
+/** Dados bancários do fornecedor: tabela própria, só administrador completo lê e grava. */
+export type SupplierBankAccount = {
+  supplier_id: string;
+  holder_name: string | null;
+  holder_document: string | null;
+  bank_name: string | null;
+  bank_agency: string | null;
+  bank_account: string | null;
+  account_kind: string | null;
+  pix_key_type: string | null;
+  pix_key: string | null;
+};
+
+const docDigits = (v?: string | null) => (v ?? "").replace(/\D/g, "");
+
+/** Mesmo critério do banco: sem documento do titular ou do fornecedor → null (a verificar). */
+export function isThirdPartyAccount(cpf?: string | null, cnpj?: string | null, holderDocument?: string | null): boolean | null {
+  const holder = docDigits(holderDocument);
+  const own = [docDigits(cpf), docDigits(cnpj)].filter(Boolean);
+  if (!holder || own.length === 0) return null;
+  return !own.includes(holder);
+}
 
 export type ProductVariation = {
   id: string;
@@ -42,6 +78,8 @@ export type ProductVariation = {
   is_active: boolean;
   media: string[];
   supplier_id?: string | null;
+  /** Tarifa para (§5.14 1.2): casa a variação com a composição do grupo. Vazio = a verificar. */
+  audience?: "adult" | "child_6_12" | "senior_60" | null;
 };
 
 export type Product = {
@@ -66,6 +104,7 @@ export type Product = {
 
 export type UpdatePayload = {
   id: string;
+  supplier_id?: string | null;
   unit_price?: number;
   cost_price?: number;
   is_active?: boolean;
@@ -126,6 +165,16 @@ export const serviceTypeLabels: Record<string, string> = {
   drone: "Registro Drone",
   transfer: "Transfer",
   especial: "Especial",
+  extra: "Serviço Extra",
+};
+
+// "Como cobrar" (§5.14 item 2.1, decisão #10): define a quantidade da linha na proposta.
+// "total" é o antigo "Valor total" = por grupo.
+export const pricingTypeLabels: Record<string, string> = {
+  por_pessoa: "Por pessoa",
+  total: "Por grupo",
+  por_dia: "Por dia",
+  por_pessoa_dia: "Por pessoa/dia",
 };
 
 // Tipos que têm tabs dedicadas com componentes específicos
@@ -139,7 +188,7 @@ export type ColumnKey =
   | "difficulty" | "comissao" | "instagram" | "site" | "capacity" 
   | "rooms" | "notes" | "duration" | "seasonality" | "distance_trail" 
   | "distance_car" | "cnpj" | "tax_rate" | "seo_slug" | "seo_title" | "id"
-  | "pricing_type" | "limit_pax";
+  | "pricing_type" | "limit_pax" | "price_tier" | "guide_limit";
 
 export interface ColumnInfo {
   key: ColumnKey;
@@ -179,6 +228,8 @@ export const ALL_COLUMNS: ColumnInfo[] = [
   { key: "seo_title", label: "Meta Title", defaultVisible: false },
   { key: "pricing_type", label: "Lógica Cobrança", defaultVisible: false },
   { key: "limit_pax", label: "Limite Pax", defaultVisible: false },
+  { key: "price_tier", label: "Faixa do guia", defaultVisible: true },
+  { key: "guide_limit", label: "Limite/guia", defaultVisible: true },
   { key: "id", label: "ID", defaultVisible: false },
 ];
 
@@ -189,7 +240,7 @@ export const COMMON_COLUMNS: ColumnKey[] = [
 ];
 
 export const TYPE_RELEVANT_COLUMNS: Record<string, ColumnKey[]> = {
-  waterfall: ["region", "difficulty", "distance_trail", "distance_car"],
+  waterfall: ["region", "difficulty", "price_tier", "guide_limit", "distance_trail", "distance_car"],
   experience: ["region", "empresa", "responsavel", "telefone", "instagram", "comissao", "duration", "seasonality"],
   service: ["region", "empresa", "responsavel", "telefone", "comissao"],
   accommodation: ["region", "responsavel", "telefone", "instagram", "site", "comissao", "capacity", "rooms", "notes"],
@@ -261,7 +312,8 @@ export type FieldDef = {
 export const typeFields: Record<string, FieldDef[]> = {
   waterfall: [
     { key: "region", label: "Região", type: "select", options: regionLabels },
-    { key: "priceTier", label: "Nível Preço", type: "select", options: { economico: "Econômico", intermediario: "Intermediário", elevado: "Elevado" } },
+    { key: "priceTier", label: "Faixa do guia", type: "select", options: { economico: "Econômico", intermediario: "Intermediário", complexo: "Complexo", premium: "Premium" } },
+    { key: "guideLimit", label: "Limite de pessoas por guia", type: "number" },
     { key: "difficulty", label: "Dificuldade", type: "select", options: difficultyLabels },
     { key: "requiresGuide", label: "Guia Obrigatório", type: "select", options: { true: "Sim", false: "Não" } },
     { key: "requires4x4", label: "Necessário 4x4", type: "select", options: { true: "Sim", false: "Não" } },
@@ -287,6 +339,11 @@ export const typeFields: Record<string, FieldDef[]> = {
     { key: "comissao", label: "Comissão (%)", type: "percent" },
   ],
   accommodation: [
+    { key: "public_instagram", label: "Instagram público", type: "text", helpText: "Contato autorizado para aparecer no site. Deixe vazio para ocultar." },
+    { key: "public_website", label: "Site público", type: "text", helpText: "Contato autorizado para aparecer no site. Deixe vazio para ocultar." },
+    { key: "public_bookingUrl", label: "Link de reserva público", type: "text", helpText: "Contato autorizado para aparecer no site. Deixe vazio para ocultar." },
+    { key: "public_phone", label: "Telefone público", type: "text", helpText: "Contato autorizado para aparecer no site. Deixe vazio para ocultar." },
+    { key: "public_email", label: "E-mail público", type: "text", helpText: "Contato autorizado para aparecer no site. Deixe vazio para ocultar." },
     { key: "region", label: "Região", type: "select", options: regionLabels },
     { key: "responsavel", label: "Responsável", type: "text" },
     { key: "telefone", label: "Telefone", type: "text" },
@@ -357,7 +414,7 @@ export const seasonalityLabels: Record<string, string> = {
 };
 
 export const PRICING_TYPE_FIELDS: FieldDef[] = [
-  { key: "pricingType", label: "Tipo de Preço", type: "select", options: { por_pessoa: "Por Pessoa", total: "Valor Total" } },
+  { key: "pricingType", label: "Tipo de Preço", type: "select", options: pricingTypeLabels },
   { key: "limitPeople", label: "Limite de Pessoas", type: "number" },
 ];
 
@@ -809,10 +866,15 @@ export function useSuppliers() {
 export function SupplierCombobox({
   supplierId,
   supplierName,
+  productId,
   onSelect,
 }: {
   supplierId?: string | null;
   supplierName?: string;
+  /** When provided, creating or picking a supplier here also records it as an
+   * alternative for this product (product_suppliers), atomically via the
+   * finance-api, instead of leaving an orphaned supplier row (FIN-02/FIN-03). */
+  productId?: string | null;
   onSelect: (supplier: Supplier | null) => void;
 }) {
   const { data: suppliers = [] } = useSuppliers();
@@ -821,6 +883,10 @@ export function SupplierCombobox({
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const invalidateProductSuppliers = () => {
+    if (productId) qc.invalidateQueries({ queryKey: ["product-suppliers", productId] });
+  };
 
   const current = supplierId ? suppliers.find((s) => s.id === supplierId) : null;
   const displayName = current?.name || supplierName || "";
@@ -832,13 +898,43 @@ export function SupplierCombobox({
   const handleCreate = async () => {
     if (!search.trim()) return;
     setCreating(true);
-    const { data, error } = await supabase.from("suppliers").insert([{ name: search.trim() }]).select().single();
-    setCreating(false);
-    if (error) return;
-    qc.invalidateQueries({ queryKey: ["admin-suppliers"] });
-    onSelect(data as Supplier);
+    try {
+      if (productId) {
+        const linked = await financeApiCommand<{ supplier_id: string }>("/suppliers/with-product-link", {
+          product_id: productId,
+          supplier: { name: search.trim() },
+        });
+        qc.invalidateQueries({ queryKey: ["admin-suppliers"] });
+        invalidateProductSuppliers();
+        onSelect({ id: linked.supplier_id, name: search.trim() } as Supplier);
+      } else {
+        // No product in context yet (e.g. a product still being created): fall
+        // back to a bare supplier row; the link is created once the product saves.
+        const { data, error } = await supabase.from("suppliers").insert([{ name: search.trim() }]).select().single();
+        if (error) return;
+        qc.invalidateQueries({ queryKey: ["admin-suppliers"] });
+        onSelect(data as Supplier);
+      }
+      setOpen(false);
+      setSearch("");
+    } catch (err) {
+      toast.error(err instanceof FinanceApiException ? err.message : "Não foi possível cadastrar o fornecedor.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleSelectExisting = async (s: Supplier) => {
+    onSelect(s);
     setOpen(false);
     setSearch("");
+    if (!productId) return;
+    try {
+      await financeApiCommand("/suppliers/with-product-link", { product_id: productId, supplier_id: s.id });
+      invalidateProductSuppliers();
+    } catch (err) {
+      toast.error(err instanceof FinanceApiException ? err.message : "Não foi possível vincular o fornecedor ao produto.");
+    }
   };
 
   return (
@@ -869,7 +965,7 @@ export function SupplierCombobox({
             <button
               key={s.id}
               className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-all flex flex-col gap-0.5 ${s.id === supplierId ? "bg-admin-primary text-white font-bold" : "hover:bg-admin-muted text-admin-primary font-semibold"}`}
-              onClick={() => { onSelect(s); setOpen(false); setSearch(""); }}
+              onClick={() => handleSelectExisting(s)}
             >
               <span className="truncate">{s.name}</span>
               {s.contact_name && (

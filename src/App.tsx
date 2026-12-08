@@ -10,6 +10,7 @@ import { WishlistProvider } from "./contexts/WishlistContext";
 
 import { RouteTracker } from "./components/RouteTracker";
 import { CookieConsent } from "./components/ui/CookieConsent";
+import MaintenanceGate from "./components/MaintenanceGate";
 
 import { lazy, Suspense } from "react";
 
@@ -59,12 +60,17 @@ const AdminMeetingCalendar = lazy(() => import("./pages/admin/AdminMeetingCalend
 const AdminFinanceDashboard = lazy(() => import("./pages/admin/AdminFinanceDashboard"));
 const AdminFinanceReceitas = lazy(() => import("./pages/admin/AdminFinanceReceitas"));
 const AdminFinanceDespesas = lazy(() => import("./pages/admin/AdminFinanceDespesas"));
-const AdminFinanceContasReceber = lazy(() => import("./pages/admin/AdminFinanceContasReceber"));
-const AdminFinanceContasPagar = lazy(() => import("./pages/admin/AdminFinanceContasPagar"));
+const AdminFinanceContas = lazy(() => import("./pages/admin/AdminFinanceContas"));
 const AdminFinanceLucroMargem = lazy(() => import("./pages/admin/AdminFinanceLucroMargem"));
 const AdminFinanceFluxoCaixa = lazy(() => import("./pages/admin/AdminFinanceFluxoCaixa"));
-const AdminFinanceReports = lazy(() => import("./pages/admin/AdminFinanceReports"));
+const AdminFinancePainel = lazy(() => import("./pages/admin/AdminFinancePainel"));
+const AdminFinanceRelatorios = lazy(() => import("./pages/admin/AdminFinanceRelatorios"));
+const AdminFinanceMeusProjetos = lazy(() => import("./pages/admin/AdminFinanceMeusProjetos"));
+const AdminFinanceConciliacao = lazy(() => import("./pages/admin/AdminFinanceConciliacao"));
 const AdminFinanceConfig = lazy(() => import("./pages/admin/AdminFinanceConfig"));
+const AdminFinanceProjetos = lazy(() => import("./pages/admin/AdminFinanceProjetos"));
+const AdminFinancePendencias = lazy(() => import("./pages/admin/AdminFinancePendencias"));
+const AdminFinanceDocumentos = lazy(() => import("./pages/admin/AdminFinanceDocumentos"));
 
 // Guide Pages - Lazy Loaded
 const GuideLayout = lazy(() => import("./pages/guide/GuideLayout"));
@@ -109,6 +115,7 @@ const App = () => (
               <RouteTracker />
               <Toaster />
               <Sonner />
+              <MaintenanceGate>
               <Suspense fallback={<div className="h-screen w-screen bg-[#FAF9F6]" />}>
                 <Routes>
                   {/* Public Home */}
@@ -163,14 +170,21 @@ const App = () => (
                     <Route path="b2b/templates" element={<AdminTemplates />} />
                     <Route path="b2b/reunioes" element={<AdminMeetingCalendar />} />
                     
+                    <Route path="financeiro" element={<Navigate to="/admin/financeiro/painel" replace />} />
+                    <Route path="financeiro/painel" element={<AdminFinancePainel />} />
                     <Route path="financeiro/dashboard" element={<AdminFinanceDashboard />} />
                     <Route path="financeiro/receitas" element={<AdminFinanceReceitas />} />
                     <Route path="financeiro/despesas" element={<AdminFinanceDespesas />} />
-                    <Route path="financeiro/contas-receber" element={<AdminFinanceContasReceber />} />
-                    <Route path="financeiro/contas-pagar" element={<AdminFinanceContasPagar />} />
+                    <Route path="financeiro/contas-receber" element={<AdminFinanceContas initialTab="receivable" />} />
+                    <Route path="financeiro/contas-pagar" element={<AdminFinanceContas initialTab="payable" />} />
                     <Route path="financeiro/lucro-margem" element={<AdminFinanceLucroMargem />} />
                     <Route path="financeiro/fluxo-caixa" element={<AdminFinanceFluxoCaixa />} />
-                    <Route path="financeiro/relatorios" element={<AdminFinanceReports />} />
+                    <Route path="financeiro/relatorios" element={<AdminFinanceRelatorios />} />
+                    <Route path="financeiro/meus-projetos" element={<AdminFinanceMeusProjetos />} />
+                    <Route path="financeiro/projetos" element={<AdminFinanceProjetos />} />
+                    <Route path="financeiro/pendencias" element={<AdminFinancePendencias />} />
+                    <Route path="financeiro/documentos" element={<AdminFinanceDocumentos />} />
+                    <Route path="financeiro/conciliacao" element={<AdminFinanceConciliacao />} />
                     <Route path="financeiro/configuracoes" element={<AdminFinanceConfig />} />
                     <Route path="configuracoes" element={<AdminSettings />} />
                     <Route path="metas" element={<AdminGoals />} />
@@ -189,6 +203,7 @@ const App = () => (
                   <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>
+              </MaintenanceGate>
             </TooltipProvider>
           </WishlistProvider>
         </BrowserRouter>

@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { 
   InlinePrice, InlineText, InlineNumber, InlineSelect,
-  getProductRegion, getProductSubcategory, regionLabels, difficultyLabels, seasonalityLabels 
+  getProductRegion, getProductSubcategory, regionLabels, difficultyLabels, seasonalityLabels ,
+  pricingTypeLabels,
 } from "./shared";
 import { type Product, type ColumnKey, type UpdatePayload } from "./shared";
+import { priceTierLabels } from "@/lib/guideTariffs";
 
 interface ProductTableRowProps {
   product: Product;
@@ -135,6 +137,17 @@ export function ProductTableRow({
             onSave={(v) => onUpdateVariables(p.id, { difficulty: v })} 
           />
         );
+      case "price_tier":
+        // Etapa 2.4 (§5.14 2.4): faixa da tabela de tarifas de guia; vazio = a verificar.
+        return (
+          <InlineSelect
+            value={vars.priceTier && vars.priceTier in priceTierLabels ? vars.priceTier : "none"}
+            options={{ none: "A verificar", ...priceTierLabels }}
+            onSave={(v) => onUpdateVariables(p.id, { priceTier: v === "none" ? null : v })}
+          />
+        );
+      case "guide_limit":
+        return <InlineNumber value={vars.guideLimit || 0} onSave={(v) => onUpdateVariables(p.id, { guideLimit: v > 0 ? v : null })} suffix=" pax" />;
       case "duration":
         return <InlineText value={vars.duracao || ""} onSave={(v) => onUpdateVariables(p.id, { duracao: v })} />;
       case "seasonality":
@@ -163,7 +176,7 @@ export function ProductTableRow({
         return (
           <InlineSelect 
             value={vars.pricingType || "por_pessoa"} 
-            options={{ por_pessoa: "Por Pessoa", total: "Valor Total" }} 
+            options={pricingTypeLabels} 
             onSave={(v) => onUpdateVariables(p.id, { pricingType: v })} 
           />
         );

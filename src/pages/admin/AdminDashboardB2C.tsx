@@ -1,7 +1,8 @@
+import { isApprovedProposalStatus } from "@/lib/proposalStatus";
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { isAfter, subDays, subMonths, startOfMonth, endOfMonth, format, differenceInDays, addDays } from "date-fns";
+import { isBefore, isAfter, subDays, subMonths, startOfMonth, endOfMonth, format, differenceInDays, addDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Instagram, Globe, MessageCircle, UserPlus, Users, RotateCcw, BarChart3, Filter, AlertCircle, TrendingUp, DollarSign, Target, Clock, ArrowRight, CalendarIcon as CalIcon } from "lucide-react";
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
@@ -126,7 +127,7 @@ export default function AdminDashboardB2C() {
     const closed = closedStage ? filteredProspects.filter(p => p.stage_id === closedStage.id).length : 0;
     const convRate = total > 0 ? Math.round((closed / total) * 100) : 0;
 
-    const acceptedProposals = filteredProposals.filter(p => (p.status as string) === "accepted");
+    const acceptedProposals = filteredProposals.filter(p => isApprovedProposalStatus(p.status));
     const revenue = acceptedProposals.reduce((s, p) => s + Number(p.total ?? 0), 0);
     const avgTicket = acceptedProposals.length > 0 ? revenue / acceptedProposals.length : 0;
 
@@ -142,7 +143,7 @@ export default function AdminDashboardB2C() {
     );
     const goalTotal = monthGoals.reduce((s, g) => s + Number(g.goal_amount ?? 0), 0);
     const monthRevenue = proposals
-      .filter(p => (p.status as string) === "accepted" && isAfter(new Date(p.created_at as string), monthStart))
+      .filter(p => isApprovedProposalStatus(p.status) && isAfter(new Date(p.created_at as string), monthStart))
       .reduce((s, p) => s + Number(p.total ?? 0), 0);
     const goalPct = goalTotal > 0 ? Math.min(100, Math.round((monthRevenue / goalTotal) * 100)) : 0;
 
@@ -169,7 +170,7 @@ export default function AdminDashboardB2C() {
         }).length,
         aceitas: proposals.filter(p => {
           const c = new Date(p.created_at as string);
-          return c >= ms && c <= me && (p.status as string) === "accepted";
+          return c >= ms && c <= me && isApprovedProposalStatus(p.status);
         }).length,
       });
     }
@@ -201,7 +202,7 @@ export default function AdminDashboardB2C() {
       const src = ((prosp.source as string) ?? "outro").toLowerCase();
       const cur = map.get(src) || { prospects: 0, proposals: 0, accepted: 0, revenue: 0 };
       cur.proposals++;
-      if ((pr.status as string) === "accepted") {
+      if (isApprovedProposalStatus(pr.status)) {
         cur.accepted++;
         cur.revenue += Number(pr.total ?? 0);
       }
@@ -221,7 +222,7 @@ export default function AdminDashboardB2C() {
   // Top clients
   const topClients = useMemo(() => {
     const map = new Map<string, { name: string; count: number; revenue: number }>();
-    filteredProposals.filter(p => (p.status as string) === "accepted").forEach(pr => {
+    filteredProposals.filter(p => isApprovedProposalStatus(p.status)).forEach(pr => {
       const prosp = prospects.find(p => p.id === pr.prospect_id);
       if (!prosp) return;
       const id = prosp.id as string;
@@ -238,7 +239,7 @@ export default function AdminDashboardB2C() {
     return sellers.map((s: Seller) => {
       const sp = filteredProspects.filter(p => p.seller_id === s.id);
       const spr = filteredProposals.filter(p => p.seller_id === s.id);
-      const accepted = spr.filter(p => (p.status as string) === "accepted");
+      const accepted = spr.filter(p => isApprovedProposalStatus(p.status));
       const revenue = accepted.reduce((sum, p) => sum + Number(p.total ?? 0), 0);
       return {
         name: s.name as string,
@@ -270,7 +271,7 @@ export default function AdminDashboardB2C() {
       month: format(new Date(2024, i, 1), "MMM", { locale: ptBR }),
       viagens: 0,
     }));
-    proposals.filter(p => (p.status as string) === "accepted" && p.start_date).forEach(p => {
+    proposals.filter(p => isApprovedProposalStatus(p.status) && p.start_date).forEach(p => {
       const m = new Date(p.start_date as string).getMonth();
       months[m].viagens++;
     });
@@ -279,7 +280,7 @@ export default function AdminDashboardB2C() {
 
   // Avg conversion time
   const avgConvDays = useMemo(() => {
-    const accepted = proposals.filter(p => (p.status as string) === "accepted" && p.prospect_id);
+    const accepted = proposals.filter(p => isApprovedProposalStatus(p.status) && p.prospect_id);
     if (accepted.length === 0) return 0;
     let totalDays = 0;
     let count = 0;
@@ -384,7 +385,7 @@ export default function AdminDashboardB2C() {
           { title: "Total Prospects", value: kpis.total, icon: Users, color: "text-admin-primary", bg: "bg-admin-primary/10" },
           { title: "Aguardando", value: kpis.awaiting, icon: AlertCircle, color: "text-destructive", bg: "bg-destructive/10" },
           { title: "Conversão", value: `${kpis.convRate}%`, icon: TrendingUp, color: "text-emerald-600", bg: "bg-emerald-600/10" },
-          { title: "Receita", value: fmt(kpis.revenue), icon: DollarSign, color: "text-admin-primary", bg: "bg-admin-primary/10", small: true },
+          { title: "Valor aprovado", value: fmt(kpis.revenue), icon: DollarSign, color: "text-admin-primary", bg: "bg-admin-primary/10", small: true },
           { title: "Ticket Médio", value: fmt(kpis.avgTicket), icon: BarChart3, color: "text-blue-600", bg: "bg-blue-600/10", small: true },
           { title: "Meta Mensal", value: `${kpis.goalPct}%`, icon: Target, color: "text-orange-600", bg: "bg-orange-600/10", progress: kpis.goalPct },
         ].map(card => {
@@ -431,8 +432,8 @@ export default function AdminDashboardB2C() {
                 <XAxis dataKey="month" tick={{ fontSize: 10, fontWeight: 'bold' }} axisLine={false} tickLine={false} className="fill-muted-foreground/40" />
                 <YAxis tick={{ fontSize: 10, fontWeight: 'bold' }} axisLine={false} tickLine={false} className="fill-muted-foreground/40" />
                 <Tooltip
-                  cursor={{ fill: 'rgba(var(--admin-primary), 0.03)' }}
-                  contentStyle={{ background: "rgba(255, 255, 255, 0.9)", backdropFilter: "blur(8px)", border: "1px solid rgba(var(--admin-border), 0.4)", borderRadius: 16, fontSize: 11, fontWeight: 'bold' }}
+                  cursor={{ fill: 'hsl(var(--admin-primary) / 0.03)' }}
+                  contentStyle={{ background: "rgba(255, 255, 255, 0.9)", backdropFilter: "blur(8px)", border: "1px solid hsl(var(--admin-border) / 0.4)", borderRadius: 16, fontSize: 11, fontWeight: 'bold' }}
                 />
                 <Bar dataKey="prospects" name="Prospects" fill="hsl(var(--admin-primary))" radius={[6, 6, 0, 0]} />
                 <Bar dataKey="propostas" name="Propostas" fill="#F59E0B" radius={[6, 6, 0, 0]} />
@@ -503,7 +504,7 @@ export default function AdminDashboardB2C() {
                   {sourceDonut.map((d, i) => <Cell key={i} fill={d.color} />)}
                 </Pie>
                 <Tooltip 
-                  contentStyle={{ background: "rgba(255, 255, 255, 0.9)", backdropFilter: "blur(8px)", border: "1px solid rgba(var(--admin-border), 0.4)", borderRadius: 16, fontSize: 11, fontWeight: 'bold' }}
+                  contentStyle={{ background: "rgba(255, 255, 255, 0.9)", backdropFilter: "blur(8px)", border: "1px solid hsl(var(--admin-border) / 0.4)", borderRadius: 16, fontSize: 11, fontWeight: 'bold' }}
                 />
               </PieChart>
             </ResponsiveContainer>

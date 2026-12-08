@@ -372,6 +372,10 @@ export type Database = {
       }
       financial_transactions: {
         Row: {
+          source_key: string | null
+          supplier_id: string | null
+          invoice_number: string | null
+          competence_date: string | null
           account_id: string | null
           amount: number
           bank_account_id: string | null
@@ -395,6 +399,10 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          source_key?: string | null
+          supplier_id?: string | null
+          invoice_number?: string | null
+          competence_date?: string | null
           account_id?: string | null
           amount?: number
           bank_account_id?: string | null
@@ -418,6 +426,10 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          source_key?: string | null
+          supplier_id?: string | null
+          invoice_number?: string | null
+          competence_date?: string | null
           account_id?: string | null
           amount?: number
           bank_account_id?: string | null
@@ -441,6 +453,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "financial_transactions_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "financial_transactions_account_id_fkey"
             columns: ["account_id"]
@@ -1355,6 +1374,7 @@ export type Database = {
           segment: string
           seller_id: string | null
           share_token: string | null
+          show_price_breakdown: boolean
           slug: string | null
           start_date: string | null
           status: string
@@ -1388,6 +1408,7 @@ export type Database = {
           segment?: string
           seller_id?: string | null
           share_token?: string | null
+          show_price_breakdown?: boolean
           slug?: string | null
           start_date?: string | null
           status?: string
@@ -1421,6 +1442,7 @@ export type Database = {
           segment?: string
           seller_id?: string | null
           share_token?: string | null
+          show_price_breakdown?: boolean
           slug?: string | null
           start_date?: string | null
           status?: string
@@ -1492,9 +1514,11 @@ export type Database = {
       }
       prospects: {
         Row: {
+          fiscal_address: string | null
           annual_volume: number | null
           birth_date: string | null
           brazil_destinations: string | null
+          city: string | null
           commission_rate: number | null
           company_name: string | null
           company_segment: string | null
@@ -1534,9 +1558,11 @@ export type Database = {
           website: string | null
         }
         Insert: {
+          fiscal_address?: string | null
           annual_volume?: number | null
           birth_date?: string | null
           brazil_destinations?: string | null
+          city?: string | null
           commission_rate?: number | null
           company_name?: string | null
           company_segment?: string | null
@@ -1576,9 +1602,11 @@ export type Database = {
           website?: string | null
         }
         Update: {
+          fiscal_address?: string | null
           annual_volume?: number | null
           birth_date?: string | null
           brazil_destinations?: string | null
+          city?: string | null
           commission_rate?: number | null
           company_name?: string | null
           company_segment?: string | null
@@ -1641,6 +1669,7 @@ export type Database = {
           id: string
           items: Json | null
           language: string | null
+          original_answers: Json | null
           status: string
           user_email: string | null
           user_id: string | null
@@ -1653,6 +1682,7 @@ export type Database = {
           id?: string
           items?: Json | null
           language?: string | null
+          original_answers?: Json | null
           status?: string
           user_email?: string | null
           user_id?: string | null
@@ -1665,6 +1695,7 @@ export type Database = {
           id?: string
           items?: Json | null
           language?: string | null
+          original_answers?: Json | null
           status?: string
           user_email?: string | null
           user_id?: string | null
@@ -1911,6 +1942,19 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_my_published_proposal_link: { Args: Record<PropertyKey, never>; Returns: Json }
+      save_public_proposal_edits: { Args: { p_proposal_id: string; p_days: Json; p_items: Json }; Returns: boolean }
+      get_public_products: { Args: { p_type?: string | null }; Returns: Json }
+      save_proposal_bundle: {
+        Args: { p_id: string | null; p_proposal: Json; p_items: Json; p_costs: Json; p_days: Json; p_accommodations: Json; p_commissions: Json }
+        Returns: Json
+
+      }
+      get_public_proposal: { Args: { p_token: string }; Returns: Json }
+      submit_proposal_feedback: {
+        Args: { p_content: string; p_proposal_id: string; p_share_token: string; p_type: string }
+        Returns: boolean
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
+import "@/styles/proposal-public.css";
 import { useAuth } from "@/contexts/AuthContext";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -7,16 +8,22 @@ import { storageUrl, optimizedUrl, IMAGE_PRESETS } from "@/lib/storage";
 import { fetchStorageImages } from "@/hooks/useStorageImages";
 import { getDayImage } from "@/components/itineraries/dayImages";
 import { trackProposalView } from "@/lib/analytics";
+import { parsePublicProposal, canShowPriceBreakdown, type PublicProposal } from "@/lib/publicProposal";
+import { isProposalExpired } from "@/lib/dateRules";
+import { buildProposalEditsPayload, resolveItemDescription } from "@/lib/proposalEdits";
+import { createLatestRequestGuard } from "@/lib/requestGuard";
+import { mountClicksignWidget } from "@/lib/clicksignWidget";
 import {
   Check, MapPin, Users, CalendarDays,
   Sunrise, Mountain, Compass, Sparkles, Leaf, MessageCircle,
   ChevronLeft, ChevronRight, ChevronDown, Home, Car, Footprints, Truck,
-  Pencil, Save, Globe, Link, FileSignature, GripVertical,
+  Pencil, Save, Globe, Link, FileSignature, GripVertical, Eye, EyeOff,
 } from "lucide-react";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
 /* dnd-kit reordering */
 const logoAtmos = optimizedUrl("home/logo-atmos.png", IMAGE_PRESETS.card);
@@ -26,23 +33,10 @@ const leafTexture = optimizedUrl("proposta-visual-cliente/leaf-texture - horizon
 const leafTextureAlt = optimizedUrl("proposta-visual-cliente/leaf-texture.jpg", IMAGE_PRESETS.large);
 
 
-/* ───── types ───── */
-type Proposal = {
-  id: string; title: string; status: string; notes: string | null;
-  num_people: number; num_days: number; start_date: string | null; end_date: string | null;
-  subtotal: number; discount_percent: number; discount_fixed: number; tax_percent: number; total: number;
-  valid_until: string | null; language: string; published_at: string | null;
-  share_token?: string | null;
-  prospects?: { name: string; email: string | null } | null;
-  sellers?: { name: string; phone: string | null } | null;
-  atmos_service?: { price_per_person_day: number; description: string; internal_costs?: any[]; num_courtesies?: number } | null;
-  payment_terms?: { installments: { label: string; percent: number; due_rule: string }[] } | null;
-  contract_url?: string | null;
-  proposal_accommodations?: any[];
-  proposal_costs?: any[];
-  proposal_days?: any[];
-  proposal_day_items?: any[];
-};
+/* ───── types ─────
+ * Proposal is the RPC-shaped public projection (see src/lib/publicProposal.ts);
+ * this page never queries proposals/proposal_day_items/etc. directly. */
+type Proposal = PublicProposal;
 type DayItem = {
   id?: string;
   day_number: number; day_label: string; category: string;
@@ -291,6 +285,7 @@ function SortableDayItemWrapper({ id, children }: { id: string; children: React.
 export default function ProposalPublic() {
   const { token } = useParams<{ token: string }>();
   const { user } = useAuth();
+  const { toast } = useToast();
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [items, setItems] = useState<DayItem[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -299,6 +294,8 @@ export default function ProposalPublic() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const [editMode, setEditMode] = useState(false);
   const [editLabels, setEditLabels] = useState<Record<number, string>>({});
   const [editObservations, setEditObservations] = useState<Record<number, string>>({});
@@ -308,7 +305,9 @@ export default function ProposalPublic() {
   const [savingContract, setSavingContract] = useState(false);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [togglingBreakdown, setTogglingBreakdown] = useState(false);
   const proposalIdRef = useRef<string | null>(null);
+  const requestGuardRef = useRef(createLatestRequestGuard());
   const [contractDialogOpen, setContractDialogOpen] = useState(false);
   const [contractUrlInput, setContractUrlInput] = useState("");
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -323,69 +322,100 @@ export default function ProposalPublic() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  // Check admin status
+  // Check admin status. Guarded against stale/out-of-order responses (e.g.
+  // user A's check resolves after logout/switch to user B) and always sets
+  // isAdmin explicitly either way -- a previous `true` must not survive a
+  // false/error response for the new user.
   useEffect(() => {
+    let cancelled = false;
     if (!user) { setIsAdmin(false); return; }
     (async () => {
-      const { data: roleOk } = await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" });
-      if (roleOk) {
+      const { data: roleOk, error } = await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" });
+      if (cancelled) return;
+      if (!error && roleOk) {
         setIsAdmin(true);
         if (searchParams.get("edit") === "1") setEditMode(true);
+      } else {
+        setIsAdmin(false);
       }
     })();
-  }, [user, searchParams]);
+    return () => { cancelled = true; };
+    // Also re-runs on token change: navigating to a different proposal
+    // shouldn't leave a previous token's admin check standing in for the
+    // new one (see the token effect below, which clears isAdmin
+    // synchronously the moment the token changes -- this re-establishes it
+    // once freshly verified).
+  }, [user, searchParams, token]);
 
   useEffect(() => {
-    if (!token) return;
-    (async () => {
-      // 1. Try fetching by slug (standard)
-      const { data: prop, error: propError } = await supabase
-        .from("proposals")
-        .select(`
-          *,
-          prospects (*),
-          sellers (*),
-          proposal_days (*),
-          proposal_day_items (*),
-          proposal_accommodations (*),
-          proposal_costs (*)
-        `)
-        .eq("slug", token)
-        .single();
+    // Started unconditionally, before the `!token` early return, so that
+    // path also invalidates cleanly (and still returns a cleanup) instead
+    // of skipping the guard entirely.
+    const request = requestGuardRef.current.start();
 
-      let finalProp = prop;
-      
-      // 2. Fallback to share_token if slug failed or not found
-      if (propError || !prop) {
-        const { data: propShare, error: shareError } = await supabase
-          .from("proposals")
-          .select(`
-            *,
-            prospects (*),
-            sellers (*),
-            proposal_days (*),
-            proposal_day_items (*),
-            proposal_accommodations (*),
-            proposal_costs (*)
-          `)
-          .eq("share_token", token)
-          .single();
-        
-        if (propShare) {
-          finalProp = propShare;
-        } else {
-          setLoading(false);
-          setError(true);
-          return;
-        }
+    // Reset immediately, synchronously -- before the `!token` early return,
+    // not after it -- so navigating away from a valid token doesn't leave
+    // the previous proposal/admin controls/edit buffer on screen. isAdmin
+    // is cleared here rather than waiting on the admin-check effect's RPC
+    // round trip -- that effect also re-runs on token change (see its
+    // dependency array) and re-establishes it once freshly verified.
+    setLoading(true);
+    setError(false);
+    setProposal(null);
+    setItems([]);
+    setIsAdmin(false);
+    setEditMode(false);
+    setEditLabels({});
+    setEditObservations({});
+    setEditDescriptions({});
+    setEditItemOrder([]);
+    setExpandedDays([]);
+    setSaving(false);
+    setPublishing(false);
+    setTogglingBreakdown(false);
+    setSavingContract(false);
+    setApproving(false);
+    setContractDialogOpen(false);
+    setContractUrlInput("");
+    setFeedbackOpen(false);
+    setClicksignKey(null);
+    setLoadingContract(false);
+    proposalIdRef.current = null;
+    if (!token) {
+      request.invalidate();
+      return () => request.invalidate();
+    }
+
+    // get_public_proposal's result depends on who's calling (auth.uid()
+    // inside the RPC decides admin-only visibility), not just the URL
+    // token -- so a request started while logged in as an admin must be
+    // discarded if it resolves after logout/switching users for the same
+    // token. Tracked by generation, not by comparing a token+user "key":
+    // navigating token A -> B -> back to A must not let the first (now
+    // twice-stale) A response become "current" again just because a later
+    // request happens to share its key.
+    (async () => {
+      // Public/shared reads go exclusively through this RPC: it enforces
+      // published_at for non-admins and returns an explicit, public-safe
+      // column projection (never proposal_costs, sellers, cost_price,
+      // commission_percent, supplier_id or atmos_service.internal_costs).
+      const { data, error: rpcError } = await supabase.rpc("get_public_proposal", { p_token: token });
+      if (!request.isCurrent()) return;
+
+      const finalProp = parsePublicProposal(data);
+      if (rpcError || !finalProp) {
+        setLoading(false);
+        setError(true);
+        return;
       }
 
-      // 3. Populate state with finalProp
-      setProposal(finalProp as any);
+      setProposal(finalProp);
       proposalIdRef.current = finalProp.id;
-      
+
+      // Itens gerais da viagem (dia 0) não viram um "Dia 0" no roteiro: aparecem num bloco próprio no investimento (§5.14 item 8).
       const sortedItems = (finalProp.proposal_day_items || [])
-        .sort((a: any, b: any) => {
+        .filter((item) => item.day_number > 0)
+        .sort((a, b) => {
           if (a.day_number !== b.day_number) return a.day_number - b.day_number;
           return (a.item_index || 0) - (b.item_index || 0);
         });
@@ -393,22 +423,35 @@ export default function ProposalPublic() {
 
       const obsMap: Record<number, string> = {};
       const descMap: Record<number, string> = {};
-      (finalProp.proposal_days || []).forEach((d: any) => {
+      (finalProp.proposal_days || []).forEach((d) => {
         obsMap[d.day_number] = d.observation || "";
         descMap[d.day_number] = d.description || "";
       });
       setDayObservations(obsMap);
       setDayDescriptions(descMap);
 
-      const { data: prods } = await supabase
-        .from("products")
-        .select("id, source_id, type, name, variables");
-      setProducts(prods || []);
-      
+      // Public catalog read: goes through get_public_products (safe, explicit
+      // projection -- id/source_id/name/type/category/segment/description/
+      // unit_price/currency/is_active/variables, no cost_price/supplier_id).
+      // No direct `.from("products")` select and no insecure fallback: if the
+      // RPC errors (e.g. not deployed yet), we fail closed to an empty list
+      // rather than reading the unrestricted table.
+      // TODO(codex): drop the `as any` casts once get_public_products lands
+      // in the generated Supabase types.
+      const { data: prods, error: prodsError } = await (supabase.rpc as any)("get_public_products", { p_type: null });
+      if (!request.isCurrent()) return;
+      if (prodsError) {
+        console.error("Error loading public products:", prodsError);
+        setProducts([]);
+      } else {
+        setProducts((prods as Product[]) || []);
+      }
+
       trackProposalView(finalProp.id);
       setLoading(false);
     })();
-  }, [token]);
+    return () => request.invalidate();
+  }, [token, user?.id]);
 
   // Sync edit state when items load after edit mode was already activated via URL
   useEffect(() => {
@@ -420,8 +463,12 @@ export default function ProposalPublic() {
         const first = items.find(i => i.day_number === d);
         lbls[d] = first?.day_label || `Dia ${d}`;
       });
-      items.forEach((item, idx) => {
-        descs[`${item.day_number}-${idx}`] = item.description || "";
+      // Keyed by the stable row id, not array position: position shifts
+      // under drag-and-drop reordering (and handleDayDragEnd now clones
+      // items instead of mutating in place, so `items.indexOf(item)` on a
+      // reordered clone would return -1 and silently drop the edit).
+      items.forEach((item) => {
+        if (item.id) descs[item.id] = item.description || "";
       });
       setEditLabels(lbls);
       setEditDescriptions(descs);
@@ -439,8 +486,8 @@ export default function ProposalPublic() {
       const first = items.find(i => i.day_number === d);
       lbls[d] = first?.day_label || `Dia ${d}`;
     });
-    items.forEach((item, idx) => {
-      descs[`${item.day_number}-${idx}`] = item.description || "";
+    items.forEach((item) => {
+      if (item.id) descs[item.id] = item.description || "";
     });
     setEditLabels(lbls);
     setEditDescriptions(descs);
@@ -459,8 +506,11 @@ export default function ProposalPublic() {
       const oldIdx = dayItems2.findIndex(i => `${dayNum}-${i.item_index}` === active.id);
       const newIdx = dayItems2.findIndex(i => `${dayNum}-${i.item_index}` === over.id);
       if (oldIdx === -1 || newIdx === -1) return prev;
-      const reordered = arrayMove(dayItems2, oldIdx, newIdx);
-      reordered.forEach((item, i) => { item.item_index = i; });
+      // New objects, not mutated in place: these items are the same
+      // references as in `items`/`renderItems` elsewhere, and item_index is
+      // read when building the save payload -- mutating shared objects here
+      // would silently corrupt state outside of this reorder.
+      const reordered = arrayMove(dayItems2, oldIdx, newIdx).map((item, i) => ({ ...item, item_index: i }));
       return [...otherItems, ...reordered];
     });
   };
@@ -468,109 +518,167 @@ export default function ProposalPublic() {
   const saveEdits = async () => {
     const propId = proposalIdRef.current;
     if (!propId) return;
+    // Snapshot, not a new fetch: if the admin navigates to a different
+    // proposal before this resolves, the write already happened (or will)
+    // server-side regardless -- it just must not then mutate whatever is
+    // now on screen for a different token/proposal.
+    const context = requestGuardRef.current.snapshot();
     setSaving(true);
     try {
-      // Save observations
-      await supabase.from("proposal_days").delete().eq("proposal_id", propId);
-      const allDayNums = [...new Set(Object.keys(editObservations).map(Number))];
-      const obsPayload = allDayNums
-        .filter(d => editObservations[d] && editObservations[d].trim())
-        .map(d => ({
-          proposal_id: propId,
-          day_number: d,
-          description: "",
-          observation: editObservations[d] || "",
-        }));
-      if (obsPayload.length > 0) {
-        await supabase.from("proposal_days").insert(obsPayload);
+      // Single atomic call: save_public_proposal_edits (admin RPC, role +
+      // proposal-ownership checked + transactional server-side). Replaces
+      // the previous sequence of unchecked delete/insert/update calls,
+      // which could wipe every day's description (admin-authored via the
+      // other editor) or leave partial writes on a mid-sequence failure.
+      // Snapshotted from state up front so nothing here depends on item
+      // object identity/mutation during drag-and-drop reordering.
+      const { p_days, p_items } = buildProposalEditsPayload({
+        editItemOrder,
+        editObservations,
+        editLabels,
+        editDescriptions,
+        fallbackDayLabel: (d) => `${t.day} ${d}`,
+      });
+
+      const { data, error } = await supabase.rpc(
+        "save_public_proposal_edits",
+        { p_proposal_id: propId, p_days, p_items }
+      );
+      if (!context.isCurrent()) return;
+
+      if (error || data !== true) {
+        console.error("Error saving edits:", error);
+        toast({ title: "Erro ao salvar", description: "As alterações não foram salvas. Tente novamente.", variant: "destructive" });
+        return;
       }
+
       setDayObservations({ ...editObservations });
-
-      // Save day labels
-      for (const [dayNumStr, label] of Object.entries(editLabels)) {
-        const dayNum = parseInt(dayNumStr);
-        await supabase.from("proposal_day_items")
-          .update({ day_label: label })
-          .eq("proposal_id", propId)
-          .eq("day_number", dayNum);
-      }
-
-      // Save descriptions and item_index per item
-      const updatedItems: DayItem[] = [];
-      for (let idx = 0; idx < editItemOrder.length; idx++) {
-        const item = editItemOrder[idx];
-        const descKey = `${item.day_number}-${items.indexOf(item)}`;
-        const origIdx = items.indexOf(item);
-        const altDescKey = `${item.day_number}-${origIdx}`;
-        const desc = editDescriptions[descKey] ?? editDescriptions[altDescKey] ?? item.description;
-        
-        if (item.id) {
-          await supabase.from("proposal_day_items")
-            .update({ description: desc || null, item_index: item.item_index })
-            .eq("id", item.id);
-        }
-        updatedItems.push({
-          ...item,
-          description: desc || null,
-          day_label: editLabels[item.day_number] || item.day_label,
-        });
-      }
-
+      const updatedItems: DayItem[] = editItemOrder.map(item => ({
+        ...item,
+        description: resolveItemDescription(item, editDescriptions),
+        day_label: editLabels[item.day_number] || item.day_label,
+      }));
       setItems(updatedItems);
       setEditMode(false);
     } catch (e) {
+      if (!context.isCurrent()) return;
       console.error("Error saving edits:", e);
+      toast({ title: "Erro ao salvar", description: "As alterações não foram salvas. Tente novamente.", variant: "destructive" });
     } finally {
-      setSaving(false);
+      if (context.isCurrent()) setSaving(false);
     }
   };
 
   const togglePublish = async () => {
     const propId = proposalIdRef.current;
-    if (!propId) return;
+    if (!propId || !proposal) return;
+    const context = requestGuardRef.current.snapshot();
     setPublishing(true);
     try {
-      const newVal = proposal?.published_at ? null : new Date().toISOString();
-      await supabase.from("proposals").update({ published_at: newVal }).eq("id", propId);
-      setProposal((prev: Proposal | null) => prev ? { ...prev, published_at: newVal, status: newVal ? 'sent' : prev.status } : prev);
+      const newVal = proposal.published_at ? null : new Date().toISOString();
+      const { data, error } = await supabase
+        .from("proposals")
+        .update({ published_at: newVal })
+        .eq("id", propId)
+        .select("published_at, status")
+        .single();
+      if (!context.isCurrent()) return;
+
+      if (error || !data) {
+        console.error("Error toggling publish:", error);
+        toast({ title: "Erro ao publicar/recolher", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
+        return;
+      }
+      setProposal((prev: Proposal | null) => prev ? { ...prev, published_at: data.published_at, status: data.status } : prev);
     } catch (e) {
+      if (!context.isCurrent()) return;
       console.error("Error toggling publish:", e);
+      toast({ title: "Erro ao publicar/recolher", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
     } finally {
-      setPublishing(false);
+      if (context.isCurrent()) setPublishing(false);
+    }
+  };
+
+  const toggleShowBreakdown = async () => {
+    const propId = proposalIdRef.current;
+    if (!propId || !proposal) return;
+    const context = requestGuardRef.current.snapshot();
+    setTogglingBreakdown(true);
+    try {
+      const newVal = !proposal.show_price_breakdown;
+      const { data, error } = await supabase
+        .from("proposals")
+        .update({ show_price_breakdown: newVal })
+        .eq("id", propId)
+        .select("show_price_breakdown")
+        .single();
+      if (!context.isCurrent()) return;
+
+      if (error || !data) {
+        console.error("Error toggling price breakdown:", error);
+        toast({ title: "Erro ao alterar detalhamento", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
+        return;
+      }
+      setProposal((prev: Proposal | null) => prev ? { ...prev, show_price_breakdown: data.show_price_breakdown } : prev);
+    } catch (e) {
+      if (!context.isCurrent()) return;
+      console.error("Error toggling price breakdown:", e);
+      toast({ title: "Erro ao alterar detalhamento", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
+    } finally {
+      if (context.isCurrent()) setTogglingBreakdown(false);
     }
   };
 
   const saveContractUrl = async () => {
     const propId = proposalIdRef.current;
     if (!propId) return;
+    const context = requestGuardRef.current.snapshot();
     setSavingContract(true);
     try {
       const url = contractUrlInput.trim() || null;
-      await supabase.from("proposals").update({ contract_url: url }).eq("id", propId);
-      setProposal((prev: Proposal | null) => prev ? { ...prev, contract_url: url } : prev);
+      const { data, error } = await supabase
+        .from("proposals")
+        .update({ contract_url: url })
+        .eq("id", propId)
+        .select("contract_url")
+        .single();
+      if (!context.isCurrent()) return;
+
+      if (error || !data) {
+        console.error("Error saving contract URL:", error);
+        toast({ title: "Erro ao vincular contrato", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
+        return;
+      }
+      setProposal((prev: Proposal | null) => prev ? { ...prev, contract_url: data.contract_url } : prev);
       setContractDialogOpen(false);
     } catch (e) {
+      if (!context.isCurrent()) return;
       console.error("Error saving contract URL:", e);
+      toast({ title: "Erro ao vincular contrato", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
     } finally {
-      setSavingContract(false);
+      if (context.isCurrent()) setSavingContract(false);
     }
   };
 
   const handleApprove = async () => {
     if (!proposal || approving) return;
+    const context = requestGuardRef.current.snapshot();
     setApproving(true);
     try {
       const res = await fetch(
-        `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/approve-proposal`,
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/approve-proposal`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ proposal_id: proposal.id, share_token: proposal.share_token }),
         }
       );
+      if (!context.isCurrent()) return;
+
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         console.error("Approve error:", body);
+        toast({ title: "Não foi possível aprovar a proposta", description: "Recarregue a página para conferir o status e a validade. Se o problema persistir, fale com a ATMOS.", variant: "destructive" });
         return;
       }
       setProposal((prev: Proposal | null) => prev ? { ...prev, status: "approved" } : prev);
@@ -579,9 +687,11 @@ export default function ProposalPublic() {
         document.getElementById("contract-section")?.scrollIntoView({ behavior: "smooth" });
       });
     } catch (e) {
+      if (!context.isCurrent()) return;
       console.error("Approve error:", e);
+      toast({ title: "Falha de conexão ao aprovar", description: "Confira sua conexão e tente novamente.", variant: "destructive" });
     } finally {
-      setApproving(false);
+      if (context.isCurrent()) setApproving(false);
     }
   };
 
@@ -592,22 +702,26 @@ export default function ProposalPublic() {
       setClicksignKey(proposal.contract_url.replace("clicksign:", ""));
       return;
     }
+    const context = requestGuardRef.current.snapshot();
     setLoadingContract(true);
     try {
       const res = await fetch(
-        `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/clicksign-create-document`,
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/clicksign-create-document`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ proposal_id: proposal.id, share_token: proposal.share_token }),
         }
       );
+      if (!context.isCurrent()) return;
+
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         console.error("Clicksign error:", body);
         return;
       }
       const data = await res.json();
+      if (!context.isCurrent()) return;
       if (data.widget_key) {
         setClicksignKey(data.widget_key);
         setProposal((prev: Proposal | null) =>
@@ -615,36 +729,29 @@ export default function ProposalPublic() {
         );
       }
     } catch (e) {
+      if (!context.isCurrent()) return;
       console.error("Clicksign error:", e);
     } finally {
-      setLoadingContract(false);
+      if (context.isCurrent()) setLoadingContract(false);
     }
   };
 
   useEffect(() => {
-    if (!clicksignKey || !clicksignContainerRef.current) return;
-    const container = clicksignContainerRef.current;
-    container.innerHTML = "";
-    const script = document.createElement("script");
-    script.src = "https://app.clicksign.com/js/widget.js";
-    script.async = true;
-    script.onload = () => {
-      if ((window as any).Clicksign) {
-        (window as any).Clicksign.configure({
-          container: "clicksign-widget-container",
-          key: clicksignKey,
-          signer: { display_name: proposal?.prospects?.name || "Cliente" },
-          onSigned: () => {
-            setProposal((prev: Proposal | null) =>
-              prev ? { ...prev, contract_status: "signed" } : prev
-            );
-          },
-        });
-      }
-    };
-    document.head.appendChild(script);
-    return () => { try { document.head.removeChild(script); } catch (_) {} };
-  }, [clicksignKey]);
+    if (!clicksignKey || !clicksignContainerRef.current || !proposal?.id) return;
+    const context = requestGuardRef.current.snapshot();
+    const proposalId = proposal.id;
+    return mountClicksignWidget({
+      container: clicksignContainerRef.current,
+      key: clicksignKey,
+      signerName: proposal.prospects?.name || "Cliente",
+      isCurrent: context.isCurrent,
+      onSigned: () => {
+        setProposal((prev: Proposal | null) =>
+          prev?.id === proposalId ? { ...prev, contract_status: "signed" } : prev
+        );
+      },
+    });
+  }, [clicksignKey, token, user?.id, proposal?.id]);
 
   useEffect(() => {
     if (proposal?.status === "approved" && proposal.contract_url?.startsWith("clicksign:")) {
@@ -793,6 +900,21 @@ export default function ProposalPublic() {
     })();
   }, [items, products, findProductRef, proposal?.proposal_accommodations]);
 
+  // The fixed toolbar can wrap as the viewport, fonts or edit controls change.
+  // Reserve its actual height instead of assuming a desktop-only top offset.
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    const header = headerRef.current;
+    if (!page || !header) return;
+    const updateHeaderHeight = () => {
+      page.style.setProperty("--proposal-header-height", `${header.getBoundingClientRect().height}px`);
+    };
+    updateHeaderHeight();
+    const observer = new ResizeObserver(updateHeaderHeight);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [loading, error, isAdmin, proposal?.published_at]);
+
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center" style={{ background: "#fcfaf7" }}>
       <div className="flex flex-col items-center gap-4">
@@ -821,33 +943,40 @@ export default function ProposalPublic() {
   const atmos = proposal.atmos_service;
   const atmosPPD = atmos?.price_per_person_day || 0;
   const days = [...new Set(items.map(i => i.day_number))].sort((a, b) => a - b);
+  // Itemized per-line pricing is hidden from clients by default; only staff
+  // can flip show_price_breakdown on for a given proposal (admins always see it).
+  const showBreakdown = canShowPriceBreakdown(proposal, isAdmin);
+  // Same rule approve-proposal enforces server-side (Sao Paulo calendar
+  // date, inclusive of the whole named day) -- kept in sync so the button
+  // isn't shown as clickable only to fail once the request reaches the server.
+  const proposalExpired = isProposalExpired(proposal.valid_until);
 
-  const dayPerPersonTotal = (dayNum: number) => {
-    const dayItems2 = items.filter(i => i.day_number === dayNum);
-    const nonGuide = dayItems2.filter(i => i.category !== "Diária Guia ATMOS");
-    const guideItems = dayItems2.filter(i => i.category === "Diária Guia ATMOS");
-    let perPerson = 0;
-    for (const i of nonGuide) perPerson += i.value;
-    if (guideItems.length > 0) {
-      const guideTotal = guideItems.reduce((s, i) => s + i.value * (i.quantity || 1), 0);
-      perPerson += guideTotal / (proposal.num_people || 1);
-    }
-    return perPerson + atmosPPD;
-  };
-
-  // Use saved proposal values as source of truth
-  const numCourtesies = (atmos as any)?.num_courtesies || 0;
-  const numPaying = Math.max(1, proposal.num_people - numCourtesies);
+  // Public aggregates come from the RPC (get_public_proposal). There is no
+  // day-level or per-person rollup of raw item values here on purpose: the
+  // admin-side pricing pipeline (atmos/accommodation revenue, courtesy-
+  // adjusted allocation, tax) isn't something this page can safely
+  // reconstruct, so only the already-persisted, unambiguous numbers are
+  // used. items_subtotal/items_discount_amount are GROUP-level and
+  // items-only -- never divided by num_people. net_per_person is the one
+  // per-person figure, derived from the authoritative persisted `total`.
+  const numCourtesies = proposal.num_courtesies;
+  const numPaying = proposal.num_paying;
   const grandTotal = proposal.total;
-  const netPerPerson = numPaying > 0 ? grandTotal / numPaying : 0;
-  const subtotalPerPerson = proposal.subtotal > 0
-    ? proposal.subtotal / proposal.num_people + atmosPPD * (proposal.num_days || days.length)
-    : days.reduce((sum, d) => sum + dayPerPersonTotal(d), 0);
-  const discountAmt = proposal.discount_percent > 0
-    ? subtotalPerPerson * (proposal.discount_percent / 100)
-    : proposal.discount_fixed > 0
-      ? proposal.discount_fixed / proposal.num_people
-      : 0;
+  const netPerPerson = proposal.net_per_person;
+  const itemsSubtotal = proposal.items_subtotal;
+  const itemsDiscountAmount = proposal.items_discount_amount;
+  const grossSummary = proposal.summary_basis === "gross";
+  const taxAmount = proposal.tax_amount ?? 0;
+  // Itens gerais da viagem (dia 0) visíveis ao cliente: bloco próprio, não um "Dia 0" (§5.14 item 8).
+  const generalItems = (proposal.proposal_day_items || []).filter(i => i.day_number === 0).sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
+  // §5.14 1.3/8: item de valor zero é "Gratuito" (cachoeira: "Entrada gratuita"); "Cortesia" é só participante que não paga; hospedagem nunca aparece como cortesia.
+  const isLodgingCategory = (cat: string) => cat.toLowerCase().includes("hosped");
+  const freeLabel = (cat: string) => {
+    const waterfall = cat.toLowerCase().includes("cachoeira") || cat.toLowerCase().includes("ingresso");
+    if (lang === "en") return waterfall ? "FREE ENTRY" : "FREE";
+    if (lang === "es") return waterfall ? "ENTRADA GRATUITA" : "GRATUITO";
+    return waterfall ? "ENTRADA GRATUITA" : "GRATUITO";
+  };
 
   const getDayWaterfallInfo = (dayNum: number) => {
     const dayItems2 = items.filter(i => i.day_number === dayNum);
@@ -980,21 +1109,19 @@ export default function ProposalPublic() {
   const renderItems = editMode ? editItemOrder : items;
 
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 1 }}
-      className="min-h-screen" 
+    <div
+      ref={pageRef}
+      className="proposal-public min-h-screen"
       style={{ background: "#fcfaf7", fontFamily: "'Inter', system-ui, sans-serif" }}
     >
 
       {/* ══════════════════════ STICKY HEADER — client only ══════════════════════ */}
       {proposal.published_at && !isAdmin && (
-        <header className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-6 md:px-10 py-2"
+        <header ref={headerRef} className="proposal-public-header fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 md:px-10 py-2"
           style={{ background: "rgba(0,0,0,0.08)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)" }}>
           <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-16 md:h-20 brightness-0 invert drop-shadow-xl" />
-          <div className="flex items-center gap-2">
-            {["sent", "negotiating"].includes(proposal.status) && (
+          <div className="min-w-0 flex flex-wrap items-center justify-end gap-2">
+            {["sent", "negotiating"].includes(proposal.status) && !proposalExpired && (
               <button
                 onClick={handleApprove}
                 disabled={approving}
@@ -1008,6 +1135,14 @@ export default function ProposalPublic() {
                     : lang === "en" ? "Approve Proposal" : lang === "es" ? "Aprobar Propuesta" : "Aprovar Proposta"}
                 </span>
               </button>
+            )}
+            {["sent", "negotiating"].includes(proposal.status) && proposalExpired && (
+              <span
+                className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest shadow-lg"
+                style={{ background: "#7a1f1f", color: "#fff" }}
+              >
+                {lang === "en" ? "Proposal Expired" : lang === "es" ? "Propuesta Vencida" : "Proposta Expirada"}
+              </span>
             )}
             {proposal.status === "approved" && (
               <>
@@ -1051,10 +1186,10 @@ export default function ProposalPublic() {
 
       {/* ══════════════════════ ADMIN EDIT BAR ══════════════════════ */}
       {isAdmin && (
-        <header className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-6 md:px-10 py-2"
+        <header ref={headerRef} className="proposal-public-header fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 md:px-10 py-2"
           style={{ background: "rgba(255,255,255,0.9)", borderBottom: "1px solid #e4dbcc", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", isolation: "isolate" }}>
           <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-12 md:h-16 shrink-0" />
-          <div className="flex flex-wrap justify-end gap-1">
+          <div className="min-w-0 flex flex-wrap justify-end gap-1">
             <button
               onClick={() => { if (window.history.length > 1) navigate(-1); else navigate("/admin"); }}
               className="px-3 py-1.5 text-[10px] uppercase tracking-widest font-bold transition-all hover:bg-black/5"
@@ -1097,6 +1232,16 @@ export default function ProposalPublic() {
                   <Globe className="w-3.5 h-3.5" />
                   {publishing ? "..." : proposal.published_at ? "Recolher" : "Publicar"}
                 </button>
+                <button
+                  onClick={toggleShowBreakdown}
+                  disabled={togglingBreakdown}
+                  title="Mostrar/ocultar o detalhamento de preços por item para o cliente"
+                  className="px-3 py-1.5 text-[10px] uppercase tracking-widest font-bold transition-all flex items-center gap-1.5"
+                  style={{ background: proposal.show_price_breakdown ? "#556952" : "#fff", color: proposal.show_price_breakdown ? "#fff" : "#2e2019", border: proposal.show_price_breakdown ? "none" : "1px solid #e4dbcc" }}
+                >
+                  {proposal.show_price_breakdown ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  {togglingBreakdown ? "..." : proposal.show_price_breakdown ? "Detalhamento Visível" : "Detalhamento Oculto"}
+                </button>
               </>
             ) : (
               <>
@@ -1116,6 +1261,16 @@ export default function ProposalPublic() {
                 >
                   <Globe className="w-3.5 h-3.5" />
                   {publishing ? "..." : proposal.published_at ? "Recolher" : "Publicar"}
+                </button>
+                <button
+                  onClick={toggleShowBreakdown}
+                  disabled={togglingBreakdown}
+                  title="Mostrar/ocultar o detalhamento de preços por item para o cliente"
+                  className="px-3 py-1.5 text-[10px] uppercase tracking-widest font-bold transition-all flex items-center gap-1.5"
+                  style={{ background: proposal.show_price_breakdown ? "#556952" : "#fff", color: proposal.show_price_breakdown ? "#fff" : "#2e2019", border: proposal.show_price_breakdown ? "none" : "1px solid #e4dbcc" }}
+                >
+                  {proposal.show_price_breakdown ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  {togglingBreakdown ? "..." : proposal.show_price_breakdown ? "Detalhamento Visível" : "Detalhamento Oculto"}
                 </button>
               </>
             )}
@@ -1155,12 +1310,9 @@ export default function ProposalPublic() {
       )}
 
       {/* ══════════════════════ HERO ══════════════════════ */}
-      <section className="relative h-screen min-h-[650px] overflow-hidden bg-[#2e2019]">
-        <motion.img 
+      <section className="proposal-public-hero relative flex flex-col justify-end overflow-hidden bg-[#2e2019]">
+        <img
           key={heroImageUrl}
-          initial={{ scale: 1.1, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 2, ease: "easeOut" }}
           src={heroImageUrl} 
           alt="Hero" 
           className="absolute inset-0 w-full h-full object-cover" 
@@ -1169,7 +1321,7 @@ export default function ProposalPublic() {
         <div className="absolute inset-0 bg-gradient-to-t from-[#2e2019] via-[#2e2019]/40 to-transparent" />
         <div className="absolute inset-0 bg-black/20" />
         
-        <div className="absolute bottom-0 left-0 right-0 px-6 pb-20 md:px-16 md:pb-24">
+        <div className="relative w-full px-6 pb-12 md:px-16 md:pb-16">
           <div className="max-w-7xl mx-auto">
             <div className="inline-flex items-center gap-3 mb-6 animate-fade-in-up">
               <div className="w-8 h-[1px] bg-white/60" />
@@ -1178,7 +1330,7 @@ export default function ProposalPublic() {
               </span>
             </div>
             
-            <h1 className="text-white text-5xl md:text-8xl lg:text-[10rem] font-black leading-[0.85] tracking-tighter drop-shadow-2xl mb-10 max-w-5xl font-outfit uppercase">
+            <h1 className="proposal-public-title text-white font-black tracking-tighter drop-shadow-2xl mb-8 max-w-5xl font-outfit uppercase">
               {proposal.title}
             </h1>
 
@@ -1210,7 +1362,7 @@ export default function ProposalPublic() {
 
       {/* ══════════════════════ BRAND INTRO ══════════════════════ */}
       <motion.section 
-        initial={{ opacity: 0 }}
+        initial={false}
         whileInView={{ opacity: 1 }}
         viewport={{ once: true }}
         transition={{ duration: 1.2 }}
@@ -1251,7 +1403,7 @@ export default function ProposalPublic() {
         return (
           <motion.section 
             key={dayNum} 
-            initial={{ opacity: 0, y: 40 }}
+            initial={false}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-100px" }}
             transition={{ duration: 0.8, ease: "easeOut" }}
@@ -1340,6 +1492,7 @@ export default function ProposalPublic() {
                             {(() => {
                               const v = wInfo.vehicleType;
                               if (v === "4x4Atmos") return "ATMOS 4×4";
+                              if (v === "4x4Guia") return lang === "pt" ? "4×4 do guia" : lang === "es" ? "4×4 del guía" : "Guide's 4×4";
                               if (v === "vanParticular") return "Van Particular";
                               if (v === "carroTurista") return (lang === "pt" ? "Carro próprio" : lang === "es" ? "Coche propio" : "Own car");
                               return v || "ATMOS 4×4";
@@ -1411,8 +1564,9 @@ export default function ProposalPublic() {
                     const itemContent = visibleItems.map((item, localIdx) => {
                       const Icon = CATEGORY_ICONS[item.category] || MapPin;
                       const catLabel = CATEGORY_LABELS[item.category]?.[lang] || item.category;
-                      const globalIdx = items.indexOf(item);
-                      const descKey = `${item.day_number}-${globalIdx}`;
+                      // Stable row id, not array position: position breaks
+                      // under drag-and-drop reordering elsewhere on the page.
+                      const descKey = item.id ?? "";
                       const sortableId = `${dayNum}-${item.item_index}`;
 
                       const inner = (
@@ -1446,8 +1600,8 @@ export default function ProposalPublic() {
                                 if (baseName && isMainType) return baseName;
                                 return varName;
                               })()}
-                              {item.value === 0 && (
-                                <span className="ml-3 text-[10px] bg-[#c4a97d] text-white px-2 py-0.5 align-middle tracking-widest font-black">CORTESIA</span>
+                              {item.value === 0 && !isLodgingCategory(item.category) && (
+                                <span className="ml-3 text-[10px] bg-[#c4a97d] text-white px-2 py-0.5 align-middle tracking-widest font-black">{freeLabel(item.category)}</span>
                               )}
                             </span>
                             {editMode ? (
@@ -1515,7 +1669,7 @@ export default function ProposalPublic() {
       {/* ══════════════════════ ACCOMMODATION SECTION ══════════════════════ */}
       {accommodations.length > 0 && (
         <motion.section 
-          initial={{ opacity: 0 }}
+          initial={false}
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
           transition={{ duration: 1 }}
@@ -1568,7 +1722,7 @@ export default function ProposalPublic() {
 
       {/* ══════════════════════ UNIFIED INVESTMENT ══════════════════════ */}
       <motion.section 
-        initial={{ opacity: 0 }}
+        initial={false}
         whileInView={{ opacity: 1 }}
         viewport={{ once: true }}
         transition={{ duration: 1 }}
@@ -1580,7 +1734,7 @@ export default function ProposalPublic() {
             <p className="text-[12px] uppercase tracking-[0.5em] font-bold mb-4" style={{ color: "#c4a97d" }}>
               {t.packagesValues}
             </p>
-            <h2 className="text-5xl md:text-8xl font-black text-white font-outfit uppercase tracking-tighter leading-none">{t.investmentTitle}</h2>
+            <h2 className="text-4xl sm:text-5xl md:text-8xl font-black text-white font-outfit uppercase tracking-tighter leading-none break-words">{t.investmentTitle}</h2>
           </div>
 
           <div className="border border-white/10 p-8 md:p-16 text-left bg-[#1a130f]">
@@ -1601,13 +1755,17 @@ export default function ProposalPublic() {
               </div>
             )}
 
-            {/* Day-by-day breakdown — more impact, less 'webby' */}
+            {/* Day-by-day breakdown — more impact, less 'webby'. Hidden entirely
+                (not just the itemized list) when showBreakdown is off: the
+                per-day rolled-up total itself is computed client-side from raw
+                item values, which are only present in the payload when the
+                breakdown is actually meant to be visible. */}
+            {showBreakdown && (
             <div className="space-y-8 mb-16">
               <p className="text-[10px] font-black uppercase tracking-[0.3em] mb-4 text-white/40">
                 {lang === "pt" ? "Resumo Financeiro Diário" : lang === "es" ? "Resumen Financiero Diario" : "Daily Financial Summary"}
               </p>
               {days.map(dayNum => {
-                const dayPP = dayPerPersonTotal(dayNum);
                 const dayItemsSorted = items
                   .filter(i => i.day_number === dayNum)
                   .sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
@@ -1616,8 +1774,8 @@ export default function ProposalPublic() {
                 
                 return (
                   <div key={dayNum} className="border-b border-white/5">
-                    <button 
-                      onClick={() => setExpandedDays(prev => 
+                    <button
+                      onClick={() => setExpandedDays(prev =>
                         prev.includes(dayNum) ? prev.filter(d => d !== dayNum) : [...prev, dayNum]
                       )}
                       className="w-full flex flex-col md:flex-row md:items-center justify-between py-8 gap-4 hover:bg-white/5 transition-all text-left group"
@@ -1637,7 +1795,6 @@ export default function ProposalPublic() {
                         </div>
                       </div>
                       <div className="flex items-center gap-8">
-                        <span className="text-2xl font-black font-outfit text-white tabular-nums tracking-tighter">{fmt(dayPP)}</span>
                         <div className={`p-2 border border-white/10 transition-all ${isExpanded ? "bg-[#c4a97d] border-[#c4a97d]" : "group-hover:border-[#c4a97d]"}`}>
                           <ChevronDown className={`w-4 h-4 ${isExpanded ? "text-white rotate-180" : "text-[#c4a97d]"} transition-transform duration-500`} />
                         </div>
@@ -1659,7 +1816,7 @@ export default function ProposalPublic() {
                                 </span>
                               </div>
                               <span className="text-white/40 tabular-nums font-light">
-                                {item.value > 0 ? fmt(item.value) : <span className="text-[#c4a97d] font-black tracking-widest text-[10px]">CORTESIA</span>}
+                                {item.value > 0 ? fmt(item.value) : isLodgingCategory(item.category) ? null : <span className="text-[#c4a97d] font-black tracking-widest text-[10px]">{freeLabel(item.category)}</span>}
                               </span>
                             </div>
                           ))}
@@ -1679,20 +1836,51 @@ export default function ProposalPublic() {
                 );
               })}
             </div>
+            )}
 
-            {/* Summary totals */}
+            {/* Summary totals — items_subtotal/items_discount_amount are
+                GROUP-level and items-only (exclude atmos/accommodation
+                revenue), labeled as such; net_per_person below is the one
+                unambiguous per-person figure, from the authoritative total. */}
+            {generalItems.length > 0 && (
+              <div className="space-y-3 mb-12" data-testid="general-items">
+                <p className="text-[10px] font-black uppercase tracking-[0.3em] mb-2 text-white/40">
+                  {lang === "pt" ? "Itens gerais da viagem" : lang === "es" ? "Ítems generales del viaje" : "General trip items"}
+                </p>
+                {generalItems.map((item, idx) => (
+                  <div key={idx} className="flex justify-between items-end text-sm border-b border-white/[0.05] pb-3">
+                    <span className="text-white/80 font-medium uppercase tracking-tight text-base font-outfit">{item.item_name || item.category}</span>
+                    {showBreakdown && (
+                      <span className="text-white/40 tabular-nums font-light">
+                        {item.value > 0 ? fmt(item.value) : <span className="text-[#c4a97d] font-black tracking-widest text-[10px]">{freeLabel(item.category)}</span>}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="space-y-4 pt-10 border-t border-white/20">
               <div className="flex justify-between items-center text-white/40 uppercase tracking-widest text-[10px] font-black">
-                <span>{lang === "pt" ? "Subtotal por pessoa" : lang === "es" ? "Subtotal por persona" : "Subtotal per person"}</span>
-                <span className="tabular-nums text-sm">{fmt(subtotalPerPerson)}</span>
+                <span>{grossSummary
+                  ? (lang === "pt" ? "Subtotal (grupo)" : lang === "es" ? "Subtotal (grupo)" : "Subtotal (group)")
+                  : (lang === "pt" ? "Subtotal dos itens (grupo)" : lang === "es" ? "Subtotal de los ítems (grupo)" : "Items subtotal (group)")}</span>
+                <span className="tabular-nums text-sm">{fmt(itemsSubtotal)}</span>
               </div>
-              {discountAmt > 0 && (
+              {itemsDiscountAmount > 0 && (
                 <div className="flex justify-between items-center text-red-400 uppercase tracking-widest text-[10px] font-black">
                   <span>
-                    {t.discount}
+                    {grossSummary
+                      ? (lang === "pt" ? "Desconto" : lang === "es" ? "Descuento" : "Discount")
+                      : (lang === "pt" ? "Desconto dos itens (grupo)" : lang === "es" ? "Descuento de los ítems (grupo)" : "Items discount (group)")}
                     {proposal.discount_percent > 0 ? ` (${proposal.discount_percent}%)` : ""}
                   </span>
-                  <span className="tabular-nums text-sm">- {fmt(discountAmt)}</span>
+                  <span className="tabular-nums text-sm">- {fmt(itemsDiscountAmount)}</span>
+                </div>
+              )}
+              {grossSummary && taxAmount > 0 && (
+                <div className="flex justify-between items-center text-white/40 uppercase tracking-widest text-[10px] font-black">
+                  <span>{lang === "pt" ? "Impostos" : lang === "es" ? "Impuestos" : "Taxes"}</span>
+                  <span className="tabular-nums text-sm">+ {fmt(taxAmount)}</span>
                 </div>
               )}
             </div>
@@ -1702,10 +1890,18 @@ export default function ProposalPublic() {
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                 <div>
                   <span className="text-white/40 text-xs uppercase tracking-[0.4em] font-black mb-4 block">
-                    {lang === "pt" ? "Valor Final por Pessoa" : lang === "es" ? "Valor Final por Persona" : "Final Per Person"}
+                    {/* Average, not an exact per-person price: with heterogeneous
+                        room/accommodation splits, individual amounts can differ
+                        from total/num_paying. Per-person apportionment across
+                        mixed modalities is explicitly not solved here. */}
+                    {lang === "pt" ? "Valor Médio por Pagante" : lang === "es" ? "Valor Medio por Pagante" : "Average per Paying Guest"}
                   </span>
                   <span className="text-6xl md:text-8xl font-black text-[#c4a97d] font-outfit tabular-nums leading-none tracking-tighter">
-                    {fmt(netPerPerson)}
+                    {/* null (not a fabricated 0/free) when there's no valid
+                        paying headcount -- e.g. courtesies >= num_people. */}
+                    {netPerPerson === null
+                      ? (lang === "pt" ? "Indisponível" : lang === "es" ? "No disponible" : "Unavailable")
+                      : fmt(netPerPerson)}
                   </span>
                 </div>
                   <div className="text-left md:text-right">
@@ -1743,7 +1939,9 @@ export default function ProposalPublic() {
                     const dueLabels: Record<string, Record<string, string>> = {
                       on_booking: { pt: "Na reserva", en: "On booking", es: "Al reservar" },
                       "3_months_before": { pt: "3 meses antes", en: "3 months before", es: "3 meses antes" },
+                      "7_days_before": { pt: "7 dias antes", en: "7 days before", es: "7 días antes" },
                       "5_days_before": { pt: "5 dias antes", en: "5 days before", es: "5 días antes" },
+                      "1_days_before": { pt: "1 dia antes", en: "1 day before", es: "1 día antes" },
                     };
                     const dueText = dueLabels[inst.due_rule]?.[lang] || inst.due_rule;
                     const instValue = grandTotal * (inst.percent / 100);
@@ -1866,12 +2064,13 @@ export default function ProposalPublic() {
         open={feedbackOpen}
         onOpenChange={setFeedbackOpen}
         proposalId={proposal.id}
+        shareToken={proposal.share_token}
         lang={lang}
       />
       {/* ══════════════════════ VERSION MARKER ══════════════════════ */}
       <div className="py-4 text-center text-[8px] text-gray-500 opacity-20">
         v2.6.0 - Immersive UI & Asset Sync Live
       </div>
-    </motion.div>
+    </div>
   );
 }

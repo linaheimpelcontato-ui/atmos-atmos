@@ -38,3 +38,9 @@ scratch/
 public/assets/produtos/
 public/assets/produtos/
 .vercel
+backend/.local/
+backend/.venv/
+backend/**/__pycache__/
+
+# Claude Code (pessoal)
+.claude/settings.local.json

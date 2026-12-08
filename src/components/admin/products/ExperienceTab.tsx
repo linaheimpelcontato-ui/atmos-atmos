@@ -4,7 +4,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Product, UpdatePayload, ProductTable, InlinePrice, InlineText, InlineNumber, InlineSelect,
   seasonalityLabels, SupplierCombobox, buildExtractors, type Supplier, type ColumnDef, regionLabels,
-  getProductRegion, getProductSubcategory
+  getProductRegion, getProductSubcategory,
+  pricingTypeLabels,
 } from "./shared";
 import { ProductImageCell } from "./ProductImageCell";
 import { useSmartFilters } from "@/components/admin/SmartTableHead";
@@ -66,6 +67,7 @@ function ExperienceRow({
       <td className="p-3">
         <SupplierCombobox
           supplierId={product.supplier_id}
+          productId={product.id}
           supplierName={(vars.empresa as string) || (vars.responsavel as string) || ""}
           onSelect={handleSupplierSelect}
         />
@@ -86,7 +88,7 @@ function ExperienceRow({
         <InlineNumber value={(vars.maxPessoas as number) || 0} onSave={(v) => saveVar("maxPessoas", v)} inputClassName="w-14" />
       </td>
       <td className="p-3">
-        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={{ por_pessoa: "Por Pessoa", total: "Total" }} onSave={(v) => saveVar("pricingType", v)} />
+        <InlineSelect value={(vars.pricingType as string) || "por_pessoa"} options={pricingTypeLabels} onSave={(v) => saveVar("pricingType", v)} />
       </td>
       <td className="p-3">
         <InlineNumber value={(vars.limitPeople as number) || (vars.maxPessoas as number) || 0} onSave={(v) => saveVar("limitPeople", v)} inputClassName="w-14" />
@@ -124,7 +126,7 @@ const columnDefs: ColumnDef[] = [
   { label: "Comissão (%)", sortKey: "_comissao", valueExtractor: (r: any) => (r.variables?.comissao as number) || 0 },
   { label: "Mín", sortKey: "_minPessoas", valueExtractor: (r: any) => (r.variables?.minPessoas as number) || 0 },
   { label: "Máx", sortKey: "_maxPessoas", valueExtractor: (r: any) => (r.variables?.maxPessoas as number) || 0 },
-  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: { por_pessoa: "Por Pessoa", total: "Total" } },
+  { label: "Tipo Preço", sortKey: "_pricingType", valueExtractor: (r: any) => (r.variables?.pricingType as string) || "por_pessoa", labelMap: pricingTypeLabels },
   { label: "Limite", sortKey: "_limitPeople", valueExtractor: (r: any) => (r.variables?.limitPeople as number) || (r.variables?.maxPessoas as number) || 0 },
   { label: "Duração", sortKey: "_duracao", valueExtractor: (r: any) => (r.variables?.duracao as string) || "" },
   { label: "Sazonalidade", sortKey: "_sazonalidade", valueExtractor: (r: any) => (r.variables?.sazonalidade as string) || "anual", labelMap: seasonalityLabels },
