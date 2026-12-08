@@ -147,4 +147,19 @@ DO $$ DECLARE f record; r jsonb; BEGIN SELECT * INTO f FROM tx_fixture;
  PERFORM pg_temp.check_true((r#>>'{billing,created}')::int=0 AND r->'dispatch_request'='null'::jsonb,'rotina: '||r::text);
 END $$;
 
+-- 5. Com os segredos no Vault, a rotina chama /billing/send com o segredo e, para passar pelo
+--    verify_jwt do gateway, com a chave anon em Authorization e apikey.
+RESET ROLE;
+DO $$ DECLARE r jsonb; h jsonb; u text; BEGIN
+ PERFORM vault.create_secret('http://127.0.0.1:9/functions/v1/finance-api/','finance_api_url');
+ PERFORM vault.create_secret('cron-local','finance_cron_secret');
+ PERFORM vault.create_secret('anon-local','finance_api_anon_key');
+ r:=pg_temp.routine();
+ PERFORM pg_temp.check_true(r->>'dispatch_request' IS NOT NULL,'rotina com Vault chama a API: '||r::text);
+ SELECT q.url, q.headers INTO u, h FROM net.http_request_queue q WHERE q.id=(r->>'dispatch_request')::bigint;
+ PERFORM pg_temp.check_true(u='http://127.0.0.1:9/functions/v1/finance-api/billing/send','url: '||coalesce(u,'-'));
+ PERFORM pg_temp.check_true(h->>'x-finance-cron-secret'='cron-local' AND h->>'Authorization'='Bearer anon-local'
+  AND h->>'apikey'='anon-local','cabeçalhos: '||coalesce(h::text,'-'));
+END $$;
+
 ROLLBACK;
