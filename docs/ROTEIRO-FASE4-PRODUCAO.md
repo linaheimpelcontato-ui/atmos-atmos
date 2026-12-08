@@ -9,7 +9,7 @@
 - [ ] Janela combinada com a Lina e o João: ninguém usando o admin durante a troca (cerca de 1 hora).
 - [ ] PR da branch `integracao-financeiro-v1` para a `main` revisado, com o preview da Vercel construído sem erro.
 - [x] Site de produção na Vercel em 08/12/2026: deploy de 22/09 "fix: restore admin interactions and stabilize proposal workflows" (commit `d8c57c2`, ponta da branch `codex/atmos-stabilization`, não da `main`). A nossa branch já contém esse commit: o merge não perde nada do que está no ar.
-- [ ] Na Vercel, **Settings → Git → Production Branch**: conferir que é `main`. Se for outra, o merge na `main` não publica o site; trazer para a conversa antes do dia.
+- [x] Na Vercel, **Settings → Environments → Production → Branch Tracking** = `main` (conferido em 08/12/2026): o merge na `main` publica o site.
 - [ ] Supabase CLI instalada (`supabase --version`) e sessão aberta:
 
 ```bash
