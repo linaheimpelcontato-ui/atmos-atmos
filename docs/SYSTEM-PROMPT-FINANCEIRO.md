@@ -710,5 +710,9 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
   - **Não conferido:**
     - telas no navegador: o login de teste não pôde ser lido nesta sessão (as conferências foram pela API, com o mesmo código das telas no servidor);
     - salvar uma proposta antiga pela tela;
-    - a estrutura real de produção, que depende da consulta `scripts/prod-structure-check.sql` (a impressão do banco local com as 105 está em `backend/.local/estrutura-local-105.json`, fora do repositório).
   - **Estado do ambiente isolado:** ficou com o banco do ensaio. `bash backend/scripts/rehearsal-prod.sh restore` devolve o banco do aceite.
+
+- **08/12/2026 — Estrutura de produção conferida (decisão #21):** o Gustavo rodou `scripts/prod-structure-check.sql` no SQL Editor (só leitura: nomes e códigos md5, sem dados) e o resultado foi comparado com o banco do ensaio (as 105 migrations).
+  - **Iguais:** as 42 tabelas e suas colunas; as 42 funções (texto e permissões de execução); gatilhos; políticas de acesso (inclusive as do Storage); permissões de anon, authenticated e service_role; RLS ligado nas mesmas tabelas; bucket `assets` público.
+  - **Única diferença:** a tabela `atmos_local_migration_checksums`, que só existe no ambiente local (controle do `apply-local.py`).
+  - **Conclusão:** ninguém mudou a estrutura de produção pelo painel fora das migrations. O ensaio vale para produção.
