@@ -8,7 +8,8 @@
 
 - [ ] Janela combinada com a Lina e o João: ninguém usando o admin durante a troca (cerca de 1 hora).
 - [ ] PR da branch `integracao-financeiro-v1` para a `main` revisado, com o preview da Vercel construído sem erro.
-- [ ] De qual commit/branch sai o site de produção na Vercel (passo 1 da Fase 3).
+- [x] Site de produção na Vercel em 08/12/2026: deploy de 22/09 "fix: restore admin interactions and stabilize proposal workflows" (commit `d8c57c2`, ponta da branch `codex/atmos-stabilization`, não da `main`). A nossa branch já contém esse commit: o merge não perde nada do que está no ar.
+- [ ] Na Vercel, **Settings → Git → Production Branch**: conferir que é `main`. Se for outra, o merge na `main` não publica o site; trazer para a conversa antes do dia.
 - [ ] Supabase CLI instalada (`supabase --version`) e sessão aberta:
 
 ```bash
@@ -17,7 +18,7 @@ supabase login
 
 ## 1. Anotar o estado atual (para voltar atrás)
 
-- Na Vercel: **Deployments**, anotar o deploy de produção atual (o que está "Current"). É para ele que se volta, se precisar.
+- Na Vercel: **Deployments**, o deploy de produção atual é o de 22/09 (`d8c57c2`). É para ele que se volta, se precisar.
 - No Supabase: **Database → Backups**, ver se há backup diário recente (depende do plano).
 
 ## 2. Backup do banco
