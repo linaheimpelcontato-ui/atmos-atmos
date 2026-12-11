@@ -32,6 +32,8 @@ END $$;
 
 SELECT set_config('request.jwt.claim.sub',(SELECT admin_id::text FROM ps_fixture),true);
 SELECT set_config('request.jwt.claims',(SELECT jsonb_build_object('sub',admin_id,'role','authenticated')::text FROM ps_fixture),true);
+-- Conta do Lanche como no cadastro inicial (decisão #25: salvar só a condição tem de mantê-la).
+UPDATE public.finance_category_accounts SET account_id=(SELECT id FROM public.chart_of_accounts WHERE code='3.01.005') WHERE key='lanche';
 SET LOCAL ROLE authenticated;
 
 -- Proposta B2B, 2 pessoas, 3 dias (10–12/03/2027), sem imposto, comissão do vendedor 10%.
@@ -148,6 +150,8 @@ DO $$ DECLARE f record;r jsonb;v_proj jsonb;BEGIN SELECT * INTO f FROM ps_fixtur
  r:=public.finance_command_v1('category_account.save',jsonb_build_object('id',(SELECT id FROM public.finance_category_accounts WHERE key='lanche'),
   'expected_version',(SELECT finance_version FROM public.finance_category_accounts WHERE key='lanche'),'payment_conditions','[{"percent":100,"base":"service_day","label":"No dia"}]'::jsonb),'local-ps-cat-2');
  PERFORM pg_temp.check_true(r#>'{data,payment_conditions}'='[{"percent":100,"base":"service_day","label":"No dia"}]','condição gravada: '||r::text);
+ -- Decisão #25 (3): salvar só a condição não apaga a conta do plano da categoria.
+ PERFORM pg_temp.check_true((r#>>'{data,account_id}')::uuid IS NOT DISTINCT FROM (SELECT id FROM public.chart_of_accounts WHERE code='3.01.005'),'conta da categoria mantida: '||r::text);
 END $$;
 
 -- Não-admin não lê projetos nem pendências diretamente.

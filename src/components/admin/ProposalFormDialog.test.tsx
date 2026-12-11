@@ -4,10 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ProposalFormDialog from "./ProposalFormDialog";
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), toast: vi.fn(), command: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), toast: vi.fn(), command: vi.fn(), tables: {} as Record<string, unknown[]> }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
-  from: () => {
-    const result = { data: [], error: null };
+  from: (table: string) => {
+    const result = { data: mocks.tables[table] ?? [], error: null };
     const query = {
       select: () => query, eq: () => query, order: () => query, maybeSingle: () => Promise.resolve({ data: null, error: null }),
       then: (resolve: (value: typeof result) => unknown) => Promise.resolve(result).then(resolve),
@@ -28,6 +28,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.tables = {};
   mocks.command.mockResolvedValue({ id: "local-proposal", version: 1 });
 });
 afterEach(cleanup);
@@ -146,6 +147,44 @@ describe("proposal editor scrolling and exit", () => {
       day_number: 0, category: "Itens gerais", item_name: "Seguro aventura", quantity: 1,
       cost_price: 35, value: 0, show_to_client: false, cost_validation: "new",
     })]);
+  });
+
+  it("keeps a 'por grupo' catalog item at quantity 1 when another item is added (decisão #25)", async () => {
+    mocks.tables.products = [{ id: "p-transfer", name: "Transfer aeroporto", type: "service", category: "transfer", is_active: true,
+      unit_price: 900, cost_price: 600, supplier_id: null, variables: { pricingType: "total" } }];
+    mount();
+    fireEvent.change(titleInput(), { target: { value: "Por grupo" } });
+    const people = screen.getByText("Nº Total Grupo").parentElement!.querySelector("input")!;
+    fireEvent.change(people, { target: { value: "4" } });
+    fireEvent.blur(people);
+    const service = screen.getByRole("textbox", { name: "Valor do serviço por pessoa/dia" });
+    fireEvent.change(service, { target: { value: "100" } });
+    fireEvent.blur(service);
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar item geral" }));
+    fireEvent.click((await screen.findByText("Selecionar do catálogo")).closest("button")!);
+    fireEvent.click(await screen.findByRole("option", { name: /Transfer aeroporto/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar item geral" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalled());
+    const transfer = mocks.command.mock.calls[0][1].items.find((i: { catalog_item_id?: string }) => i.catalog_item_id === "p-transfer");
+    expect(transfer).toMatchObject({ quantity: 1, value: 900, cost_price: 600 });
+  });
+
+  it("sends the catalog supplier of the selected lodging (decisão #25)", async () => {
+    mocks.tables.products = [{ id: "p-pousada", name: "Pousada Sol", type: "accommodation", category: "pousada", is_active: true,
+      unit_price: 0, cost_price: 0, supplier_id: "s-pousada", variables: { comissao: 10, room_modalities: [] } }];
+    mount();
+    fireEvent.change(titleInput(), { target: { value: "Hospedagem" } });
+    const service = screen.getByRole("textbox", { name: "Valor do serviço por pessoa/dia" });
+    fireEvent.change(service, { target: { value: "100" } });
+    fireEvent.blur(service);
+    const trigger = within((await screen.findByText("Hospedagens do Roteiro")).closest("div")!).getByRole("combobox");
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "Pousada Sol" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalled());
+    expect(mocks.command.mock.calls[0][1].accommodations).toEqual([expect.objectContaining({ product_id: "p-pousada", supplier_id: "s-pousada" })]);
   });
 
   it("derives days from the trip dates and sends the group composition (§5.14 1.1/1.2)", async () => {
