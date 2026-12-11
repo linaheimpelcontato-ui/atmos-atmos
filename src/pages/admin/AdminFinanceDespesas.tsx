@@ -69,7 +69,7 @@ export default function AdminFinanceDespesas() {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     const results = await Promise.all([
-      db.from("financial_transactions").select("*, settlements:finance_settlements(amount, kind)")
+      db.from("financial_transactions").select("*, settlements:finance_settlements!finance_settlements_transaction_id_fkey(amount, kind)")
         .in("type", ["payable", "commission_out"])
         .gte("due_date", filterFrom).lte("due_date", filterTo)
         .order("due_date", { ascending: false }),
