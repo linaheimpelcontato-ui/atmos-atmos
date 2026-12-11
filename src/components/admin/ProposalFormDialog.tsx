@@ -953,46 +953,6 @@ export default function ProposalFormDialog({
     enrichedOnceRef.current = true;
   }, [open, proposalId]);
 
-  // Normalize legacy/wrong qty for "total" pricing items (transfer/drone): qty must track group size
-  // This effect ONLY runs for NEW proposals (no proposalId). For existing proposals,
-  // the numPeople change effect (below) handles recalculation.
-  useEffect(() => {
-    if (!open || numPeople <= 0 || grid.length === 0 || catalogItems.length === 0) return;
-    // Never run for existing proposals — their grid was loaded from DB and is the source of truth
-    if (proposalId) return;
-
-    let changed = false;
-    setGrid((prev) => {
-      const normalized = prev.map((cell) => {
-        if (!cell.catalog_item_id) return cell;
-        const prod = catalogItems.find((c: any) => c.id === cell.catalog_item_id);
-        if (!prod) return cell;
-
-        const vars = (prod.variables || {}) as Record<string, unknown>;
-        const isTransferOrDrone = (prod.category === "transfer" || prod.category === "drone");
-        const pricingType = (vars.pricingType as string) || (isTransferOrDrone ? "total" : "");
-        if (pricingType !== "total") return cell;
-
-        const nextQty = numPeople;
-        const resized = resizeFixedPrice(cell.value, cell.cost, cell.qty, nextQty);
-        const nextValue = resized.value;
-        const nextCost = resized.cost;
-        if (
-          cell.qty === nextQty &&
-          Math.abs((cell.value || 0) - nextValue) < 0.005 &&
-          Math.abs((cell.cost || 0) - nextCost) < 0.005
-        ) {
-          return cell;
-        }
-
-        changed = true;
-        return { ...cell, qty: nextQty, value: nextValue, cost: nextCost };
-      });
-
-      return changed ? normalized : prev;
-    });
-  }, [open, numPeople, catalogItems, grid.length, proposalId]);
-
   // When numPeople changes, update qty AND recalculate "valor total" items
   useEffect(() => {
     if (numPeople === prevNumPeople) return;
@@ -1737,6 +1697,9 @@ export default function ProposalFormDialog({
         checkin_date: a.checkin_date || null, checkout_date: a.checkout_date || null,
         num_nights: a.num_nights, notes: a.notes || "", is_selected: a.is_selected,
         payment_type: a.payment_type, rooms: a.unit_configs,
+        // Fornecedor do produto do catálogo (decisão #25): sem ele a assinatura abre "Fornecedor a verificar".
+        // Sem produto conhecido, a chave não vai e o servidor mantém o que já estava gravado.
+        ...(catalogItems.find((p: any) => p.id === a.product_id)?.supplier_id ? { supplier_id: catalogItems.find((p: any) => p.id === a.product_id).supplier_id } : {}),
       }));
       requestedPriceBreakdown(payload);
       const data = await financeApiCommand<{ id: string; version: number; legacy_commissions?: unknown }>("/proposals", {
