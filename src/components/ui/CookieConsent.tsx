@@ -39,7 +39,10 @@ export function CookieConsent() {
   if (!show) return null;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-[0_-4px_10px_rgba(0,0,0,0.05)] z-[9999] p-4 md:p-6 animate-in slide-in-from-bottom-5">
+    <div
+      data-cookie-consent=""
+      className="pointer-events-auto fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-[0_-4px_10px_rgba(0,0,0,0.05)] z-[9999] p-4 md:p-6 animate-in slide-in-from-bottom-5"
+    >
       <div className="container mx-auto max-w-6xl flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-start gap-4">
           <div className="bg-primary/10 p-2 rounded-full shrink-0">
