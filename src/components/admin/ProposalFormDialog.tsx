@@ -2758,12 +2758,11 @@ export default function ProposalFormDialog({
               <span>= Lucro antes da comissão</span>
               <span className="tabular-nums">{formatBRL(profitBeforeSeller)}</span>
             </div>
-            {segment === "b2b" && (
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <Label htmlFor="seller-commission" className="text-xs text-muted-foreground">Comissão do vendedor (%)</Label>
-                <Input id="seller-commission" className="h-7 w-20 text-xs tabular-nums text-right" type="number" step="0.1" min={0} max={100} value={partnerCommission || ""} onChange={(e) => setPartnerCommission(parseFloat(e.target.value) || 0)} />
-              </div>
-            )}
+            {/* Decisão #32: comissão do vendedor também na proposta B2C (o servidor já calculava para os dois). */}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <Label htmlFor="seller-commission" className="text-xs text-muted-foreground">Comissão do vendedor (%)</Label>
+              <Input id="seller-commission" className="h-7 w-20 text-xs tabular-nums text-right" type="number" step="0.1" min={0} max={100} value={partnerCommission || ""} onChange={(e) => setPartnerCommission(parseFloat(e.target.value) || 0)} />
+            </div>
             {(partnerCommission > 0 || commissionValue > 0) && (
               <div className="flex justify-between text-destructive text-xs">
                 <span>− Comissão do vendedor ({partnerCommission}%{isV2 ? " do lucro antes da comissão" : " do total cobrado — regra antiga"})</span>

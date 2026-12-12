@@ -15,7 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Ban, CheckCheck, Download, FileCheck2, History, Paperclip, PenLine, Receipt, Wallet, X } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Ban, CheckCheck, Download, FileCheck2, History, Paperclip, PenLine, Receipt, Truck, Wallet, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
 import SavedFilters from "@/components/admin/finance/SavedFilters";
@@ -165,6 +165,30 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
       toast({ title: "Valor real do DAS gravado", description: "A previsão deixa de ser recalculada para este mês." });
       setDas(null); load();
     } catch (e) { fail("Não foi possível gravar o DAS", e); }
+    finally { setBusy(false); }
+  };
+
+  // Decisão #32: conta a pagar nascida sem fornecedor ("A verificar") ganha o fornecedor aqui.
+  const [linking, setLinking] = useState<any | null>(null);
+  const [linkSupplierId, setLinkSupplierId] = useState("");
+  const [supplierOptions, setSupplierOptions] = useState<{ id: string; name: string }[]>([]);
+  const needsSupplier = (r: any) => tab === "payable" && !["cancelled", "canceled"].includes(r.status) && (!r.counterparty || /a verificar/i.test(r.counterparty));
+  const openLink = async (r: any) => {
+    setLinking(r); setLinkSupplierId("");
+    if (!supplierOptions.length) {
+      const { data } = await (supabase as any).from("suppliers").select("id, name").eq("is_active", true).order("name");
+      setSupplierOptions(data ?? []);
+    }
+  };
+  const doLink = async () => {
+    if (!linking || !linkSupplierId) return;
+    setBusy(true);
+    try {
+      const res: any = await financeApiCommand(`/transactions/${linking.id}/supplier`, { expected_version: linking.version, supplier_id: linkSupplierId });
+      const extra = Number(res?.titles_updated ?? 1) - 1;
+      toast({ title: "Fornecedor ligado", description: `${res?.supplier_name ?? ""}${extra > 0 ? ` · mais ${extra} parcela(s) do mesmo item` : ""}${res?.pendencies_resolved ? " · pendência fechada" : ""}` });
+      setLinking(null); load();
+    } catch (e) { fail("Não foi possível ligar o fornecedor", e); }
     finally { setBusy(false); }
   };
 
@@ -357,6 +381,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
                     {!readOnly && isOpen(r) && <Button size="sm" variant="outline" className="h-8 rounded-xl text-[10px] font-black uppercase" onClick={() => openSettle([r])}><Receipt className="h-3.5 w-3.5 mr-1" />{tab === "payable" ? "Pagar" : "Receber"}</Button>}
                     {!readOnly && isOpen(r) && !r.values_confirmed && <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={`Conferir valores de ${r.description}`} title="Conferir valor e vencimento (Previsto → A vencer)" disabled={busy} onClick={() => confirmValues([r])}><CheckCheck className="h-4 w-4" /></Button>}
                     {!readOnly && isDasEstimate(r) && <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label="Informar valor real do DAS" title="Informar o valor real da guia" onClick={() => { setDas(r); setDasForm({ amount: Number(r.amount).toFixed(2).replace(".", ","), due_date: r.due_date }); }}><FileCheck2 className="h-4 w-4" /></Button>}
+                    {!readOnly && needsSupplier(r) && <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-amber-700" aria-label={`Ligar fornecedor de ${r.description}`} title="Ligar o fornecedor a esta conta" onClick={() => openLink(r)}><Truck className="h-4 w-4" /></Button>}
                     <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={`Histórico de ${r.description}`} title="Histórico (quem, quando, o que mudou)" onClick={() => setHistory(r)}><History className="h-4 w-4" /></Button>
                     {!readOnly && canCancel(r) && <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-destructive" aria-label={`Cancelar ${r.description}`} title="Cancelar (fica no histórico)" onClick={() => { setCancelling(r); setCancelReason(""); }}><Ban className="h-4 w-4" /></Button>}
                   </div>
@@ -399,6 +424,19 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
             <div className="space-y-1"><Label htmlFor="das-due" className={LABEL}>Vencimento</Label><Input id="das-due" type="date" value={dasForm.due_date} onChange={e => setDasForm({ ...dasForm, due_date: e.target.value })} /></div>
           </div>
           <DialogFooter><Button variant="ghost" onClick={() => setDas(null)}>Cancelar</Button><Button disabled={busy} onClick={saveDas}>Gravar valor real</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!linking} onOpenChange={o => { if (!o) setLinking(null); }}>
+        <DialogContent className="max-w-md rounded-[2rem]">
+          <DialogHeader><DialogTitle className="font-black uppercase tracking-tight">Ligar fornecedor</DialogTitle>
+            <DialogDescription>{linking?.description} · {money(linking?.amount)}. As outras parcelas abertas do mesmo item sem fornecedor recebem o mesmo, e a pendência "Fornecedor a verificar" fecha.</DialogDescription></DialogHeader>
+          <div className="space-y-1"><Label htmlFor="link-supplier" className={LABEL}>Fornecedor *</Label>
+            <Select value={linkSupplierId || ANY} onValueChange={v => setLinkSupplierId(v === ANY ? "" : v)}>
+              <SelectTrigger id="link-supplier" className="h-10 rounded-xl"><SelectValue placeholder="Escolha" /></SelectTrigger>
+              <SelectContent className="max-h-72">{[<SelectItem key={ANY} value={ANY}>Escolha</SelectItem>, ...supplierOptions.map(o => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)]}</SelectContent>
+            </Select></div>
+          <DialogFooter><Button variant="ghost" onClick={() => setLinking(null)}>Voltar</Button><Button disabled={busy || !linkSupplierId} onClick={doLink}>Ligar fornecedor</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
