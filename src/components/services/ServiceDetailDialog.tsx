@@ -1,3 +1,4 @@
+import { ItinerariesWithProduct } from "@/components/favorites/ItinerariesWithProduct";
 import { useEffect, useState, useMemo } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useWishlist } from "@/contexts/WishlistContext";
@@ -164,7 +165,6 @@ export default function ServiceDetailDialog({
         details: categoryLabels[service.category][language as keyof typeof labels],
         imageUrl: allProductImages[0],
       });
-      toast({ title: l.added });
     }
   };
 
@@ -366,6 +366,8 @@ export default function ServiceDetailDialog({
             </div>
           </div>
         </section>
+
+        <ItinerariesWithProduct productId={service.id} name={service.title[language as keyof typeof service.title]} onNavigate={() => onOpenChange(false)} />
 
         {/* Photos Gallery (Pinterest/Cosmos Masonry) */}
         <section className="max-w-[1600px] mx-auto px-6 mb-32">

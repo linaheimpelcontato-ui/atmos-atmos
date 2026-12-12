@@ -45,7 +45,6 @@ export default function AccommodationCard({ accommodation, onClick }: Accommodat
         details: `${accommodation.priceRange} — ${accRegionLabels[accommodation.region][language]}`,
         imageUrl: cardImages[0],
       });
-      toast({ title: language === "pt" ? "Adicionada na wishlist" : "Added to wishlist" });
     }
   };
 

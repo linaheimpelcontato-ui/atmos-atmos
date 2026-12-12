@@ -8,6 +8,11 @@ import Layout from "@/components/layout/Layout";
 import { storageUrl, normalize } from "@/lib/storage";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProducts } from "@/hooks/useProducts";
+import { useReadyItineraries } from "@/hooks/useReadyItineraries";
+import { useWishlist } from "@/contexts/WishlistContext";
+import { regionLabels as wfRegionLabels } from "@/data/waterfalls";
+import { favT } from "@/components/favorites/favoritesTexts";
+import { Heart } from "lucide-react";
 import { getDurations, getItinerariesByDuration, type DurationDays, type Itinerary, itineraries as staticItineraries } from "@/data/itineraries";
 import { itineraryImages } from "@/components/itineraries/itineraryImages";
 import { dayImages } from "@/components/itineraries/dayImages";
@@ -73,7 +78,7 @@ const pageLabels = {
   },
 };
 
-const ItineraryRow = ({ itinerary, language, l, navigate }: any) => {
+const ItineraryRow = ({ itinerary, language, l, navigate, favCount = 0 }: any) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const isJurassico = itinerary.category === "jurassico";
 
@@ -99,6 +104,11 @@ const ItineraryRow = ({ itinerary, language, l, navigate }: any) => {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
         <div className="space-y-4">
           <div className="flex items-center gap-4">
+            {favCount > 0 && (
+              <span className="flex items-center gap-1.5 text-[10px] font-bold text-[#C5A267]" data-testid="itinerary-fav-count">
+                <Heart className="h-3.5 w-3.5 fill-[#C5A267]" /> {favT(language).matches(favCount)}
+              </span>
+            )}
             {itinerary.category && (
               <span className={`px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-widest ${
                 isJurassico 
@@ -224,11 +234,26 @@ const ItineraryRow = ({ itinerary, language, l, navigate }: any) => {
 const Itineraries = () => {
   const { language = "pt" } = useLanguage();
   const navigate = useNavigate();
-  const [selectedDuration, setSelectedDuration] = useState<DurationDays>(3);
+  // Decisão #44: abre em "Todos"; só aparecem as durações que têm roteiro.
+  const [selectedDuration, setSelectedDuration] = useState<DurationDays | "all">("all");
   // Decisão #34: duas abas — roteiros para turistas e para grupos/empresas (nomes provisórios; a Lina escolhe).
   const [searchParams, setSearchParams] = useSearchParams();
   const audience: "turista" | "grupo" = searchParams.get("aba") === "grupos" ? "grupo" : "turista";
   const setAudience = (a: "turista" | "grupo") => setSearchParams(a === "grupo" ? { aba: "grupos" } : {}, { replace: true });
+  // Decisão #44: filtros por atrativo (?com=, vindo da página do atrativo), nível e região.
+  const withProduct = searchParams.get("com");
+  const levelFilter = searchParams.get("nivel") || "";
+  const regionFilter = searchParams.get("regiao") || "";
+  const setFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value); else next.delete(key);
+    setSearchParams(next, { replace: true });
+  };
+  const ready = useReadyItineraries();
+  const { items: wishlistItems } = useWishlist();
+  const favIds = useMemo(() => new Set(ready.favoriteIds(wishlistItems.map((i) => i.id))), [ready, wishlistItems]);
+  const readyBySlug = useMemo(() => new globalThis.Map(ready.itineraries.map((r) => [r.slug, r] as const)), [ready.itineraries]);
+  const favCountOf = (it: any) => (readyBySlug.get(it.id)?.productIds ?? []).filter((id) => favIds.has(id)).length;
   
   const allProductsQuery = useProducts();
   const { data: allProducts = [] } = allProductsQuery;
@@ -484,13 +509,30 @@ const Itineraries = () => {
     });
   }, [allProducts]);
 
-  const durations = getDurations();
+  const touristItineraries = mergedItineraries.filter((it: any) => it.audience !== "grupo");
+  const durations = getDurations().filter((d) => touristItineraries.some((it: any) => Number(it.duration) === d));
   const groupItineraries = mergedItineraries.filter((it: any) => it.audience === "grupo");
-  const currentItineraries = audience === "grupo"
+  const withProductId = withProduct ? ready.canonical(withProduct) : null;
+  const withProductName = withProductId ? ready.products.find((p) => p.id === withProductId)?.name : null;
+  const passesFilters = (it: any) => {
+    const r = readyBySlug.get(it.id);
+    if (withProductId && !(r?.productIds ?? []).includes(withProductId)) return false;
+    if (levelFilter && r?.level !== levelFilter) return false;
+    if (regionFilter && !(r?.regions ?? []).includes(regionFilter)) return false;
+    return true;
+  };
+  const regionOptions = Array.from(new Set(ready.itineraries.flatMap((r) => r.regions)));
+  const currentItineraries = (audience === "grupo"
     ? groupItineraries
-    : getItinerariesByDuration(selectedDuration, mergedItineraries.filter((it: any) => it.audience !== "grupo"))
-      .sort((a, b) => (a.category === "classico" ? -1 : 1));
-    
+    : (selectedDuration === "all" ? touristItineraries : getItinerariesByDuration(selectedDuration, touristItineraries)))
+    .filter(passesFilters)
+    // Com favoritos: mais favoritos em comum primeiro; depois Destaque, duração e clássico.
+    .sort((a: any, b: any) => (favCountOf(b) - favCountOf(a))
+      || (Number(readyBySlug.get(b.id)?.featured) - Number(readyBySlug.get(a.id)?.featured))
+      || (Number(a.duration) - Number(b.duration))
+      || (a.category === "classico" ? -1 : 1));
+  const ft = favT(language);
+
   const l = pageLabels[language as keyof typeof pageLabels] || pageLabels.pt;
 
   return (
@@ -564,17 +606,17 @@ const Itineraries = () => {
                 {l.filterLabel}
               </span>
               <div className="inline-flex p-1 bg-[#1A261B]/5 rounded-full border border-[#1A261B]/5">
-                {durations.map((d) => (
+                {(["all", ...durations] as (DurationDays | "all")[]).map((d) => (
                   <button
                     key={d}
                     onClick={() => setSelectedDuration(d)}
-                    className={`relative px-8 md:px-12 py-3.5 rounded-full text-xs font-bold transition-all duration-500 ${
+                    className={`relative px-5 md:px-10 py-3.5 rounded-full text-xs font-bold transition-all duration-500 ${
                       selectedDuration === d
                         ? "bg-[#1A261B] text-white shadow-2xl shadow-[#1A261B]/30"
                         : "text-[#1A261B]/40 hover:text-[#1A261B]"
                     }`}
                   >
-                    {d} {l.days}
+                    {d === "all" ? ft.all : `${d} ${l.days}`}
                     {selectedDuration === d && (
                       <motion.div 
                         layoutId="activeFilter"
@@ -586,6 +628,23 @@ const Itineraries = () => {
                 ))}
               </div>
               </>}
+              <div className="flex flex-wrap justify-center items-center gap-2 text-xs" data-testid="itinerary-filters">
+                {withProductId && (
+                  <button onClick={() => setFilter("com", "")} className="px-4 py-2 rounded-full bg-[#C5A267]/15 text-[#1A261B] font-bold">
+                    {ft.blockTitle(withProductName || "")} ✕
+                  </button>
+                )}
+                <select aria-label={language === "en" ? "Level" : "Nível"} value={levelFilter} onChange={(e) => setFilter("nivel", e.target.value)} className="h-9 rounded-full border border-[#1A261B]/15 bg-white px-3">
+                  <option value="">{language === "en" ? "Any level" : language === "es" ? "Cualquier nivel" : "Qualquer nível"}</option>
+                  {(["facil", "moderado", "dificil"] as const).map((lv) => <option key={lv} value={lv}>{ft.level[lv]}</option>)}
+                </select>
+                {regionOptions.length > 0 && (
+                  <select aria-label={language === "en" ? "Region" : "Região"} value={regionFilter} onChange={(e) => setFilter("regiao", e.target.value)} className="h-9 rounded-full border border-[#1A261B]/15 bg-white px-3">
+                    <option value="">{language === "en" ? "Any region" : language === "es" ? "Cualquier región" : "Qualquer região"}</option>
+                    {regionOptions.map((r) => <option key={r} value={r}>{(wfRegionLabels as any)[r]?.[language] ?? (wfRegionLabels as any)[r]?.pt ?? r}</option>)}
+                  </select>
+                )}
+              </div>
             </div>
           </div>
         </section>
@@ -603,6 +662,13 @@ const Itineraries = () => {
           </section>
         )}
 
+        {audience === "turista" && currentItineraries.length === 0 && (
+          <section className="py-24 container px-4 text-center space-y-6">
+            <p className="text-[#1A261B]/60 text-lg font-light max-w-xl mx-auto">{ft.noItinerary}</p>
+            <button onClick={() => navigate("/wishlist?sob-medida=1")} className="px-8 py-3 rounded-full bg-[#1A261B] text-white text-xs font-bold uppercase tracking-[0.2em]">{ft.bespokeButton}</button>
+          </section>
+        )}
+
         {/* Itineraries List (Stacked Rows) */}
         <section className="py-24 space-y-24">
           {currentItineraries.map((itinerary) => (
@@ -612,6 +678,7 @@ const Itineraries = () => {
               language={language} 
               l={l} 
               navigate={navigate} 
+              favCount={favCountOf(itinerary)}
             />
           ))}
         </section>

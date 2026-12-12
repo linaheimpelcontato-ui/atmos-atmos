@@ -1,3 +1,4 @@
+import { InItinerariesTag } from "@/components/favorites/InItinerariesTag";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -52,7 +53,6 @@ export default function ExperienceCard({ experience, onClick }: ExperienceCardPr
         details: `${categoryLabels[experience.category][language]}`,
         imageUrl: cardImages[0],
       });
-      toast({ title: language === "pt" ? "Adicionada na wishlist" : "Added to wishlist" });
     }
   };
 
@@ -125,6 +125,7 @@ export default function ExperienceCard({ experience, onClick }: ExperienceCardPr
             <span className="flex items-center gap-1.5 text-[#a4b595] font-bold">
               {experience.priceRange}
             </span>
+            <InItinerariesTag productId={experience.id} className="text-white/80" />
           </div>
         </div>
 

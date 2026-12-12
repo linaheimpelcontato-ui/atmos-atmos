@@ -180,6 +180,7 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [initialProspectId, setInitialProspectId] = useState<string | null>(null);
+  const [initialItineraryId, setInitialItineraryId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const filterState = useSmartFilters();
   const { toast } = useToast();
@@ -249,6 +250,16 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
   // Handle ?edit= query param from pipeline navigation
   useEffect(() => {
     const editParam = searchParams.get("edit");
+    // Decisão #44: "Criar proposta a partir deste roteiro" (admin do roteiro pronto).
+    const itineraryParam = searchParams.get("roteiro");
+    if (itineraryParam) {
+      setEditingId(null);
+      setInitialProspectId(null);
+      setInitialItineraryId(itineraryParam);
+      setDialogOpen(true);
+      setSearchParams({}, { replace: true });
+      return;
+    }
     if (editParam) {
       setEditingId(editParam);
       setDialogOpen(true);
@@ -899,10 +910,11 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
 
       <ProposalFormDialog
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={(v) => { setDialogOpen(v); if (!v) setInitialItineraryId(null); }}
         proposalId={editingId}
         segment={segment}
         initialProspectId={initialProspectId}
+        initialItineraryId={editingId ? null : initialItineraryId}
       />
     </motion.div>
   );

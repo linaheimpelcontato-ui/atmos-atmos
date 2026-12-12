@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { buildReadyItineraries } from "@/lib/itineraryRecommend";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -113,6 +115,9 @@ type ItineraryVars = {
   // Decisão #34: roteiro para turista ou grupo, mostrar preço e valores por faixa de pessoas (grupo).
   audience?: "turista" | "grupo";
   showPrice?: boolean | null;
+  featured?: boolean;
+  profileTags?: string[];
+  levelOverride?: string | null;
   groupPrices?: { people: number; price: number }[];
   // Standard fields (for generic product compatibility)
   pricingType?: "total" | "per_person";
@@ -421,6 +426,10 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
   const [audience, setAudience] = useState<"turista" | "grupo">("turista");
   const [showPrice, setShowPrice] = useState<"padrao" | "sim" | "nao">("padrao");
   const [groupPrices, setGroupPrices] = useState<{ people: string; price: string }[]>([]);
+  // Decisão #44: Destaque, etiquetas de perfil e ajuste do nível geral.
+  const [featured, setFeatured] = useState(false);
+  const [profileTags, setProfileTags] = useState<string[]>([]);
+  const [levelOverride, setLevelOverride] = useState<string>("");
   const [seoTitle, setSeoTitle] = useState("");
   const [seoDescription, setSeoDescription] = useState("");
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -443,6 +452,9 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
     setAudience(vars?.audience === "grupo" ? "grupo" : "turista");
     setShowPrice(vars?.showPrice === true ? "sim" : vars?.showPrice === false ? "nao" : "padrao");
     setGroupPrices(Array.isArray(vars?.groupPrices) ? vars.groupPrices.map((g: any) => ({ people: String(g.people ?? ""), price: String(g.price ?? "") })) : []);
+    setFeatured(vars?.featured === true);
+    setProfileTags(Array.isArray(vars?.profileTags) ? vars.profileTags : []);
+    setLevelOverride(typeof vars?.levelOverride === "string" ? vars.levelOverride : "");
     setSeoTitle(vars?.seo_title || "");
     setSeoDescription(vars?.seo_description || "");
     setFavorites(vars?.favorites || []);
@@ -689,8 +701,24 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
     };
   }, [days, guidePricingTiers, atmosRevenue, taxPercent, markupPercent]);
 
+  // Decisão #44: nível, região e sazonalidade calculados pelos atrativos; aviso de produto inativo ou "a verificar".
+  const navigate = useNavigate();
+  const computed = useMemo(() => {
+    const fake = { id: product?.id || "novo", source_id: null, name, type: "itinerary", variables: { days, duration: days.length } } as any;
+    const [ready] = buildReadyItineraries([...(allProducts as any[]), fake].filter((p: any, i: number, arr: any[]) => p.id !== fake.id || i === arr.length - 1));
+    const ids = new Set(ready?.productIds ?? []);
+    const seasons = Array.from(new Set((allProducts as any[]).filter(p => ids.has(p.id) && p.type === "waterfall").map(p => String((p.variables as any)?.seasonality || "")).filter(Boolean)));
+    const problems = (allProducts as any[]).filter(p => ids.has(p.id) && (p.is_active === false || (Array.isArray((p.variables as any)?.to_verify) && (p.variables as any).to_verify.length > 0)))
+      .map(p => `${p.name}${p.is_active === false ? " (inativo)" : " (a verificar)"}`);
+    return { level: ready?.level ?? null, regions: ready?.regions ?? [], seasons, problems };
+  }, [allProducts, days, name, product?.id]);
+  const levelLabel: Record<string, string> = { facil: "Fácil", moderado: "Moderado", dificil: "Difícil" };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (computed.problems.length > 0) {
+      toast({ title: "Roteiro salvo com aviso", description: `Produtos inativos ou a verificar: ${computed.problems.join(", ")}.` });
+    }
     onSave({
       name,
       description,
@@ -711,6 +739,9 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
         seo_description: seoDescription,
         audience,
         showPrice: showPrice === "padrao" ? null : showPrice === "sim",
+        featured,
+        profileTags,
+        levelOverride: levelOverride || null,
         groupPrices: groupPrices
           .map(g => ({ people: parseInt(g.people, 10), price: parseFloat(String(g.price).replace(",", ".")) }))
           .filter(g => g.people > 0 && g.price > 0),
@@ -1254,6 +1285,39 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
                   <section className="space-y-6">
                     <div className="flex items-center gap-3 pb-3 border-b border-black/5">
                       <h4 className="text-[10px] font-black uppercase tracking-widest text-primary">Público e preço no site</h4>
+                    </div>
+                    <div className="space-y-3 rounded-xl border border-black/5 p-4" data-testid="itinerary-recommendation">
+                      <div className="flex items-center justify-between gap-3">
+                        <Label htmlFor="itinerary-featured" className="text-xs font-bold uppercase tracking-tight">Destaque (aparece primeiro e para quem ainda não tem favoritos)</Label>
+                        <Switch id="itinerary-featured" checked={featured} onCheckedChange={setFeatured} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs font-bold uppercase tracking-tight">Etiquetas de perfil (opcional)</Label>
+                        <div className="flex flex-wrap gap-2">
+                          {[["aventura", "Aventura"], ["contemplativo", "Contemplativo"], ["familia", "Família"], ["bem-estar", "Bem-estar"], ["gastronomia", "Gastronomia"]].map(([k, label]) => (
+                            <button key={k} type="button" aria-pressed={profileTags.includes(k)} onClick={() => setProfileTags(prev => prev.includes(k) ? prev.filter(x => x !== k) : [...prev, k])}
+                              className={cn("rounded-full border px-3 py-1 text-xs", profileTags.includes(k) ? "bg-primary text-white border-primary" : "border-black/10 text-muted-foreground")}>{label}</button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="itinerary-level" className="text-xs font-bold uppercase tracking-tight">Nível geral</Label>
+                        <select id="itinerary-level" value={levelOverride} onChange={(e) => setLevelOverride(e.target.value)} className="h-10 w-full rounded-md bg-muted/20 px-3 text-sm">
+                          <option value="">Calculado: {computed.level ? levelLabel[computed.level] : "sem cachoeira com dificuldade"}</option>
+                          <option value="facil">Fácil</option>
+                          <option value="moderado">Moderado</option>
+                          <option value="dificil">Difícil</option>
+                        </select>
+                      </div>
+                      <p className="text-xs text-muted-foreground">Região: {computed.regions.length ? computed.regions.map(r => (regionLabels as any)[r] || r).join(", ") : "—"} · Época: {computed.seasons.length ? computed.seasons.join(", ") : "—"}</p>
+                      {computed.problems.length > 0 && (
+                        <p className="text-xs text-amber-700">Produtos inativos ou a verificar neste roteiro: {computed.problems.join(", ")}.</p>
+                      )}
+                      {product?.id && (
+                        <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/admin/${audience === "grupo" ? "b2b" : "b2c"}/propostas?roteiro=${product.id}`)}>
+                          Criar proposta a partir deste roteiro
+                        </Button>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="itinerary-audience" className="text-xs font-bold uppercase tracking-tight">Aba da página Roteiros</Label>

@@ -43,7 +43,6 @@ export default function ServiceCard({ service, onClick }: ServiceCardProps) {
         details: `${categoryLabels[service.category][language]}`,
         imageUrl: imageSrc,
       });
-      toast({ title: language === "pt" ? "Adicionado na wishlist" : "Added to wishlist" });
     }
   };
 
