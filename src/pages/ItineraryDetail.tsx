@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { CatalogStatus } from "@/components/CatalogStatus";
 import { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
@@ -684,6 +686,20 @@ export default function ItineraryDetail() {
 
   const itinerary = id ? getItineraryById(id, mergedItineraries) : undefined;
   const l = labels[language as keyof typeof labels] || labels.pt;
+  // Decisão #34: preço do roteiro — escolha do roteiro (Sim/Não) ou, sem escolha, a do site inteiro.
+  const { data: siteShowPrices = true } = useQuery({
+    queryKey: ["site-settings", "show_itinerary_prices"],
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("site_settings").select("show_itinerary_prices").maybeSingle();
+      return data?.show_itinerary_prices ?? true;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const itineraryVars = ((allProducts.find((p: any) => (p.source_id || p.id) === id || p.id === id)?.variables) || {}) as any;
+  const showPrices = typeof itineraryVars.showPrice === "boolean" ? itineraryVars.showPrice : siteShowPrices;
+  const groupPrices: { people: number; price: number }[] = Array.isArray(itineraryVars.groupPrices)
+    ? itineraryVars.groupPrices.filter((g: any) => Number(g?.people) > 0 && Number(g?.price) > 0).sort((a: any, b: any) => a.people - b.people)
+    : [];
 
   useEffect(() => {
     if (itinerary) {
@@ -1140,6 +1156,17 @@ export default function ItineraryDetail() {
                 <h2 className="text-3xl md:text-5xl font-display font-outfit uppercase tracking-tight leading-tight">{l.pricing}</h2>
                 <p className="text-white/40 text-sm font-light uppercase tracking-widest pt-4">{l.priceNote}</p>
               </div>
+              {/* Decisão #34: preço pode ficar escondido (roteiro ou site inteiro); roteiro de grupo mostra valores por faixa de pessoas. */}
+              {!showPrices ? (
+                <p className="mb-24 text-center text-white/70 text-lg font-light">{language === "en" ? "Prices on request — talk to us for a quote for your group." : language === "es" ? "Precios a consultar — hable con nosotros para un presupuesto." : "Valores sob consulta — fale com a gente para um orçamento do seu grupo."}</p>
+              ) : groupPrices.length > 0 ? (
+                <div className="mb-24 max-w-xl mx-auto border border-white/10">
+                  <div className="grid grid-cols-2 px-8 py-4 text-[10px] uppercase tracking-[0.3em] font-black text-white/50 border-b border-white/10"><span>{language === "en" ? "Group size" : language === "es" ? "Tamaño del grupo" : "Tamanho do grupo"}</span><span className="text-right">{language === "en" ? "All inclusive" : language === "es" ? "Todo incluido" : "Tudo incluso"}</span></div>
+                  {groupPrices.map((g) => (
+                    <div key={g.people} className="grid grid-cols-2 px-8 py-5 border-b border-white/5 last:border-b-0"><span className="text-white text-lg">{g.people} {language === "en" ? "people" : language === "es" ? "personas" : "pessoas"}</span><span className="text-right text-2xl font-display text-[#c4a97d] font-outfit">{formatPrice(g.price)}</span></div>
+                  ))}
+                </div>
+              ) : (<>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-20 mb-16 relative z-10">
                 {/* 4x4 Option */}
@@ -1236,6 +1263,8 @@ export default function ItineraryDetail() {
                   </div>
                 </motion.div>
               </div>
+
+              </>)}
 
               {/* Exclusive Groups Guarantee Notice Banner */}
               <div className="mb-32 relative z-10 text-center max-w-2xl mx-auto border border-[#c4a97d]/30 bg-[#c4a97d]/5 p-8 backdrop-blur-md">

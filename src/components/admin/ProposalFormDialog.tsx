@@ -460,6 +460,17 @@ export default function ProposalFormDialog({
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [savedSlug, setSavedSlug] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Decisão #34: publicar pelo editor e atalho de WhatsApp com o link.
+  const [publishedAt, setPublishedAt] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const { data: proposalOpen } = useQuery<{ first_opened_at: string; last_opened_at: string; open_count: number } | null>({
+    queryKey: ["proposal-open", proposalId],
+    enabled: !!proposalId,
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("proposal_opens").select("first_opened_at, last_opened_at, open_count").eq("proposal_id", proposalId).maybeSingle();
+      return data ?? null;
+    },
+  });
   const [openDays, setOpenDays] = useState<Record<number, boolean>>({});
   const [itineraryType, setItineraryType] = useState<"personalizado" | "pronto">("personalizado");
   const [onlyPendingValidation, setOnlyPendingValidation] = useState(false);
@@ -808,6 +819,7 @@ export default function ProposalFormDialog({
         setLanguage((prop as any).language || "pt");
         setShareToken((prop as any).share_token || null);
         setSavedSlug((prop as any).slug || null);
+        setPublishedAt((prop as any).published_at || null);
         const pt2 = (prop as any).payment_terms;
         if (pt2 && pt2.installments) {
           setPaymentTerms(pt2.installments);
@@ -3106,9 +3118,45 @@ export default function ProposalFormDialog({
           {shareToken && (() => {
             const linkKey = savedSlug || shareToken;
             const fullLink = `${window.location.origin}/proposta/${linkKey}`;
+            const client = prospects.find((p: any) => p.id === prospectId) as any;
+            const clientPhone = String(client?.phone ?? "").replace(/\D/g, "");
+            const firstName = String(client?.name ?? "").trim().split(/\s+/)[0] || "";
+            // Texto provisório (decisão #34); a Lina aprova o final.
+            const waText = `Olá${firstName ? `, ${firstName}` : ""}! Sua proposta da ATMOS está pronta: ${fullLink}`;
+            const togglePublish = async () => {
+              if (!proposalId) return;
+              setPublishing(true);
+              try {
+                const { data, error } = await (supabase as any).from("proposals")
+                  .update({ published_at: publishedAt ? null : new Date().toISOString() })
+                  .eq("id", proposalId).select("published_at, status, finance_version").single();
+                if (error || !data) throw error ?? new Error("sem resposta");
+                setPublishedAt(data.published_at);
+                if (data.status) { setStatus(data.status); setLoadedLifecycle(prev => prev ? { ...prev, status: data.status } : prev); }
+                if (data.finance_version != null) setFinanceVersion(Number(data.finance_version));
+                toast({ title: data.published_at ? "Proposta publicada" : "Proposta recolhida", description: data.published_at ? "O cliente já pode abrir o link. Status: Em negociação." : "O link deixou de abrir para o cliente." });
+              } catch (e) {
+                toast({ title: "Não foi possível publicar", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
+              } finally { setPublishing(false); }
+            };
             return (
-              <div className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
-                <Badge variant="secondary" className="text-xs">Link ativo</Badge>
+              <div className="flex flex-wrap items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
+                <Badge variant={publishedAt ? "default" : "secondary"} className="text-xs">{publishedAt ? "Publicada" : "Não publicada"}</Badge>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={publishing || !proposalId} onClick={togglePublish}>
+                  {publishing ? "..." : publishedAt ? "Recolher" : "Publicar proposta"}
+                </Button>
+                {publishedAt && (
+                  <span className="text-[11px] text-muted-foreground" data-proposal-opened>
+                    {proposalOpen ? `Aberta pelo cliente ${proposalOpen.open_count}× · última em ${new Date(proposalOpen.last_opened_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "Ainda não aberta pelo cliente"}
+                  </span>
+                )}
+                {publishedAt && (
+                  <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={!clientPhone}
+                    title={clientPhone ? "Abre a conversa do cliente com a mensagem e o link prontos" : "O cliente não tem telefone no cadastro"}
+                    onClick={() => window.open(`https://wa.me/${clientPhone}?text=${encodeURIComponent(waText)}`, "_blank")}>
+                    <MessageSquare className="h-3.5 w-3.5 mr-1" />Enviar pelo WhatsApp
+                  </Button>
+                )}
                 <span className="text-xs text-muted-foreground truncate flex-1">{fullLink}</span>
                 <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => {
                   navigator.clipboard.writeText(fullLink);

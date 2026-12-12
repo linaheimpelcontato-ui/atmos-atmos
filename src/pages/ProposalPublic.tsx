@@ -411,6 +411,8 @@ export default function ProposalPublic() {
 
       setProposal(finalProp);
       proposalIdRef.current = finalProp.id;
+      // Decisão #34: registra que o cliente abriu a proposta (a equipe não conta; o servidor ignora admin).
+      if (finalProp.published_at && token) void (supabase as any).rpc("mark_proposal_opened", { p_token: token }).then(() => {}, () => {});
 
       // Itens gerais da viagem (dia 0) não viram um "Dia 0" no roteiro: aparecem num bloco próprio no investimento (§5.14 item 8).
       const sortedItems = (finalProp.proposal_day_items || [])

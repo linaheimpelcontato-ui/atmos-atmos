@@ -84,6 +84,12 @@ Os dois PRs entram na `main` nesta ordem, cada um pelo botão Merge do GitHub. A
 1. **`feat/carga-cadastro` → `main`.** Cadastro, guias, regras e melhorias do financeiro.
 2. **`feat/site-prioridade-1` → `main`.** Site, prioridade 1. Abra este PR com base `feat/carga-cadastro`. Depois do merge do primeiro, o GitHub muda a base para `main` sozinho.
 
+## 5b. Site, prioridade 2 (branch `feat/site-prioridade-2`, empilhada na prioridade 1)
+
+São mais 2 migrations: `20261212160000_site_priority2` e `20261212170000_public_catalog_itinerary_audience`. Se a prioridade 2 já estiver nesta branch quando você rodar o passo 1, o `db push` aplica as 8 de uma vez.
+
+Depois do merge da prioridade 1, faça o merge do PR `feat/site-prioridade-2` → `main`.
+
 ## 6. Conferir, só olhando
 
 - **Site:**
