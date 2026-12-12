@@ -25,6 +25,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
+import { IncludedSection, PaymentTimeline, visibleIncludedCards, type IncludedCard } from "@/components/proposal/ProposalVisualBlocks";
 /* dnd-kit reordering */
 const logoAtmos = optimizedUrl("home/logo-atmos.png", IMAGE_PRESETS.card);
 const heroImage = optimizedUrl("proposta-visual-cliente/propostavisualbg.jpg", IMAGE_PRESETS.large);
@@ -292,7 +293,9 @@ export default function ProposalPublic() {
   const [dayObservations, setDayObservations] = useState<Record<number, string>>({});
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
   // Decisão #36: itinerário editável por dia e textos padrão da proposta.
-  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string> } | null>(null);
+  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[] } | null>(null);
+  // Decisão #46: dias abertos no "Dia a dia" (lista que abre e fecha). null = ainda não mexeu: abre o primeiro.
+  const [openDays, setOpenDays] = useState<Set<number> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -1337,88 +1340,115 @@ export default function ProposalPublic() {
         </div>
       )}
 
-      {/* ══════════════════════ HERO ══════════════════════ */}
-      <section className="proposal-public-hero relative flex flex-col justify-end overflow-hidden bg-[#2e2019]">
+      {/* ══════════════════════ 1. ABERTURA (decisão #46) ══════════════════════ */}
+      <section className="proposal-public-hero relative flex flex-col justify-end overflow-hidden bg-[#2E1F1A]" data-testid="opening">
         <img
           key={heroImageUrl}
-          src={heroImageUrl} 
-          alt="Hero" 
-          className="absolute inset-0 w-full h-full object-cover" 
-          fetchPriority="high" 
+          src={heroImageUrl}
+          alt="Hero"
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ filter: "saturate(0.75)" }}
+          fetchPriority="high"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#2e2019] via-[#2e2019]/40 to-transparent" />
-        <div className="absolute inset-0 bg-black/20" />
-        
-        <div className="relative w-full px-6 pb-12 md:px-16 md:pb-16">
-          <div className="max-w-7xl mx-auto">
-            <div className="inline-flex items-center gap-3 mb-6 animate-fade-in-up">
-              <div className="w-8 h-[1px] bg-white/60" />
-              <span className="text-white/80 text-[10px] md:text-xs uppercase tracking-[0.5em] font-bold">
-                {t.proposal}
-              </span>
-            </div>
-            
-            <h1 className="proposal-public-title text-white font-black tracking-tighter drop-shadow-2xl mb-8 max-w-5xl font-outfit uppercase">
-              {proposal.title}
-            </h1>
-
-            <div className="flex flex-wrap gap-4 md:gap-8 items-center">
-              {proposal.prospects?.name && (
-                <div className="flex flex-col">
-                  <span className="text-white/40 text-[10px] uppercase tracking-widest mb-1 font-bold">{t.client}</span>
-                  <span className="text-white text-lg font-medium">{proposal.prospects.name}</span>
-                </div>
-              )}
-              {(proposal.start_date || proposal.end_date) && (
-                <div className="flex flex-col">
-                  <span className="text-white/40 text-[10px] uppercase tracking-widest mb-1 font-bold">{t.dates}</span>
-                  <span className="text-white text-lg font-medium">
-                    {formatDate(proposal.start_date)} — {formatDate(proposal.end_date)}
-                  </span>
-                </div>
-              )}
-              <div className="flex flex-col">
-                <span className="text-white/40 text-[10px] uppercase tracking-widest mb-1 font-bold">{t.people} & {t.days}</span>
-                <span className="text-white text-lg font-medium">
-                  {proposal.num_people} {t.people.toLowerCase()} · {proposal.num_days} {t.days}
-                </span>
+        <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(46,31,26,0.35) 0%, rgba(46,31,26,0) 28%, rgba(46,31,26,0.55) 70%, #2E1F1A 100%)" }} />
+        <div className="absolute top-24 left-[5vw] right-[5vw] flex justify-between items-center gap-5 flex-wrap text-[13px] text-[#F3EFE8] z-10">
+          <nav className="hidden md:flex gap-6 opacity-90">
+            <a href="#b-dias" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Dia a dia" : lang === "es" ? "Día a día" : "Day by day"}</a>
+            {accommodations.length > 0 && <a href="#b-estadia" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Estadia" : lang === "es" ? "Estadía" : "Stay"}</a>}
+            <a href="#b-invest" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Investimento" : lang === "es" ? "Inversión" : "Investment"}</a>
+          </nav>
+          <span className="border border-[#F3EFE8]/60 rounded-full px-4 py-2 max-w-[60vw] truncate">{proposal.title}</span>
+        </div>
+        <div className="relative w-full px-[5vw] pb-10 md:pb-14 text-[#F3EFE8]">
+          <h1 className="text-center font-extrabold leading-none m-0 mb-10 md:mb-16" style={{ fontSize: "clamp(72px, 15vw, 210px)", letterSpacing: "-0.05em" }}>
+            {(lang === "pt" && tx.opening_title) || "Chapada."}
+          </h1>
+          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+            {proposal.start_date && (
+              <div className="text-3xl md:text-4xl">
+                {formatDate(proposal.start_date).split(" ")[0]}
+                <span className="text-lg md:text-xl opacity-75">{" "}— {formatDateFull(proposal.end_date || proposal.start_date)}</span>
               </div>
+            )}
+            <div className="flex gap-5 flex-wrap text-[13px] opacity-90">
+              <span>{Math.max(0, (proposal.num_days || 1) - 1)} {lang === "pt" ? "noites" : lang === "es" ? "noches" : "nights"} | {proposal.num_days} {t.days}</span>
+              <span>{proposal.num_people} {t.people.toLowerCase()}</span>
+              {accommodations[0] && <span>{lang === "pt" ? "Base" : "Base"}: {accommodations[0].name}</span>}
+              {proposal.prospects?.name && <span>{proposal.prospects.name}</span>}
             </div>
           </div>
+          <p className="text-center mt-8 md:mt-12 mb-0 text-lg md:text-[22px] italic font-light opacity-90" style={{ fontFamily: "Fraunces, Georgia, serif" }}>
+            “{t.inspirational}”
+          </p>
         </div>
       </section>
 
-      {/* ══════════════════════ BRAND INTRO ══════════════════════ */}
-      <motion.section 
-        initial={false}
-        whileInView={{ opacity: 1 }}
-        viewport={{ once: true }}
-        transition={{ duration: 1.2 }}
-        className="py-12 md:py-16 px-6 bg-white border-y border-[#e4dbcc]"
-      >
-        <div className="max-w-4xl mx-auto text-center">
-          <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-16 mx-auto mb-6 opacity-80" />
-          <h2 className="text-3xl md:text-5xl font-black leading-none mb-6 font-outfit uppercase tracking-tighter" style={{ color: "#2e2019" }}>
-            {t.brandTitle}
-          </h2>
-          <div className="w-16 h-[1px] bg-[#c4a97d] mx-auto mb-6" />
-          <p className="text-base md:text-xl leading-relaxed max-w-3xl mx-auto mb-4 font-light italic" style={{ color: "#2e2019" }}>
-            {t.brandText1}
-          </p>
-          <p className="text-sm md:text-base leading-relaxed max-w-2xl mx-auto uppercase tracking-widest font-bold" style={{ color: "#8d7b63" }}>
-            {t.brandText2}
-          </p>
+      {/* ══════════════════════ 2. CURADORIA (decisão #46) ══════════════════════ */}
+      <section className="px-[5vw] pt-16 pb-24 md:pb-28 flex flex-col items-center gap-16 md:gap-20 text-center" style={{ background: "#2E1F1A", color: "#F3EFE8" }} data-testid="curation">
+        <div className="max-w-[980px] flex flex-col items-center gap-6">
+          <span className="text-[13px] tracking-[3px] uppercase" style={{ color: "#E8B98A" }}>{t.brandTitle}</span>
+          {(() => {
+            // O destaque do texto principal é a última frase (decisão #36).
+            const main = t.brandText1 || "";
+            const cut = main.replace(/\s+$/, "").lastIndexOf(" de forma ");
+            const head = cut > 0 ? main.slice(0, cut + " de forma ".length) : main;
+            const tail = cut > 0 ? main.slice(cut + " de forma ".length) : "";
+            return (
+              <p className="m-0 font-bold text-3xl md:text-5xl leading-[1.08] tracking-tight">
+                {head}{tail && <span className="italic font-normal" style={{ fontFamily: "Fraunces, Georgia, serif" }}>{tail}</span>}
+              </p>
+            );
+          })()}
+          <p className="m-0 text-base md:text-lg leading-relaxed" style={{ color: "#D8C6B6" }}>{t.brandText2}</p>
         </div>
-      </motion.section>
+        {(() => {
+          const tops = days.map(d => ({ d, w: getDayWaterfallInfo(d) })).filter(x => x.w).slice(0, 5);
+          if (!tops.length) return null;
+          return (
+            <div className="flex gap-6 items-start flex-wrap justify-center">
+              {tops.map(({ d, w }, i) => {
+                const label = items.find(it => it.day_number === d && it.day_label)?.day_label || `${t.day} ${d}`;
+                const img = getDayGallery(d)[0];
+                return (
+                  <button key={d} type="button" data-testid="curation-day"
+                    onClick={() => { setOpenDays(prev => new Set([...(prev ?? []), d])); document.getElementById(`day-${d}`)?.scrollIntoView({ behavior: "smooth" }); }}
+                    className="group flex flex-col items-center gap-2 bg-transparent border-0 cursor-pointer text-[#F3EFE8]"
+                    style={{ marginTop: [40, 0, 70, 20, 55][i] }}>
+                    {img
+                      ? <img src={img} alt={label} loading="lazy" className="w-[150px] h-[240px] md:w-[200px] md:h-[330px] object-cover block transition-transform duration-300 group-hover:-translate-y-1.5" />
+                      : <span aria-hidden="true" className="w-[150px] h-[240px] md:w-[200px] md:h-[330px] block" style={{ background: "linear-gradient(160deg, #6B3F2A, #3A2A22)" }} />}
+                    <span className="text-xs tracking-[2px] uppercase mt-1.5" style={{ color: "#E8B98A" }}>{t.day} {String(d).padStart(2, "0")}</span>
+                    <span className="font-extrabold text-2xl md:text-[28px] tracking-tight leading-tight max-w-[200px]">{label}</span>
+                    <span className="text-[13px]" style={{ color: "#B9A594" }}>
+                      {[w!.difficulty && DIFFICULTY_CONFIG[w!.difficulty] ? (DIFFICULTY_CONFIG[w!.difficulty][lang] || w!.difficulty) : null, w!.distanceKm ? `${w!.distanceKm} km` : null].filter(Boolean).join(" · ")}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+        <div className="italic font-light text-3xl md:text-[40px]" style={{ fontFamily: "Fraunces, Georgia, serif", color: "#E8B98A" }}>
+          {(lang === "pt" && tx.curation_closing) || "Embarque nessa atmosfera."}
+        </div>
+      </section>
       {/* ══════════════════════ DAY SECTIONS ══════════════════════ */}
-      <div
-        style={{
-          backgroundImage: `url(${storageUrl("home/day-banner-bg.jpg")})`,
-          backgroundAttachment: "fixed",
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-        }}
-      >
+      <div id="b-dias" style={{ background: "#F3EDE3" }} className="pt-16 md:pt-24 pb-16">
+      <div className="px-6 md:px-[5vw] pb-8 flex justify-between items-end flex-wrap gap-4">
+        <h2 className="m-0 font-extrabold text-5xl md:text-8xl tracking-tighter leading-[0.9]" style={{ color: "#2E1F1A" }}>
+          {lang === "pt" ? "Dia a dia." : lang === "es" ? "Día a día." : "Day by day."}
+        </h2>
+        {!editMode && days.length > 1 && (
+          <div className="flex gap-2.5">
+            <button type="button" onClick={() => setOpenDays(new Set(days))} className="text-[13px] px-4 py-2.5 rounded-full bg-transparent cursor-pointer" style={{ border: "1px solid rgba(43,29,23,0.45)", color: "#2B1D17" }}>
+              {lang === "pt" ? "Abrir todos" : lang === "es" ? "Abrir todos" : "Open all"}
+            </button>
+            <button type="button" onClick={() => setOpenDays(new Set())} className="text-[13px] px-4 py-2.5 rounded-full bg-transparent cursor-pointer" style={{ border: "1px solid rgba(43,29,23,0.45)", color: "#2B1D17" }}>
+              {lang === "pt" ? "Fechar todos" : lang === "es" ? "Cerrar todos" : "Close all"}
+            </button>
+          </div>
+        )}
+      </div>
       {days.map((dayNum, dayIdx) => {
         const dayItemsSorted = items
           .filter(i => i.day_number === dayNum)
@@ -1427,6 +1457,23 @@ export default function ProposalPublic() {
         const gallery = getDayGallery(dayNum);
         const isEven = dayIdx % 2 === 0;
         const wInfo = getDayWaterfallInfo(dayNum);
+        const isOpen = editMode || (openDays ? openDays.has(dayNum) : dayIdx === 0);
+        const dayDate = proposal.start_date ? (() => { const d = new Date(proposal.start_date + "T12:00:00"); d.setDate(d.getDate() + dayNum - 1); return d; })() : null;
+        const locale = lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR";
+        const vehicleLabel = (v?: string | null) => {
+          if (v === "4x4Atmos") return "ATMOS 4×4";
+          if (v === "4x4Guia") return lang === "pt" ? "4×4 do guia" : lang === "es" ? "4×4 del guía" : "Guide's 4×4";
+          if (v === "vanParticular") return "Van";
+          if (v === "carroTurista") return lang === "pt" ? "Carro próprio" : lang === "es" ? "Coche propio" : "Own car";
+          return v || "";
+        };
+        const LEVEL_COLORS: Record<string, [string, string]> = { muito_facil: ["#E2E6D3", "#4F5D3A"], facil: ["#E2E6D3", "#4F5D3A"], moderado: ["#F1E2C6", "#8A5A1C"], moderado_dificil: ["#EED6D2", "#7A2E2E"], dificil: ["#EED6D2", "#7A2E2E"] };
+        const facts: { k: string; v: string; bg?: string; fg?: string }[] = wInfo ? [
+          ...(wInfo.difficulty && DIFFICULTY_CONFIG[wInfo.difficulty] ? [{ k: lang === "pt" ? "Nível" : lang === "es" ? "Nivel" : "Level", v: DIFFICULTY_CONFIG[wInfo.difficulty][lang] || wInfo.difficulty, bg: LEVEL_COLORS[wInfo.difficulty]?.[0], fg: LEVEL_COLORS[wInfo.difficulty]?.[1] }] : []),
+          ...(wInfo.distanceKm ? [{ k: lang === "pt" ? "Trilha" : lang === "es" ? "Sendero" : "Trail", v: `${wInfo.distanceKm} km` }] : []),
+          ...(wInfo.distanceCarKm ? [{ k: lang === "pt" ? "Estrada" : lang === "es" ? "Ruta" : "Road", v: `${wInfo.distanceCarKm} km` }] : []),
+          { k: lang === "pt" ? "Veículo" : lang === "es" ? "Vehículo" : "Vehicle", v: vehicleLabel(wInfo.vehicleType) },
+        ] : [];
 
         return (
           <motion.section 
@@ -1437,30 +1484,59 @@ export default function ProposalPublic() {
             transition={{ duration: 0.8, ease: "easeOut" }}
             className="relative"
           >
-            {/* ══════ FULL-WIDTH DAY BANNER (parallax photo) ══════ */}
-            <DayBanner>
-              <div className="relative z-10 max-w-7xl mx-auto flex flex-col md:flex-row md:items-end md:justify-between gap-6">
-                <div className="flex items-end gap-6 md:gap-10">
-                  <span className="text-8xl md:text-[12rem] font-black leading-[0.7] flex-shrink-0 text-white/10 font-outfit">
-                    {String(dayNum).padStart(2, "0")}
+            {/* ══════ LINHA DO DIA (abre e fecha, decisão #46) ══════ */}
+            <button type="button" id={`day-${dayNum}`} data-testid="day-row" aria-expanded={isOpen}
+              onClick={() => { if (editMode) return; setOpenDays(prev => { const n = new Set(prev ?? (days[0] != null ? [days[0]] : [])); if (n.has(dayNum)) n.delete(dayNum); else n.add(dayNum); return n; }); }}
+              className="w-full grid items-center gap-4 md:gap-7 px-6 md:px-[5vw] py-6 bg-transparent border-0 cursor-pointer text-left hover:bg-[#ECE4D7] transition-colors grid-cols-[90px_minmax(0,1fr)_30px] md:grid-cols-[150px_minmax(0,1fr)_auto_30px]"
+              style={{ borderTop: "1px solid #D9CCBA", color: "#2B1D17", scrollMarginTop: 80 }}>
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[11px] tracking-[2.5px] uppercase font-semibold" style={{ color: "#B4531E" }}>{t.day} {String(dayNum).padStart(2, "0")}</span>
+                {dayDate && (
+                  <span className="flex items-baseline gap-1.5">
+                    <span className="font-extrabold text-3xl md:text-[46px] tracking-tight leading-none" style={{ color: "#2E1F1A" }}>{String(dayDate.getDate()).padStart(2, "0")}</span>
+                    <span className="text-[15px] font-semibold lowercase" style={{ color: "#6B3F2A" }}>{dayDate.toLocaleDateString(locale, { month: "short" }).replace(".", "")}</span>
                   </span>
-                  <div className="min-w-0 pb-2">
-                    <p className="text-[12px] uppercase tracking-[0.4em] font-bold mb-3" style={{ color: "#c4a97d" }}>
-                      {t.day} {dayNum}
-                    </p>
-                    {(() => {
-                      const dateStr = proposal.start_date
-                        ? (() => { const d = new Date(proposal.start_date + "T12:00:00"); d.setDate(d.getDate() + dayNum - 1); return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getFullYear()).slice(-2)}`; })()
-                        : null;
-                      return (
-                        <h3 className="text-3xl md:text-6xl font-black text-white leading-[0.9] font-outfit uppercase tracking-tighter">
-                          {dateStr || dayLabel}
-                        </h3>
-                      );
-                    })()}
-                  </div>
-                </div>
+                )}
+                {dayDate && <span className="text-xs capitalize" style={{ color: "#9A8574" }}>{dayDate.toLocaleDateString(locale, { weekday: "long" })}</span>}
+              </span>
+              <span className="font-extrabold text-2xl md:text-[44px] tracking-tight leading-none" style={{ color: "#2E1F1A" }}>{dayLabel}</span>
+              <span className="hidden md:flex gap-2.5 items-center flex-wrap justify-end">
+                {facts.map((f, fi) => (
+                  <span key={fi} className="flex flex-col leading-tight min-h-[44px] justify-center px-3 py-1.5 rounded-xl" style={f.bg ? { background: f.bg, color: f.fg } : { border: "1px solid #D9CCBA" }}>
+                    <span className="text-[10px] tracking-[1.5px] uppercase opacity-70">{f.k}</span>
+                    <span className="text-sm font-bold">{f.v}</span>
+                  </span>
+                ))}
+                {!isOpen && gallery.filter(Boolean).slice(0, 3).map((src, gi) => <img key={gi} src={src} alt="" loading="lazy" className="w-[54px] h-[72px] object-cover block" />)}
+              </span>
+              <span aria-hidden="true" className="text-[34px] font-light w-[30px] text-center transition-transform" style={{ transform: `rotate(${isOpen ? 45 : 0}deg)` }}>+</span>
+            </button>
 
+            {/* ══════ DAY BODY: image bleeds left, content right ══════ */}
+            {isOpen && (
+            <div style={{ background: isEven ? "#fff" : "#fcfaf7" }} className="py-8 md:py-12 border-b border-[#e4dbcc] overflow-hidden" data-testid="day-body">
+              <div className="flex flex-col lg:flex-row lg:items-stretch min-h-[420px]">
+
+                {/* LEFT — image bleeds to screen edge (no left padding/margin) */}
+                {gallery.length > 0 && (
+                  <div className="w-full lg:w-[48%] flex-shrink-0 lg:ml-0">
+                    <div className="lg:sticky lg:top-20 self-start relative overflow-hidden w-full" style={{ aspectRatio: '4/3', maxHeight: '520px' }}>
+                      <ImageCarousel images={gallery} alt={dayLabel} />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
+                      <div className="absolute bottom-8 left-8 right-8 pointer-events-none">
+                        <p className="text-white/50 text-[10px] uppercase tracking-widest font-bold mb-1">{t.day} {dayNum}</p>
+                        <h4 className="text-white font-black text-2xl md:text-3xl uppercase font-outfit tracking-tighter leading-none">
+                          {dayLabel}
+                        </h4>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* RIGHT — content with generous padding */}
+                <div className="flex-1 min-w-0 px-8 md:px-14 lg:px-16 py-10 md:py-12 flex flex-col justify-center">
+                  
+                  <div className="mb-8">
                 {/* ── Badges: difficulty, distances, vehicle ── */}
                 {(() => {
                   const guideNames = dayItemsSorted
@@ -1477,10 +1553,10 @@ export default function ProposalPublic() {
                     });
                   const showBadges = wInfo || guideNames.length > 0 || snackItems.length > 0;
                   return showBadges ? (
-                  <div className="flex flex-col gap-2 items-end justify-end">
+                  <div className="flex flex-col gap-2 items-start justify-start">
                       {/* Row 1 — Guides */}
                       {guideNames.length > 0 && (
-                        <div className="flex flex-wrap gap-1 justify-end">
+                        <div className="flex flex-wrap gap-1 justify-start">
                           {guideNames.map((name, gi) => (
                             <span key={gi} className="inline-flex items-center gap-2 px-4 py-2 text-[10px] uppercase tracking-widest font-black"
                               style={{ background: "#744404", color: "#fff" }}>
@@ -1492,7 +1568,7 @@ export default function ProposalPublic() {
                       )}
                       {/* Row 2 — Technical info */}
                       {wInfo && (
-                        <div className="flex flex-wrap gap-1 justify-end">
+                        <div className="flex flex-wrap gap-1 justify-start">
                           {wInfo.difficulty && DIFFICULTY_CONFIG[wInfo.difficulty] && (
                             <span className="inline-flex items-center gap-2 px-4 py-2 text-[10px] uppercase tracking-widest font-black"
                               style={{ background: "#556952", color: "#fff" }}>
@@ -1530,7 +1606,7 @@ export default function ProposalPublic() {
                       )}
                       {/* Row 3 — Trail snacks */}
                       {snackItems.length > 0 && (
-                        <div className="flex flex-wrap gap-1 justify-end">
+                        <div className="flex flex-wrap gap-1 justify-start">
                           {snackItems.map((s, si) => (
                             <span key={si} className="inline-flex items-center gap-2 px-4 py-2 text-[10px] uppercase tracking-widest font-black"
                               style={{ background: "#556952", color: "#fff" }}>
@@ -1543,32 +1619,7 @@ export default function ProposalPublic() {
                   </div>
                   ) : null;
                 })()}
-              </div>
-            </DayBanner>
-
-            {/* ══════ DAY BODY: image bleeds left, content right ══════ */}
-            <div style={{ background: isEven ? "#fff" : "#fcfaf7" }} className="py-8 md:py-12 border-b border-[#e4dbcc] overflow-hidden">
-              <div className="flex flex-col lg:flex-row lg:items-stretch min-h-[420px]">
-
-                {/* LEFT — image bleeds to screen edge (no left padding/margin) */}
-                {gallery.length > 0 && (
-                  <div className="w-full lg:w-[48%] flex-shrink-0 lg:ml-0">
-                    <div className="lg:sticky lg:top-20 self-start relative overflow-hidden w-full" style={{ aspectRatio: '4/3', maxHeight: '520px' }}>
-                      <ImageCarousel images={gallery} alt={dayLabel} />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
-                      <div className="absolute bottom-8 left-8 right-8 pointer-events-none">
-                        <p className="text-white/50 text-[10px] uppercase tracking-widest font-bold mb-1">{t.day} {dayNum}</p>
-                        <h4 className="text-white font-black text-2xl md:text-3xl uppercase font-outfit tracking-tighter leading-none">
-                          {dayLabel}
-                        </h4>
-                      </div>
-                    </div>
                   </div>
-                )}
-
-                {/* RIGHT — content with generous padding */}
-                <div className="flex-1 min-w-0 px-8 md:px-14 lg:px-16 py-10 md:py-12 flex flex-col justify-center">
-                  
                   {/* Day description */}
                   {dayDescriptions[dayNum] && (
                     <div className="mb-10">
@@ -1705,6 +1756,7 @@ export default function ProposalPublic() {
                 </div>
               </div>
             </div>
+            )}
           </motion.section>
         );
       })}
@@ -1717,6 +1769,7 @@ export default function ProposalPublic() {
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
           transition={{ duration: 1 }}
+          id="b-estadia"
           className="bg-[#fcfaf7] py-24 md:py-32 overflow-hidden"
         >
           <div className="max-w-7xl mx-auto px-6 mb-16">
@@ -1764,8 +1817,18 @@ export default function ProposalPublic() {
       )}
 
 
+      {/* ══════════════════════ 6. INCLUSO (decisão #46) ══════════════════════ */}
+      <IncludedSection
+        cards={visibleIncludedCards(extras?.included ?? [], [...items, ...generalItems], lang)}
+        kicker={lang === "pt" ? "Tudo que está incluso neste valor" : lang === "es" ? "Todo lo que incluye este valor" : "Everything included in this price"}
+        title={lang === "pt" ? "Incluso." : lang === "es" ? "Incluido." : "Included."}
+        notIncludedLabel={t.notIncluded}
+        notIncludedText={t.notIncludedText}
+      />
+
       {/* ══════════════════════ UNIFIED INVESTMENT ══════════════════════ */}
-      <motion.section 
+      <motion.section
+        id="b-invest" 
         initial={false}
         whileInView={{ opacity: 1 }}
         viewport={{ once: true }}
@@ -1782,23 +1845,6 @@ export default function ProposalPublic() {
           </div>
 
           <div className="border border-white/10 p-8 md:p-16 text-left bg-[#1a130f]">
-            {/* ATMOS service checklist */}
-            {atmos && atmos.description && (
-              <div className="mb-12 pb-12 border-b border-white/10">
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] mb-8" style={{ color: "#c4a97d" }}>
-                  {t.includedInService}
-                </p>
-                <div className="grid md:grid-cols-2 gap-x-12 gap-y-4">
-                  {atmos.description.split("\n").filter(Boolean).map((line, i) => (
-                    <div key={i} className="flex items-start gap-4">
-                      <Check className="w-4 h-4 text-[#c4a97d] mt-1 flex-shrink-0" />
-                      <span className="text-base text-white/70">{line}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {/* Day-by-day breakdown — more impact, less 'webby'. Hidden entirely
                 (not just the itemized list) when showBreakdown is off: the
                 per-day rolled-up total itself is computed client-side from raw
@@ -1972,37 +2018,27 @@ export default function ProposalPublic() {
               </div>
             </div>
 
-            {/* Payment Terms */}
-            {proposal.payment_terms?.installments && proposal.payment_terms.installments.length > 0 && (
-              <div className="mt-20 pt-10 border-t border-white/10">
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] mb-10 text-[#c4a97d]">
-                  {lang === "pt" ? "Condições de Pagamento" : lang === "es" ? "Condiciones de Pago" : "Payment Terms"}
-                </p>
-                <div className="grid md:grid-cols-3 gap-6">
-                  {proposal.payment_terms.installments.map((inst, i) => {
-                    const dueLabels: Record<string, Record<string, string>> = {
-                      on_booking: { pt: "Na reserva", en: "On booking", es: "Al reservar" },
-                      "3_months_before": { pt: "3 meses antes", en: "3 months before", es: "3 meses antes" },
-                      "7_days_before": { pt: "7 dias antes", en: "7 days before", es: "7 días antes" },
-                      "5_days_before": { pt: "5 dias antes", en: "5 days before", es: "5 días antes" },
-                      "1_days_before": { pt: "1 dia antes", en: "1 day before", es: "1 día antes" },
-                    };
-                    const dueText = dueLabels[inst.due_rule]?.[lang] || inst.due_rule;
-                    const instValue = grandTotal * (inst.percent / 100);
-                    return (
-                      <div key={i} className="border border-white/10 p-6 bg-white/5">
-                        <span className="block text-[10px] font-black uppercase tracking-widest text-white/40 mb-1">{inst.label}</span>
-                        <span className="block text-2xl font-black text-[#c4a97d] font-outfit mb-4">{inst.percent}%</span>
-                        <div className="space-y-1">
-                          <span className="block text-sm font-bold text-white/80">{fmt(instValue)}</span>
-                          <span className="block text-[10px] uppercase tracking-widest text-white/30">{dueText}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            {/* Como pagar (decisão #46): linha do tempo das parcelas. */}
+            {proposal.payment_terms?.installments && proposal.payment_terms.installments.length > 0 && (() => {
+              const dueLabels: Record<string, Record<string, string>> = {
+                on_booking: { pt: "Na reserva", en: "On booking", es: "Al reservar" },
+                "3_months_before": { pt: "3 meses antes", en: "3 months before", es: "3 meses antes" },
+                "7_days_before": { pt: "7 dias antes", en: "7 days before", es: "7 días antes" },
+                "5_days_before": { pt: "5 dias antes", en: "5 days before", es: "5 días antes" },
+                "1_days_before": { pt: "1 dia antes", en: "1 day before", es: "1 día antes" },
+              };
+              return (
+                <PaymentTimeline
+                  title={lang === "pt" ? "Como pagar" : lang === "es" ? "Cómo pagar" : "How to pay"}
+                  steps={proposal.payment_terms!.installments!.map(inst => ({
+                    percent: inst.percent,
+                    label: inst.label,
+                    when: dueLabels[inst.due_rule]?.[lang] || inst.due_rule,
+                    value: fmt(grandTotal * (inst.percent / 100)),
+                  }))}
+                />
+              );
+            })()}
 
             {proposal.valid_until && (
               <div className="mt-16 text-center">
@@ -2066,14 +2102,6 @@ export default function ProposalPublic() {
               {t.contractButton}
             </span>
           ) : null}
-        </div>
-      </section>
-
-      {/* ══════════════════════ NOT INCLUDED ══════════════════════ */}
-      <section className="py-20 md:py-24 px-6 border-y border-[#e4dbcc]" style={{ background: "#fcfaf7" }}>
-        <div className="max-w-3xl mx-auto text-center">
-          <h3 className="text-[12px] uppercase tracking-[0.5em] font-black mb-6" style={{ color: "#2e2019" }}>{t.notIncluded}</h3>
-          <p className="text-base leading-relaxed italic" style={{ color: "#8d7b63" }}>{t.notIncludedText}</p>
         </div>
       </section>
 
