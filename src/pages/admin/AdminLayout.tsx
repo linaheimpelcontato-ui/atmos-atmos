@@ -44,7 +44,7 @@ const adminNavSections = [
     module: "ferramentas",
     links: [
       { path: "/admin/metas", label: "Metas", icon: Target, exact: false },
-      { path: "/admin/calendario", label: "Calendário Roteiros", icon: CalendarDays, exact: false },
+      { path: "/admin/calendario", label: "Calendário de viagens", icon: CalendarDays, exact: false },
     ],
   },
   {

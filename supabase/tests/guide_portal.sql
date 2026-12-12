@@ -10,6 +10,13 @@ INSERT INTO public.proposals(id,title,guide_id,status,code,total,notes) VALUES
 ('c1000000-0000-0000-0000-000000000002','PRIVATE CLIENT B','b1000000-0000-0000-0000-000000000002','approved','GUIDE-TEST-B',54321,'PRIVATE NOTES');
 INSERT INTO public.proposal_day_items(proposal_id,day_number,category,item_name,value,description,start_time,end_time) VALUES
 ('c1000000-0000-0000-0000-000000000001',1,'Atrativo','Waterfall',999,'PRIVATE ITEM NOTE','08:30','10:30');
+-- Decisão #43: escalado num dia (linha "Guia ATMOS") numa viagem com contrato assinado aparece; em negociação não.
+INSERT INTO public.proposals(id,title,status,contract_status,code,total) VALUES
+('c1000000-0000-0000-0000-000000000003','PRIVATE CLIENT C','negotiating','signed','GUIDE-TEST-C',100),
+('c1000000-0000-0000-0000-000000000004','PRIVATE CLIENT D','negotiating',NULL,'GUIDE-TEST-D',100);
+INSERT INTO public.proposal_day_items(proposal_id,day_number,category,item_name,value,catalog_item_id) VALUES
+('c1000000-0000-0000-0000-000000000003',1,'Guia ATMOS','Guide B',500,'b1000000-0000-0000-0000-000000000002'),
+('c1000000-0000-0000-0000-000000000004',1,'Guia ATMOS','Guide B',500,'b1000000-0000-0000-0000-000000000002');
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','a1000000-0000-0000-0000-000000000001',true);
 DO $$ DECLARE v jsonb; BEGIN
@@ -55,4 +62,11 @@ DO $$ BEGIN
   ASSERT NOT has_function_privilege('anon','public.get_guide_portal_proposals(uuid)','EXECUTE');
 END $$;
 RESET ROLE;
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','a1000000-0000-0000-0000-000000000002',true);
+DO $$ DECLARE v jsonb; BEGIN
+  v:=public.get_guide_portal_proposals();
+  IF (SELECT string_agg(x->>'code', ',' ORDER BY x->>'code') FROM jsonb_array_elements(v) x) IS DISTINCT FROM 'GUIDE-TEST-B,GUIDE-TEST-C' THEN RAISE EXCEPTION 'guia por dia ou filtro de vendidos errado: %', v; END IF;
+END $$;
 ROLLBACK;
