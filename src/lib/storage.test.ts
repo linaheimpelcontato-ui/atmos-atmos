@@ -27,6 +27,9 @@ describe("storage URL routing", () => {
       .toBe("produtos/cachoeiras/agua-fria/agua-fria-1.jpg");
     expect(correctStoragePath("produtos/cachoeiras/Almecegas/Almecegas-1.jpg"))
       .toBe("produtos/cachoeiras/almecegas-i-e-ii--sao-bento/almecegas-i-e-ii--sao-bento-1.jpg");
+    // Decisão #48: o caminho real (com dois traços) não pode virar um traço só.
+    expect(correctStoragePath("produtos/cachoeiras/almecegas-i-e-ii--sao-bento/almecegas-i-e-ii--sao-bento-1.jpg"))
+      .toBe("produtos/cachoeiras/almecegas-i-e-ii--sao-bento/almecegas-i-e-ii--sao-bento-1.jpg");
     expect(correctStoragePath("produtos/servicos/lanche.jpg"))
       .toBe("produtos/serviços/lanche-de-trilha-atmos-1.png");
     expect(correctStoragePath("produtos/hospedagens/marley-s-house/marley-s-house-1.jpg"))

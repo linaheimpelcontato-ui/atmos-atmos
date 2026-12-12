@@ -128,6 +128,8 @@ const R2_FOLDER_ALIASES: Record<string, string> = {
   "almecegas": "almecegas-i-e-ii--sao-bento",
   "almecegas-sao-bento": "almecegas-i-e-ii--sao-bento",
   "almecegas-i-e-ii--sao-bento": "almecegas-i-e-ii--sao-bento",
+  // Decisão #48: o nome da pasta tem dois traços; a normalização junta em um e a foto quebrava.
+  "almecegas-i-e-ii-sao-bento": "almecegas-i-e-ii--sao-bento",
   "canion-da-sao-felix": "canions-sao-felix-e-boa-brisa",
   "coca-cola-urucum": "urucum-coca-cola",
   "fazenda-volta-da-serra-cordovil-e-esmeralda": "fzda-volta-da-serra",
@@ -218,6 +220,11 @@ function canonicalProductCategory(value: string): string | undefined {
   const category = canonicalStorageSegment(value);
   if (!PRODUCT_CATEGORIES.has(category)) return undefined;
   return category === "servicos" ? "serviços" : category;
+}
+
+/** Pasta real no arquivo para um código de produto (aplica os apelidos de pasta). Decisão #48. */
+export function resolveStorageFolderKey(folderKey: string): string {
+  return resolveR2Folder(folderKey);
 }
 
 function resolveR2Folder(folderKey: string): string {

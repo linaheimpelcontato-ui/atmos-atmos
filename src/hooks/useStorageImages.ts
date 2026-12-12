@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { exactStorageUrl, optimizedUrl, isImageMatch, normalize } from "@/lib/storage";
+import { exactStorageUrl, optimizedUrl, isImageMatch, normalize, resolveStorageFolderKey } from "@/lib/storage";
 import { r2 } from "@/lib/r2";
 
 /**
@@ -19,6 +19,16 @@ export function useStorageImages(folder: string, prefix: string, enabled = true)
 /** Non-hook version for use outside React components */
 export async function fetchStorageImages(folder: string, prefix: string): Promise<string[]> {
   if (!prefix) return [];
+  // Decisão #48: o código do produto pode ter apelido de pasta (ex.: almecegas-sao-bento → almecegas-i-e-ii--sao-bento).
+  const alias = resolveStorageFolderKey(prefix);
+  if (alias && alias !== normalize(prefix) && alias !== prefix) {
+    const viaAlias = await listStorageImages(folder, alias);
+    if (viaAlias.length > 0) return viaAlias;
+  }
+  return listStorageImages(folder, prefix);
+}
+
+async function listStorageImages(folder: string, prefix: string): Promise<string[]> {
   
   const normPrefix = normalize(prefix);
   
