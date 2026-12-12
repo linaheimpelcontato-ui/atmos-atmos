@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Carga do cadastro, Parte 1 (decisão #27): lê a planilha "ATMOS_Base_Dados_e_Regras" (v3.3) e
+// Carga do cadastro, Partes 1 e 2 (decisões #27 e #28): lê a planilha "ATMOS_Base_Dados_e_Regras" (v3.3) e
 //   - cadastra os fornecedores da aba Fornecedores (os que já existem são reconhecidos, sem duplicar);
 //   - liga o fornecedor aos produtos e às variações onde a planilha tem;
 //   - preenche faixa e limite por guia das cachoeiras (aba Tarifas guias);
 //   - corrige os valores dos serviços extras EXT-004 a EXT-007, criados vazios na Etapa 2.2;
-//   - guarda o código da planilha no produto (variables.catalog_code).
+//   - guarda o código da planilha no produto (variables.catalog_code);
+//   - Parte 2: cria, inativos, os produtos da planilha que não existem (valor que falta = 0, "a verificar")
+//     e as variações que faltam no Astro Turismo.
 // Nunca muda preço, descrição ou foto de produto que já existe, nem um campo que já está preenchido:
 // diferenças só vão para o relatório. Campo vazio na planilha fica vazio ("a verificar").
 // Grava pelo mesmo caminho das telas do admin (REST do Supabase com o login de um administrador).
@@ -46,6 +48,20 @@ const PRODUCT_ALIASES = {
 const PRODUCT_SKIP = new Set(["ATM-EXP-010"]); // "Aldeia Macaco - Experiência Noturna": a confirmar
 const SUPPLIER_ALIASES = { "Matosalem Alves Pereira": "Serviço de Van - Matusalém" };
 const EXTRAS_TO_FIX = new Set(["ATM-EXT-004", "ATM-EXT-005", "ATM-EXT-006", "ATM-EXT-007"]);
+// Parte 2 (decisão #28): variações da planilha criadas no produto de produção quando faltam.
+const ADD_VARIATIONS = new Set(["ATM-EXP-002"]);
+// Parte 2: como cada aba vira produto novo (tipo e categoria/subtipo de serviço).
+const NEW_PRODUCT = {
+  "Catálogo Cachoeiras": { type: "waterfall" },
+  "Catálogo Experiências": { type: "experience" },
+  "Catálogo Transportes": { type: "service", service_type: "transfer" },
+  "Catálogo Lanche de Trilha": { type: "service", service_type: "lanche" },
+  "Catálogo Serviços Extras": { type: "service", service_type: "extra" },
+};
+const REGIONS = { "alto paraiso": "alto-paraiso", "sao jorge": "sao-jorge", "sao joao": "sao-joao", "sao joao d alianca": "sao-joao", "cavalcante": "cavalcante", "kalunga": "kalunga", "territorio kalunga": "kalunga", "teresina": "teresina-goias", "teresina de goias": "teresina-goias", "moinho": "moinho", "campo alegre": "campo-alegre" };
+const DIFFICULTY = { "facil": "facil", "intermediario": "moderado", "moderado": "moderado", "dificil": "dificil" };
+const SEASONS = { "anual": "anual", "chuva": "chuva", "seca": "seca" };
+const EXPERIENCE_CATEGORY = { "aventura": "aventura", "contemplacao": "contemplacao", "cultura": "cultura", "bem estar": "bem-estar" };
 
 const CATALOG_TABS = {
   "Catálogo Cachoeiras": { types: ["waterfall"], variations: "Variações Cachoeiras" },
@@ -154,7 +170,72 @@ async function rest(method, path, body) {
 }
 
 // ---------- plano ----------
-const report = { target: TARGET, applied: APPLY, suppliers: { create: [], update: [], unchanged: [] }, bank: [], products: { update: [], unchanged: [], notFound: [], ambiguous: [], skipped: [] }, differences: [], warnings: [] };
+const report = { target: TARGET, applied: APPLY, suppliers: { create: [], update: [], unchanged: [] }, bank: [], products: { create: [], update: [], unchanged: [], notFound: [], ambiguous: [], skipped: [] }, toVerify: [], differences: [], warnings: [] };
+
+// Parte 2: produto novo a partir da linha da planilha. Nasce inativo (decisão #28 item 5).
+function newProduct(tabName, r, varRows, supplierId) {
+  const cfg = NEW_PRODUCT[tabName];
+  const code = r["Código de trabalho"], label = `${code} ${r["Produto"]}`;
+  const toVerify = [];
+  const venda = money(col(r, "Preço de venda")), custo = money(col(r, "Custo de referência"));
+  if (venda === null) toVerify.push("venda");
+  if (custo === null) toVerify.push("custo");
+  const vars = { catalog_code: code, subtitle: "", subcategory: "" };
+  const pricing = PRICING[String(r["Como cobrar"]).trim().toLowerCase()];
+  if (pricing) vars.pricingType = pricing; else toVerify.push("como cobrar");
+  const regionRaw = clean(col(r, "Região/localidade"));
+  const region = regionRaw && !/flex[ií]vel/i.test(regionRaw) ? REGIONS[norm(regionRaw)] ?? null : null;
+  if (regionRaw && !/flex[ií]vel/i.test(regionRaw) && !region) report.warnings.push(`${label}: região "${regionRaw}" não existe no cadastro (fica vazia).`);
+  let category = null;
+  if (cfg.type === "waterfall") {
+    category = region; vars.region = region ?? "";
+    const dif = DIFFICULTY[norm(col(r, "Nível de dificuldade"))]; if (dif) vars.difficulty = dif;
+    const sea = SEASONS[norm(col(r, "Sazonalidade"))]; if (sea) vars.seasonality = sea;
+    const trail = money(col(r, "Distância de trilha")), car = money(col(r, "Distância de carro (km"));
+    if (trail !== null) vars.distanceKm = trail;
+    if (car !== null) vars.distanceCarKm = car;
+    const guide = tri(col(r, "Guia obrigatório")); if (guide !== null) vars.requiresGuide = guide;
+    const x4 = tri(col(r, "Necessita veículo 4x4")); if (x4 !== null) vars.requires4x4 = x4;
+    const kalunga = tri(col(r, "Guia Kalunga obrigatório")); if (kalunga !== null) vars.requiresKalungaGuide = kalunga;
+    const t = tariffs[code] ?? {};
+    const tier = t.tier ?? TIERS[norm(col(r, "Faixa de preço do guia"))] ?? null; if (tier) vars.priceTier = tier;
+    const limit = t.limit ?? (Number(col(r, "Limite de pessoas por guia")) || null); if (limit) vars.guideLimit = limit;
+  } else if (cfg.type === "experience") {
+    category = EXPERIENCE_CATEGORY[norm(col(r, "Subcategoria"))] ?? null;
+    vars.region = region ?? "";
+    const min = Number(col(r, "Mínimo de participantes")) || null; if (min) vars.minPessoas = min;
+    const max = Number(col(r, "Capacidade máxima")) || null; if (max) vars.maxPessoas = max;
+    const dur = clean(col(r, "Duração típica")); if (dur) vars.duracao = dur;
+    const sea = SEASONS[norm(col(r, "Sazonalidade"))]; if (sea) vars.sazonalidade = sea;
+  } else {
+    category = cfg.service_type; vars.service_type = cfg.service_type; vars.region = region ?? "";
+    const pickup = clean(col(r, "Endereço de retirada")); if (pickup) vars.pontoColeta = pickup;
+  }
+  const insta = clean(col(r, "Instagram")); if (insta) vars.instagram = insta;
+  const site = clean(col(r, "Site")); if (site) vars.site = site;
+  let missV = 0, missC = 0;
+  const variations = varRows.map((v) => {
+    const vName = clean(col(v, "Nome da variação")) ?? "(sem nome)";
+    const vv = money(col(v, "Preço de venda")), vc = money(col(v, "Custo de referência"));
+    if (vv === null) missV++;
+    if (vc === null) missC++;
+    const fn = clean(col(v, "Fornecedor específico"));
+    const out = { id: crypto.randomUUID(), name: vName, media: [], is_active: !/inativo/i.test(col(v, "Status do cadastro")), unit_price: vv ?? 0, cost_price: vc ?? 0, description: clean(col(v, "Descrição")) ?? "" };
+    if (fn) { const sid = supplierId(fn); if (sid) out.supplier_id = sid; }
+    return out;
+  });
+  if (variations.length) vars.variations = variations;
+  if (missV) toVerify.push(`venda de ${missV} variaç${missV > 1 ? "ões" : "ão"}`);
+  if (missC) toVerify.push(`custo de ${missC} variaç${missC > 1 ? "ões" : "ão"}`);
+  if (toVerify.length) vars.to_verify = toVerify;
+  const fornecedor = clean(col(r, "Fornecedor padrão"));
+  const row = {
+    name: r["Produto"], type: cfg.type, segment: "b2c", category, is_active: false,
+    description: clean(col(r, "Descrição")), unit_price: venda ?? 0, cost_price: custo ?? 0,
+    supplier_id: fornecedor ? supplierId(fornecedor) : null, variables: vars,
+  };
+  return { row, label, toVerify, activeInSheet: /^ativo$/i.test(r["Status do cadastro"]) };
+}
 
 function supplierFromSheet(s) {
   const tipo = clean(s["Tipo PF/PJ"]);
@@ -261,7 +342,19 @@ async function main() {
       let cands = pool.filter((p) => p.variables?.catalog_code === code);
       if (!cands.length) cands = pool.filter((p) => norm(p.name) === norm(target));
       if (cands.length > 1) cands = cands.filter((p) => p.is_active).length ? cands.filter((p) => p.is_active) : cands;
-      if (!cands.length) { report.products.notFound.push(label); continue; }
+      if (!cands.length) {
+        if (!NEW_PRODUCT[tabName]) { report.products.notFound.push(label); continue; }
+        const varRows = variations.filter((x) => String(col(x, "Código Produto Principal")).trim() === code);
+        const np = newProduct(tabName, r, varRows, supplierId);
+        report.products.create.push(`${label} (${np.row.type}${np.row.category ? "/" + np.row.category : ""}, ${varRows.length} variações${np.activeInSheet ? ", Ativo na planilha" : ""})`);
+        if (np.toVerify.length) report.toVerify.push(`${label}: ${np.toVerify.join(", ")}`);
+        if (APPLY) {
+          if (JSON.stringify(np.row).includes('"novo:')) throw new Error("Fornecedor novo sem id: rode com --apply desde o início.");
+          const [{ id }] = await rest("POST", "products", np.row);
+          products.push({ ...np.row, id });
+        }
+        continue;
+      }
       if (cands.length > 1) { report.products.ambiguous.push(`${label} → ${cands.map((p) => p.name).join(" | ")}`); continue; }
       const p = cands[0];
       const vars = structuredClone(p.variables ?? {});
@@ -281,11 +374,20 @@ async function main() {
         if (t.limit) { if (!vars.guideLimit) { vars.guideLimit = t.limit; what.push(`limite ${t.limit}`); } else if (Number(vars.guideLimit) !== t.limit) report.differences.push(`${label}: limite por guia em produção ${vars.guideLimit}, planilha ${t.limit} (mantido o de produção)`); }
       }
 
+      if (ADD_VARIATIONS.has(code) && !Array.isArray(vars.variations)) vars.variations = [];
       if (Array.isArray(vars.variations)) {
         for (const v of variations.filter((x) => String(col(x, "Código Produto Principal")).trim() === code)) {
           const fn = clean(col(v, "Fornecedor específico"));
           if (!fn) continue;
           const pv = vars.variations.find((x) => norm(x.name) === norm(col(v, "Nome da variação")));
+          if (!pv && ADD_VARIATIONS.has(code)) {
+            const vName = clean(col(v, "Nome da variação"));
+            const vv = money(col(v, "Preço de venda")), vc = money(col(v, "Custo de referência"));
+            const sid = supplierId(fn);
+            vars.variations.push({ id: crypto.randomUUID(), name: vName, media: [], is_active: !/inativo/i.test(col(v, "Status do cadastro")), unit_price: vv ?? 0, cost_price: vc ?? 0, description: clean(col(v, "Descrição")) ?? "", ...(sid ? { supplier_id: sid } : {}) });
+            what.push(`variação nova ${vName}`);
+            continue;
+          }
           if (!pv) { report.warnings.push(`${label}: variação "${col(v, "Nome da variação")}" não existe em produção (fornecedor ${fn} não ligado).`); continue; }
           const sid = supplierId(fn);
           if (sid && !pv.supplier_id) { pv.supplier_id = sid; what.push(`fornecedor da variação ${pv.name}`); }
@@ -319,7 +421,8 @@ async function main() {
   const n = (a) => a.length;
   console.log(`\n${APPLY ? "CARGA FEITA" : "ENSAIO (nada foi gravado)"} — ${TARGET}`);
   console.log(`Fornecedores: ${n(report.suppliers.create)} novos, ${n(report.suppliers.update)} completados, ${n(report.suppliers.unchanged)} sem mudança; dados bancários: ${n(report.bank)}`);
-  console.log(`Produtos: ${n(report.products.update)} atualizados, ${n(report.products.unchanged)} sem mudança, ${n(report.products.notFound)} sem par (Parte 2), ${n(report.products.ambiguous)} ambíguos, ${n(report.products.skipped)} pulados`);
+  console.log(`Produtos: ${n(report.products.create)} criados (inativos), ${n(report.products.update)} atualizados, ${n(report.products.unchanged)} sem mudança, ${n(report.products.notFound)} sem par, ${n(report.products.ambiguous)} ambíguos, ${n(report.products.skipped)} pulados`);
+  console.log(`Produtos novos com valor "a verificar": ${n(report.toVerify)}`);
   console.log(`Diferenças mantidas como estão: ${n(report.differences)}; avisos: ${n(report.warnings)}`);
   for (const a of report.products.ambiguous) console.log(`  ambíguo: ${a}`);
   for (const w of report.warnings) console.log(`  aviso: ${w}`);
