@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import PageSEO from "@/components/seo/PageSEO";
 import Layout from "@/components/layout/Layout";
 import heroImg from "@/assets/imersoes-hero.jpg";
@@ -21,7 +22,15 @@ import {
 } from "lucide-react";
 
 export default function GruposImersoes() {
-  const [showForm, setShowForm] = useState(false);
+  // Decisão #33: link direto para o bot do WhatsApp — /grupos-e-imersoes?formulario=1 abre o formulário B2B.
+  const [searchParams] = useSearchParams();
+  const [showForm, setShowForm] = useState(() => searchParams.has("formulario"));
+  useEffect(() => {
+    if (searchParams.has("formulario")) {
+      setShowForm(true);
+      setTimeout(() => document.getElementById("questionario")?.scrollIntoView({ behavior: "smooth" }), 300);
+    }
+  }, [searchParams]);
 
   return (
     <Layout>

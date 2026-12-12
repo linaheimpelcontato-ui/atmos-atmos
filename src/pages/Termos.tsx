@@ -19,9 +19,9 @@ export default function Termos() {
               A ATMOS atua como uma plataforma de curadoria e organização de roteiros personalizados para a região da Chapada dos Veadeiros. Nosso site permite que você navegue por experiências, adicione interesses à sua "Wishlist" e solicite um atendimento personalizado (orçamento) via WhatsApp.
             </p>
 
-            <h2 className="text-2xl font-display mt-10 mb-4">2. Solicitação de Roteiros e Sinal</h2>
+            <h2 className="text-2xl font-display mt-10 mb-4">2. Solicitação de Roteiros</h2>
             <p>
-              O envio da sua Wishlist não configura uma reserva automática. Ao finalizar a solicitação no site, você será direcionado ao nosso WhatsApp para conversar com um de nossos especialistas. Para garantir a exclusividade da curadoria, bloqueio de datas na nossa agenda e o detalhamento completo do seu roteiro, cobramos um <strong>sinal de compromisso no valor de R$ 1.500</strong>. Esse valor será abatido do custo total do seu pacote de viagem.
+              O envio da sua Wishlist não configura uma reserva automática. Ao finalizar a solicitação no site, você será direcionado ao nosso WhatsApp para conversar com um de nossos especialistas. A ATMOS não cobra para montar a sua proposta: o primeiro pagamento é a primeira parcela, depois do contrato assinado.
             </p>
 
             <h2 className="text-2xl font-display mt-10 mb-4">3. Responsabilidades do Usuário</h2>

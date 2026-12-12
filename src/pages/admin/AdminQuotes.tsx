@@ -58,6 +58,8 @@ interface UnifiedLead {
   status: string;
   language: string | null;
   created_at: string;
+  /** Decisão #33: número do pedido (ATM-0042) que vai no resumo do WhatsApp. */
+  orderCode?: string | null;
   // turista-specific
   items?: unknown;
   answers?: unknown;
@@ -217,6 +219,7 @@ export default function AdminQuotes({ segment }: { segment: "b2c" | "b2b" }) {
         status: q.status,
         language: q.language,
         created_at: q.created_at,
+        orderCode: q.order_code ?? null,
         items: q.items,
         answers: q.answers,
         originalAnswers: q.original_answers,
@@ -797,7 +800,7 @@ export default function AdminQuotes({ segment }: { segment: "b2c" | "b2b" }) {
                         {lead.origin === "turista" ? "Turista" : "Imersão"}
                       </Badge>
                     </TableCell>
-                    <TableCell className="font-medium">{lead.name || "—"}</TableCell>
+                    <TableCell className="font-medium">{lead.name || "—"}{lead.orderCode && <span className="block text-[10px] font-mono text-muted-foreground">{lead.orderCode}</span>}</TableCell>
                     <TableCell className="hidden md:table-cell text-muted-foreground text-sm">{lead.email || "—"}</TableCell>
                     <TableCell className="hidden sm:table-cell text-sm"><WhatsAppPhone phone={lead.phone} /></TableCell>
                     <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
@@ -852,7 +855,7 @@ export default function AdminQuotes({ segment }: { segment: "b2c" | "b2b" }) {
         onExport={() => {
           const rows = sortedLeads.filter(l => selection.selectedIds.has(l.id));
           const ws = XLSX.utils.json_to_sheet(rows.map(l => ({
-            Nome: l.name, Email: l.email, Telefone: l.phone, Status: l.status, Data: l.created_at,
+            Pedido: l.orderCode ?? "", Nome: l.name, Email: l.email, Telefone: l.phone, Status: l.status, Data: l.created_at,
           })));
           const wb = XLSX.utils.book_new();
           XLSX.utils.book_append_sheet(wb, ws, "Solicitações");
@@ -935,6 +938,9 @@ export default function AdminQuotes({ segment }: { segment: "b2c" | "b2b" }) {
                         <div><span className="text-muted-foreground">Instagram/Site: </span>{selected.instagram_site}</div>
                       )}
                     </>
+                  )}
+                  {selected.orderCode && (
+                    <div><span className="text-muted-foreground">Pedido nº </span><span className="font-mono">{selected.orderCode}</span></div>
                   )}
                   <div>
                     <span className="text-muted-foreground">Data: </span>

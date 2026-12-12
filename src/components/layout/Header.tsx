@@ -116,6 +116,19 @@ export default function Header() {
     return () => { cancelled = true; };
   }, [user]);
   
+  // Decisão #33: depois do login com Google a página recarrega na home; volta para a página pretendida.
+  useEffect(() => {
+    if (!user) return;
+    let target: string | null = null;
+    try { target = sessionStorage.getItem("atmos_return_to"); } catch { /* sem sessionStorage */ }
+    if (target && target !== location.pathname + location.search) {
+      try { sessionStorage.removeItem("atmos_return_to"); } catch { /* sem sessionStorage */ }
+      navigate(target, { replace: true });
+    } else if (target) {
+      try { sessionStorage.removeItem("atmos_return_to"); } catch { /* sem sessionStorage */ }
+    }
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Auto-open login if redirected from a protected route
   useEffect(() => {
     if (!user && location.state?.from) {
@@ -303,15 +316,11 @@ export default function Header() {
         onClose={() => setAuthModalOpen(false)}
         onSuccess={() => {
           setAuthModalOpen(false);
-          const from = location.state?.from?.pathname;
-          if (from) {
-            navigate(from, { replace: true });
-          } else {
-            navigate("/monte-seu-roteiro", {
-              replace: true,
-              state: { scrollTo: "categorias" },
-            });
-          }
+          // Decisão #33: volta para onde a pessoa estava (com ?…); sem página pretendida, fica onde está.
+          const fromState = location.state?.from;
+          const from = fromState ? `${fromState.pathname}${fromState.search ?? ""}` : null;
+          try { sessionStorage.removeItem("atmos_return_to"); } catch { /* sem sessionStorage */ }
+          if (from) navigate(from, { replace: true });
         }}
       />
     </header>

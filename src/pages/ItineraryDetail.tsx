@@ -624,9 +624,20 @@ export default function ItineraryDetail() {
             .filter((img: any) => typeof img === "string" && img.trim() !== "")
         ));
 
+        // Decisão #33 (bug "DIA 1" repetido): o título do dia são os atrativos do dia; "Dia N" fica só como etiqueta.
+        const genericDay = (t: unknown) => !t || /^\s*(dia|day|día)\s*\d+\s*$/i.test(String(t));
+        const attractionNames = (lang: "pt" | "en" | "es") => Array.from(new Set(enrichedItems
+          .filter((it: any) => it.product_type !== "guide")
+          .map((it: any) => getLangVal(it.product_name ?? it.item_name, lang))
+          .filter((n: any) => typeof n === "string" && n.trim() !== ""))).slice(0, 3).join(" · ");
+        const ownTitle = day.title && !genericDay(getLangVal(day.title, "pt")) ? day.title : null;
         return {
           ...day,
-          title: { pt: `Dia ${day.dayNumber}`, en: `Day ${day.dayNumber}`, es: `Día ${day.dayNumber}` },
+          title: ownTitle ?? {
+            pt: attractionNames("pt") || `Dia ${day.dayNumber}`,
+            en: attractionNames("en") || `Day ${day.dayNumber}`,
+            es: attractionNames("es") || `Día ${day.dayNumber}`,
+          },
           items: enrichedItems,
           images: dayProductImages.length > 0 
             ? dayProductImages 
@@ -1008,7 +1019,6 @@ export default function ItineraryDetail() {
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
                           <div className="absolute bottom-8 left-8 right-8 pointer-events-none">
-                            <p className="text-white/50 text-[10px] uppercase tracking-widest font-bold mb-1">Dia {idx + 1}</p>
                             <h4 className="text-white font-black text-2xl md:text-3xl uppercase font-outfit tracking-tighter leading-none">
                               {resolvedTitle}
                             </h4>
@@ -1024,10 +1034,6 @@ export default function ItineraryDetail() {
                         <div className="flex flex-wrap items-center gap-2 mb-1.5">
                           <span className="text-[10px] uppercase tracking-[0.3em] font-black text-[#c4a97d]">
                             {itinerary?.name?.[language] || itinerary?.name?.pt || "Roteiro Atmos"}
-                          </span>
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#c4a97d]/40" />
-                          <span className="text-[10px] uppercase tracking-[0.3em] font-black text-[#5c4a32]">
-                            {language === "en" ? `Day ${idx + 1}` : language === "es" ? `Día ${idx + 1}` : `Dia ${idx + 1}`}
                           </span>
                         </div>
                         <h3 className="text-2xl md:text-3xl font-black font-outfit uppercase tracking-tight text-[#2e2019] leading-tight">

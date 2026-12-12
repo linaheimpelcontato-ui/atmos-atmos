@@ -131,10 +131,23 @@ const Wishlist = () => {
           <p className="text-[#2C3E2D]/60 mb-12 max-w-md text-center">
             Explore nossa curadoria e selecione o que mais te inspira para começarmos a planejar sua jornada.
           </p>
-          <Button asChild className="rounded-full px-10 py-6 bg-[#1A261B] hover:bg-black text-white font-bold uppercase tracking-widest text-xs">
-            <Link to="/monte-seu-roteiro">Começar a Explorar</Link>
-          </Button>
+          <div className="flex flex-col sm:flex-row gap-4 items-center">
+            <Button asChild className="rounded-full px-10 py-6 bg-[#1A261B] hover:bg-black text-white font-bold uppercase tracking-widest text-xs">
+              <Link to="/monte-seu-roteiro">Começar a Explorar</Link>
+            </Button>
+            {/* Decisão #33: o pedido funciona mesmo sem nenhum favorito. */}
+            <Button variant="outline" className="rounded-full px-10 py-6 border-[#1A261B] text-[#1A261B] font-bold uppercase tracking-widest text-xs" onClick={handleStartQuote}>
+              {txt(language, "Pedir orçamento sem favoritos", "Request a quote without favorites", "Pedir presupuesto sin favoritos")}
+            </Button>
+          </div>
         </section>
+        <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+          <DialogContent className="w-[calc(100%-1rem)] max-w-4xl h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] overflow-hidden bg-[#fcfaf7] border border-[#e4dbcc] p-0 text-[#2e2019] rounded-2xl focus:outline-none focus-visible:outline-none">
+            <div className="h-full min-h-0 overflow-y-auto overscroll-contain p-5 pt-12 sm:p-8 sm:pt-14 md:p-12 md:pt-16">
+              <WishlistReservationForm items={[]} language={language} onClose={() => setIsFormOpen(false)} />
+            </div>
+          </DialogContent>
+        </Dialog>
       </Layout>
     );
   }
@@ -310,9 +323,9 @@ const Wishlist = () => {
                 <p className="text-[#2e2019]/60 mb-12 text-lg font-light leading-relaxed max-w-2xl mx-auto">
                   {txt(
                     language,
-                    "Com base nas suas preferências selecionadas, nosso time irá desenhar um roteiro inteiramente personalizado para você. Solicite sua reserva e dê o primeiro passo rumo à Chapada Diamantina.",
-                    "Based on your selected preferences, our team will design an entirely custom itinerary for you. Request your reservation and take the first step towards Chapada Diamantina.",
-                    "Según sus preferences seleccionadas, nuestro equipo diseñará un itinerario completamente personalizado para usted. Solicite su reserva y dé el primer paso hacia la Chapada Diamantina."
+                    "Com base nas suas preferências selecionadas, nosso time irá desenhar um roteiro inteiramente personalizado para você. Solicite sua reserva e dê o primeiro passo rumo à Chapada dos Veadeiros.",
+                    "Based on your selected preferences, our team will design an entirely custom itinerary for you. Request your reservation and take the first step towards Chapada dos Veadeiros.",
+                    "Según sus preferences seleccionadas, nuestro equipo diseñará un itinerario completamente personalizado para usted. Solicite su reserva y dé el primer paso hacia la Chapada dos Veadeiros."
                   )}
                 </p>
                 <Button
