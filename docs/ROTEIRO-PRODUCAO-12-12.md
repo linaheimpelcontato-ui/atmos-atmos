@@ -8,10 +8,10 @@ Você roda tudo no seu terminal, na pasta do projeto (`cd ~/Projects/atmos`). Se
 ## 0. Pegar a branch com tudo
 
 ```bash
-git fetch && git checkout feat/site-prioridade-1 && git pull
+git fetch && git checkout feat/site-prioridade-2 && git pull
 ```
 
-Esta branch contém também a `feat/carga-cadastro`.
+Esta branch contém também a `feat/carga-cadastro` e a `feat/site-prioridade-1`. Por isso o passo 1 aplica as 8 migrations de uma vez: as 6 abaixo e as 2 da prioridade 2 (passo 5b).
 
 ## 1. Banco: 6 migrations novas
 
@@ -21,7 +21,7 @@ Primeiro o ensaio, que não grava nada:
 supabase db push --dry-run
 ```
 
-Tem que listar só estas 6:
+Tem que listar só estas 8 (as 2 últimas estão no passo 5b):
 
 - `20261212100000_guides_supplier_link`: guia ligado ao fornecedor.
 - `20261212110000_public_catalog_price_on_request`: "Sob consulta" chega ao site.
