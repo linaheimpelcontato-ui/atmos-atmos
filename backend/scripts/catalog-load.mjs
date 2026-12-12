@@ -9,6 +9,8 @@
 //     e as variações que faltam no Astro Turismo.
 //   - Parte 3 (decisão #30): guias da aba Guias, ligados ao fornecedor pelo mesmo ID, e as ligações
 //     guia × cachoeira da aba "Guia x Atrativos" (Atende = Sim) que ainda não existem.
+//   - Regras de cadastro, parte A (decisão #31): comissão do fornecedor, sob consulta, campos de
+//     experiência, transporte, lanche e audiovisual, e o grupo mínimo das opções de wrap.
 // Nunca muda preço, descrição ou foto de produto que já existe, nem um campo que já está preenchido:
 // diferenças só vão para o relatório. Campo vazio na planilha fica vazio ("a verificar").
 // Grava pelo mesmo caminho das telas do admin (REST do Supabase com o login de um administrador).
@@ -63,6 +65,39 @@ const NEW_PRODUCT = {
 const REGIONS = { "alto paraiso": "alto-paraiso", "sao jorge": "sao-jorge", "sao joao": "sao-joao", "sao joao d alianca": "sao-joao", "cavalcante": "cavalcante", "kalunga": "kalunga", "territorio kalunga": "kalunga", "teresina": "teresina-goias", "teresina de goias": "teresina-goias", "moinho": "moinho", "campo alegre": "campo-alegre" };
 const DIFFICULTY = { "facil": "facil", "intermediario": "moderado", "moderado": "moderado", "dificil": "dificil" };
 const SEASONS = { "anual": "anual", "chuva": "chuva", "seca": "seca" };
+// Regra 27: wraps de abobrinha, caponata e frango só para grupos acima de 10 pessoas.
+const MIN_GROUP = { "ATM-LAN-001": { "abobrinha": 11, "caponata": 11, "frango": 11 } };
+const yesNo = (v) => { const t = tri(v); return t === true ? "sim" : t === false ? "nao" : null; };
+// Campos das regras de cadastro (decisão #31), lidos da linha da planilha.
+function ruleVars(tabName, r) {
+  const out = {};
+  const rec = norm(col(r, "Recebe comissão"));
+  if (rec === "sim") out.recebeComissao = "sim"; else if (rec === "nao") out.recebeComissao = "nao"; else if (rec === "a verificar") out.recebeComissao = "a_verificar";
+  const pct = money(col(r, "% comissão"));
+  if (out.recebeComissao === "sim" && pct !== null) out.comissao = pct <= 1 ? Math.round(pct * 10000) / 100 : pct;
+  if (/consulta/i.test(col(r, "Preço de venda"))) out.priceOnRequest = "sim";
+  if (tabName === "Catálogo Experiências") {
+    const mod = norm(col(r, "Modalidade de atendimento"));
+    if (["compartilhada", "exclusiva", "ambas"].includes(mod)) out.modalidade = mod;
+    const g = yesNo(col(r, "Precisa de guia ATMOS")); if (g) out.exigeGuiaAtmos = g;
+  }
+  if (tabName === "Catálogo Transportes") {
+    const mod = norm(col(r, "Modalidade padrão"));
+    if (mod === "privativo" || mod === "compartilhado") out.modalidade = mod;
+    const veh = { "carro comum": "carro_comum", "carro 4x4": "carro_4x4", "van comum": "van_comum", "van executiva": "van_executiva" }[norm(col(r, "Tipo de veículo padrão"))];
+    if (veh) out.veiculoPadrao = veh;
+  }
+  if (tabName === "Catálogo Lanche de Trilha") {
+    for (const [k, h] of [["vegetariano", "Vegetariano"], ["vegano", "Vegano"], ["semGluten", "Sem glúten"], ["semLactose", "Sem lactose"]]) { const v = yesNo(col(r, h)); if (v) out[k] = v; }
+    const er = norm(col(r, "Entrega ou retirada")); if (er === "entrega" || er === "retirada") out.entregaRetirada = er;
+    const end = clean(col(r, "Endereço de retirada")); if (end) out.pontoColeta = end;
+    const prazo = clean(col(r, "Prazo mínimo")); if (prazo) out.prazoMinimoPedido = prazo;
+  }
+  if (tabName === "Catálogo Audiovisual") {
+    for (const [k, h] of [["horasCobertura", "Horas de cobertura"], ["equipamentos", "Equipamentos"], ["prazoEntrega", "Prazo de entrega"]]) { const v = clean(col(r, h)); if (v) out[k] = v; }
+  }
+  return out;
+}
 const EXPERIENCE_CATEGORY = { "aventura": "aventura", "contemplacao": "contemplacao", "cultura": "cultura", "bem estar": "bem-estar" };
 
 const CATALOG_TABS = {
@@ -235,6 +270,9 @@ function newProduct(tabName, r, varRows, supplierId) {
     if (fn) { const sid = supplierId(fn); if (sid) out.supplier_id = sid; }
     return out;
   });
+  Object.assign(vars, ruleVars(tabName, r));
+  const mins = MIN_GROUP[code] ?? {};
+  for (const v of variations) { const m = Object.entries(mins).find(([k]) => norm(v.name).includes(k)); if (m) v.minGroup = m[1]; }
   if (variations.length) vars.variations = variations;
   if (missV) toVerify.push(`venda de ${missV} variaç${missV > 1 ? "ões" : "ão"}`);
   if (missC) toVerify.push(`custo de ${missC} variaç${missC > 1 ? "ões" : "ão"}`);
@@ -418,6 +456,18 @@ async function main() {
         if (venda !== null && Number(p.unit_price) && Number(p.unit_price) !== venda) report.differences.push(`${label}: preço de referência em produção ${p.unit_price}, planilha ${venda} (mantido o de produção)`);
       }
 
+      // Regras de cadastro (decisão #31): só preenche o que está vazio.
+      for (const [k, v] of Object.entries(ruleVars(tabName, r))) {
+        const cur = vars[k];
+        if (cur === undefined || cur === null || cur === "" || (k === "comissao" && !Number(cur))) { vars[k] = v; what.push(k); }
+        else if (String(cur) !== String(v)) report.differences.push(`${label}: ${k} em produção "${cur}", planilha "${v}" (mantido)`);
+      }
+      if (MIN_GROUP[code] && Array.isArray(vars.variations)) {
+        for (const v of vars.variations) {
+          const m = Object.entries(MIN_GROUP[code]).find(([k]) => norm(v.name).includes(k));
+          if (m && !v.minGroup) { v.minGroup = m[1]; what.push(`grupo mínimo de ${v.name}`); }
+        }
+      }
       if (JSON.stringify(vars) !== JSON.stringify(p.variables ?? {})) patch.variables = vars;
       if (!Object.keys(patch).length) { report.products.unchanged.push(label); continue; }
       report.products.update.push(`${label} → ${p.name}: ${what.join(", ")}`);

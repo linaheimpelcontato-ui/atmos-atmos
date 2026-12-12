@@ -1630,7 +1630,15 @@ export default function ProposalFormDialog({
     return supplier?.issues_invoice ?? null;
   };
   const servicePerDay = moneyProduct(atmosService.price_per_person_day, numPeople);
-  const approvingWithPending = pendingValidation.length > 0 && (
+  // Regras de cadastro (decisão #31): preço sob consulta sem valor e opção abaixo do grupo mínimo.
+  const lineProduct = (c: DayItem) => (c.catalog_item_id && c.category !== "Guia ATMOS" ? catalogItems.find((x: any) => x.id === c.catalog_item_id) : null);
+  const lineVariation = (c: DayItem) => {
+    const product = lineProduct(c);
+    return c.variation_id && product ? ((product.variables?.variations || []) as any[]).find(v => v.id === c.variation_id) ?? null : null;
+  };
+  const priceOnRequestLines = filledLines.filter(c => lineProduct(c)?.variables?.priceOnRequest === "sim" && !(c.value > 0));
+  const minGroupLines = filledLines.filter(c => { const min = Number(lineVariation(c)?.minGroup) || 0; return min > 0 && numPeople < min; });
+  const approvingWithPending = (pendingValidation.length > 0 || priceOnRequestLines.length > 0) && (
     (status === "approved" && loadedLifecycle?.status !== "approved")
     || (!!contractStatus && ["sent", "signed"].includes(contractStatus) && contractStatus !== loadedLifecycle?.contract));
 
@@ -2662,6 +2670,28 @@ export default function ProposalFormDialog({
                       </div>
                     )}
 
+                    {priceOnRequestLines.length > 0 && (
+                      <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{priceOnRequestLines.length} {priceOnRequestLines.length === 1 ? "item com preço sob consulta" : "itens com preço sob consulta"} — informe o valor real antes de enviar:</span>
+                        </div>
+                        <ul className="list-disc list-inside pl-1 space-y-0.5">
+                          {priceOnRequestLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {minGroupLines.length > 0 && (
+                      <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{minGroupLines.length} {minGroupLines.length === 1 ? "opção exige" : "opções exigem"} grupo maior que o desta proposta ({numPeople} {numPeople === 1 ? "pessoa" : "pessoas"}):</span>
+                        </div>
+                        <ul className="list-disc list-inside pl-1 space-y-0.5">
+                          {minGroupLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category} ({lineVariation(c)?.name}: mínimo {lineVariation(c)?.minGroup})</li>)}
+                        </ul>
+                      </div>
+                    )}
                     {itemsWithZeroCost.length > 0 && (
                       <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
                         <div className="flex items-center gap-1.5 font-medium">
@@ -3520,15 +3550,23 @@ export default function ProposalFormDialog({
       <AlertDialog open={pendingValidationConfirm} onOpenChange={setPendingValidationConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Há custos não validados</AlertDialogTitle>
+            <AlertDialogTitle>{pendingValidation.length > 0 ? "Há custos não validados" : "Há itens com preço sob consulta"}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm">
+                {pendingValidation.length > 0 && <>
                 <p>{pendingValidation.length} {pendingValidation.length === 1 ? "item ainda não teve o custo validado" : "itens ainda não tiveram o custo validado"}:</p>
                 <ul className="list-disc list-inside max-h-48 overflow-y-auto text-xs">
                   {pendingValidation.map((c) => (
                     <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category} ({formatBRL(lineFigures(c).cost)})</li>
                   ))}
                 </ul>
+                </>}
+                {priceOnRequestLines.length > 0 && <>
+                <p>{priceOnRequestLines.length} {priceOnRequestLines.length === 1 ? "item está" : "itens estão"} com preço sob consulta e sem valor:</p>
+                <ul className="list-disc list-inside max-h-48 overflow-y-auto text-xs">
+                  {priceOnRequestLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category}</li>)}
+                </ul>
+                </>}
                 <p>Deseja {status === "approved" ? "aprovar" : "enviar o contrato"} mesmo assim?</p>
               </div>
             </AlertDialogDescription>

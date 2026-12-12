@@ -80,6 +80,8 @@ export type ProductVariation = {
   supplier_id?: string | null;
   /** Tarifa para (§5.14 1.2): casa a variação com a composição do grupo. Vazio = a verificar. */
   audience?: "adult" | "child_6_12" | "senior_60" | null;
+  /** Grupo mínimo para oferecer a opção (regra 27; ex.: wraps só acima de 10 pessoas = 11). Vazio = sem mínimo. */
+  minGroup?: number | null;
 };
 
 export type Product = {
@@ -483,11 +485,46 @@ export const categoryFields: Record<string, FieldDef[]> = {
   ],
 };
 
-export function getDialogFields(type: string, category?: string): FieldDef[] {
+// Regras de cadastro da planilha Base de Dados (decisão #31).
+const YES_NO = { sim: "Sim", nao: "Não" };
+export const RULE_FIELDS_ALL: FieldDef[] = [
+  { key: "recebeComissao", label: "Recebe comissão do fornecedor?", type: "select", options: { sim: "Sim", nao: "Não (não se aplica)", a_verificar: "A verificar" }, helpText: "Comissão = custo pago ao fornecedor × %. Com \"Sim\", preencha o % de comissão." },
+  { key: "priceOnRequest", label: "Preço sob consulta?", type: "select", options: YES_NO, helpText: "O site mostra \"Sob consulta\" e a proposta pede o valor real antes do envio." },
+];
+export const RULE_FIELDS_BY_KIND: Record<string, FieldDef[]> = {
+  experience: [
+    { key: "modalidade", label: "Modalidade de atendimento", type: "select", options: { compartilhada: "Compartilhada", exclusiva: "Exclusiva", ambas: "Ambas" } },
+    { key: "exigeGuiaAtmos", label: "Exige guia ATMOS?", type: "select", options: YES_NO },
+  ],
+  transfer: [
+    { key: "modalidade", label: "Modalidade", type: "select", options: { compartilhado: "Compartilhado (só carro no aeroporto)", privativo: "Privativo" } },
+    { key: "veiculoPadrao", label: "Veículo padrão", type: "select", options: { carro_comum: "Carro comum", carro_4x4: "Carro 4x4", van_comum: "Van comum", van_executiva: "Van executiva" } },
+  ],
+  lanche: [
+    { key: "vegetariano", label: "Vegetariano", type: "select", options: YES_NO },
+    { key: "vegano", label: "Vegano", type: "select", options: YES_NO },
+    { key: "semGluten", label: "Sem glúten", type: "select", options: YES_NO },
+    { key: "semLactose", label: "Sem lactose", type: "select", options: YES_NO },
+    { key: "entregaRetirada", label: "Entrega ou retirada", type: "select", options: { entrega: "Entrega", retirada: "Retirada" } },
+    { key: "prazoMinimoPedido", label: "Prazo mínimo para pedido", type: "text" },
+  ],
+  drone: [
+    { key: "horasCobertura", label: "Horas de cobertura", type: "text" },
+    { key: "equipamentos", label: "Equipamentos", type: "text" },
+    { key: "prazoEntrega", label: "Prazo de entrega", type: "text" },
+  ],
+};
+
+function baseDialogFields(type: string, category?: string): FieldDef[] {
   // Try category-specific first (for services), then type-level, then legacy typeFields
   if (category && categoryFields[category]) return categoryFields[category];
   if (categoryFields[type]) return categoryFields[type];
   return getFieldsForType(type);
+}
+
+export function getDialogFields(type: string, category?: string): FieldDef[] {
+  const kind = type === "service" ? category : type;
+  return [...baseDialogFields(type, category), ...(RULE_FIELDS_BY_KIND[kind ?? ""] ?? []), ...RULE_FIELDS_ALL];
 }
 
 // ─── Inline Price Editor ────────────────────────────────────────────
