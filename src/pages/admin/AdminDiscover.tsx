@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import DiscoverList from "@/components/admin/discover/DiscoverList";
 import { useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -22,6 +24,7 @@ interface DiscoveredCompany {
 }
 
 export default function AdminDiscover() {
+  const qc = useQueryClient();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<DiscoveredCompany[]>([]);
   const [loading, setLoading] = useState(false);
@@ -55,33 +58,19 @@ export default function AdminDiscover() {
     }
   }, [query, recentSearches]);
 
+  // Decisão #42: o resultado da busca vai para a lista do Descobrir (antes virava cliente no pipeline B2B).
   const handleFavorite = async (company: DiscoveredCompany, idx: number) => {
     setSavingIdx(idx);
     try {
-      // Get first B2B stage for "Mapeado"
-      const { data: stages } = await db.from("pipeline_stages").select("id").eq("segment", "b2b").order("position").limit(1);
-      const stageId = stages?.[0]?.id ?? null;
-
-      const { error } = await db.from("prospects").insert({
-        name: company.name,
-        company_name: company.name,
-        segment: "b2b",
-        source: "manual",
-        country: company.country || null,
-        company_type: company.type || null,
-        website: company.website || null,
-        description: company.description || null,
-        linkedin: company.linkedin || null,
-        instagram: company.instagram || null,
-        email: company.email || null,
-        stage_id: stageId,
-        tags: ["descoberta-ia", "verificar-dados"],
-        potential: "medium",
-        priority: "medium",
-        type: "b2b",
+      const kind = /ag[eê]ncia|dmc|operadora/i.test(company.type || "") ? "agencia" : /retiro|facilit/i.test(company.type || "") ? "facilitador" : company.type ? "empresa" : null;
+      const { error } = await (supabase as any).from("discover_prospects").insert({
+        name: company.name, kind, website: company.website || null, instagram: company.instagram || null, email: company.email || null,
+        notes: [company.description, company.country ? `País: ${company.country}` : "", company.linkedin ? `LinkedIn: ${company.linkedin}` : ""].filter(Boolean).join("\n") || null,
+        source: "busca_ia",
       });
       if (error) throw error;
-      toast({ title: `${company.name} adicionado como prospect!`, description: "Revise os dados no detalhe." });
+      qc.invalidateQueries({ queryKey: ["discover-prospects"] });
+      toast({ title: `${company.name} salvo no Descobrir`, description: "Está na lista de prospecção, como Mapeado." });
     } catch (err) {
       toast({ title: "Erro ao salvar", description: String(err), variant: "destructive" });
     } finally {
@@ -178,6 +167,7 @@ export default function AdminDiscover() {
           ))}
         </div>
       )}
+      <DiscoverList />
     </div>
   );
 }
