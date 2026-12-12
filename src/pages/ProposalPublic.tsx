@@ -17,7 +17,7 @@ import {
   Check, MapPin, Users, CalendarDays,
   Sunrise, Mountain, Compass, Sparkles, Leaf, MessageCircle,
   ChevronLeft, ChevronRight, ChevronDown, Home, Car, Footprints, Truck,
-  Pencil, Save, Globe, Link, FileSignature, GripVertical, Eye, EyeOff,
+  Pencil, Save, Globe, Link, FileSignature, GripVertical, Eye, EyeOff, Maximize2,
 } from "lucide-react";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
@@ -25,6 +25,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
+import GalleryLightbox from "@/components/proposal/GalleryLightbox";
 import { IncludedSection, PaymentTimeline, visibleIncludedCards, type IncludedCard } from "@/components/proposal/ProposalVisualBlocks";
 import { parseMapCoords } from "@/lib/mapCoords";
 import type { MapDay } from "@/components/proposal/ProposalMap";
@@ -225,10 +226,17 @@ function DayBanner({ children, bgImage }: { children: React.ReactNode; bgImage?:
 
 
 /* ───── Carousel sub-component (lazy: only renders current + adjacent) ───── */
-function ImageCarousel({ images, alt }: { images: string[]; alt: string }) {
+function ImageCarousel({ images, alt, lang, onAllFailed }: { images: string[]; alt: string; lang?: string; onAllFailed?: () => void }) {
   const [current, setCurrent] = useState(0);
   const [errored, setErrored] = useState<Set<number>>(new Set());
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  // Decisão #48: se nenhuma foto carregar, avisa a página para tirar a área da foto (sem espaço quebrado).
+  useEffect(() => {
+    if (images.length > 0 && errored.size >= images.length) onAllFailed?.();
+  }, [errored, images.length, onAllFailed]);
   if (images.length === 0) return null;
+  const good = images.filter((_, i) => !errored.has(i));
+  const openAt = (i: number) => setLightbox(Math.max(0, good.indexOf(images[i])));
   const goNext = () => setCurrent(p => (p + 1) % images.length);
   const goPrev = () => setCurrent(p => (p - 1 + images.length) % images.length);
 
@@ -246,10 +254,25 @@ function ImageCarousel({ images, alt }: { images: string[]; alt: string }) {
             alt={`${alt} — ${idx + 1}`}
             className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${isVisible ? "opacity-100" : "opacity-0"}`}
             loading={isVisible ? "eager" : "lazy"}
-            onError={() => setErrored(prev => new Set(prev).add(idx))}
+            onError={() => {
+              setErrored(prev => new Set(prev).add(idx));
+              // Foto quebrada sai da vez: passa para a próxima.
+              if (isVisible && images.length > 1) setCurrent(p => (p + 1) % images.length);
+            }}
+            onClick={() => openAt(idx)}
+            style={{ cursor: "zoom-in" }}
+            data-testid="carousel-image"
           />
         );
       })}
+      {good.length > 0 && (
+        <button type="button" onClick={() => openAt(current)} data-testid="gallery-open"
+          className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-widest text-white bg-[#2e2019]/60 hover:bg-[#2e2019]/85 backdrop-blur-sm">
+          <Maximize2 className="h-3.5 w-3.5" />
+          {good.length > 1 ? `${good.indexOf(images[current]) + 1 > 0 ? good.indexOf(images[current]) + 1 : 1} / ${good.length}` : (lang === "en" ? "Expand" : lang === "es" ? "Ampliar" : "Ampliar")}
+        </button>
+      )}
+      {lightbox !== null && <GalleryLightbox images={good} start={lightbox} alt={alt} lang={lang} onClose={() => setLightbox(null)} />}
       {images.length > 1 && (
         <>
           <button onClick={goPrev} className="absolute left-0 top-1/2 -translate-y-1/2 bg-[#2e2019]/60 hover:bg-[#2e2019]/80 backdrop-blur-sm text-white p-2 transition-all z-10" aria-label="Previous">
@@ -300,6 +323,9 @@ export default function ProposalPublic() {
   const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[] } | null>(null);
   // Decisão #46: dias abertos no "Dia a dia" (lista que abre e fecha). null = ainda não mexeu: abre o primeiro.
   const [openDays, setOpenDays] = useState<Set<number> | null>(null);
+  // Decisão #48: galerias em que nenhuma foto carregou (a área da foto some).
+  const [brokenGalleries, setBrokenGalleries] = useState<Set<string>>(new Set());
+  const markBroken = useCallback((key: string) => setBrokenGalleries(prev => prev.has(key) ? prev : new Set(prev).add(key)), []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -1457,7 +1483,7 @@ export default function ProposalPublic() {
                     className="group flex flex-col items-center gap-2 bg-transparent border-0 cursor-pointer text-[#F3EFE8]"
                     style={{ marginTop: [40, 0, 70, 20, 55][i] }}>
                     {img
-                      ? <img src={img} alt={label} loading="lazy" className="w-[150px] h-[240px] md:w-[200px] md:h-[330px] object-cover block transition-transform duration-300 group-hover:-translate-y-1.5" />
+                      ? <img src={img} alt={label} loading="lazy" onError={(e) => { const el = e.currentTarget; el.onerror = null; el.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; }} className="w-[150px] h-[240px] md:w-[200px] md:h-[330px] object-cover block transition-transform duration-300 group-hover:-translate-y-1.5" style={{ background: "linear-gradient(160deg, #6B3F2A, #3A2A22)" }} />
                       : <span aria-hidden="true" className="w-[150px] h-[240px] md:w-[200px] md:h-[330px] block" style={{ background: "linear-gradient(160deg, #6B3F2A, #3A2A22)" }} />}
                     <span className="text-xs tracking-[2px] uppercase mt-1.5" style={{ color: "#E8B98A" }}>{t.day} {String(d).padStart(2, "0")}</span>
                     <span className="font-extrabold text-2xl md:text-[28px] tracking-tight leading-tight max-w-[200px]">{label}</span>
@@ -1557,7 +1583,7 @@ export default function ProposalPublic() {
                     <span className="text-sm font-bold">{f.v}</span>
                   </span>
                 ))}
-                {!isOpen && gallery.filter(Boolean).slice(0, 3).map((src, gi) => <img key={gi} src={src} alt="" loading="lazy" className="w-[54px] h-[72px] object-cover block" />)}
+                {!isOpen && gallery.filter(Boolean).slice(0, 3).map((src, gi) => <img key={gi} src={src} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} className="w-[54px] h-[72px] object-cover block" />)}
               </span>
               <span aria-hidden="true" className="text-[34px] font-light w-[30px] text-center transition-transform" style={{ transform: `rotate(${isOpen ? 45 : 0}deg)` }}>+</span>
             </button>
@@ -1568,10 +1594,10 @@ export default function ProposalPublic() {
               <div className="flex flex-col lg:flex-row lg:items-stretch min-h-[420px]">
 
                 {/* LEFT — image bleeds to screen edge (no left padding/margin) */}
-                {gallery.length > 0 && (
+                {gallery.length > 0 && !brokenGalleries.has(`day-${dayNum}`) && (
                   <div className="w-full lg:w-[48%] flex-shrink-0 lg:ml-0">
                     <div className="lg:sticky lg:top-20 self-start relative overflow-hidden w-full" style={{ aspectRatio: '4/3', maxHeight: '520px' }}>
-                      <ImageCarousel images={gallery} alt={dayLabel} />
+                      <ImageCarousel images={gallery} alt={dayLabel} lang={lang} onAllFailed={() => markBroken(`day-${dayNum}`)} />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
                       <div className="absolute bottom-8 left-8 right-8 pointer-events-none">
                         <p className="text-white/50 text-[10px] uppercase tracking-widest font-bold mb-1">{t.day} {dayNum}</p>
@@ -1836,14 +1862,16 @@ export default function ProposalPublic() {
               <div className="flex gap-8 px-6 md:px-24">
                 {accommodations.map((acc, idx) => (
                   <div key={acc.sourceId || acc.name} className="flex-shrink-0 w-[85vw] md:w-[800px] group">
+                    {acc.images.length > 0 && !brokenGalleries.has(`acc-${acc.sourceId || acc.name}`) && (
                     <div className="relative aspect-[16/10] md:aspect-[16/9] overflow-hidden rounded-2xl shadow-2xl mb-8">
-                      <ImageCarousel images={acc.images} alt={acc.name} />
+                      <ImageCarousel images={acc.images} alt={acc.name} lang={lang} onAllFailed={() => markBroken(`acc-${acc.sourceId || acc.name}`)} />
                       <div className="absolute top-6 left-6 z-20">
                         <span className="px-4 py-2 bg-white/90 backdrop-blur-md text-[10px] font-black uppercase tracking-widest text-[#2e2019]">
                           Opção {idx + 1}
                         </span>
                       </div>
                     </div>
+                    )}
                     <div className="max-w-2xl">
                       <h3 className="text-3xl md:text-5xl font-black font-outfit uppercase tracking-tight mb-6" style={{ color: "#2e2019" }}>
                         {acc.name}
