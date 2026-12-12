@@ -104,7 +104,7 @@ async function connect() {
     if (!url || !anon || /127\.0\.0\.1|localhost/.test(url)) throw new Error("Supabase de produção não encontrado no .env.");
     console.log(`Produção: ${url}`);
     email = await ask("E-mail de administrador: ");
-    password = await ask("Senha (não aparece): ", true);
+    password = await ask("Senha (aparece como *): ", true);
   }
   const r = await fetch(`${url}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
   const token = (await r.json()).access_token;
@@ -132,8 +132,9 @@ function ask(q, hidden = false) {
             return;
           }
           if (ch === "\u0003") { process.stdout.write("\n"); process.exit(130); }
-          if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
-          else value += ch;
+          if (ch === "\u007f" || ch === "\b") {
+            if (value) { value = value.slice(0, -1); process.stdout.write("\b \b"); }
+          } else { value += ch; process.stdout.write("*"); }
         }
       };
       stdin.on("data", onData);
