@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
 import "@/styles/proposal-public.css";
 import { useAuth } from "@/contexts/AuthContext";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
@@ -26,6 +26,10 @@ import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
 import { IncludedSection, PaymentTimeline, visibleIncludedCards, type IncludedCard } from "@/components/proposal/ProposalVisualBlocks";
+import { parseMapCoords } from "@/lib/mapCoords";
+import type { MapDay } from "@/components/proposal/ProposalMap";
+// Decisão #47: a biblioteca do mapa só carrega quando a proposta tem pontos com coordenadas.
+const ProposalMap = lazy(() => import("@/components/proposal/ProposalMap"));
 /* dnd-kit reordering */
 const logoAtmos = optimizedUrl("home/logo-atmos.png", IMAGE_PRESETS.card);
 const heroImage = optimizedUrl("proposta-visual-cliente/propostavisualbg.jpg", IMAGE_PRESETS.large);
@@ -1136,6 +1140,43 @@ export default function ProposalPublic() {
 
   const accommodations = getAccommodations();
 
+  // ── Mapa (decisão #47): base = hospedagem; um ponto por atrativo do dia com coordenadas no catálogo. ──
+  const mapBase = (() => {
+    const accProducts = [
+      ...(proposal?.proposal_accommodations ?? []).filter(a => a.is_selected !== false).map(a => products.find(p => p.id === a.product_id)),
+      ...items.filter(i => i.category === "Hospedagem").map(i => findProduct(i)),
+    ];
+    for (const prod of accProducts) {
+      const c = parseMapCoords(prod?.variables?.mapCoords);
+      if (prod && c) return { ...c, name: prod.name };
+    }
+    return null;
+  })();
+  const NOT_ON_MAP = /(hospedag|guia|monitor|transfer|transporte|lanche|servi[cç]o atmos|seguro)/i;
+  const mapDays: MapDay[] = days.map(d => {
+    const dayItems = items.filter(i => i.day_number === d).sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
+    const points: MapDay["points"] = [];
+    for (const it of dayItems) {
+      if (NOT_ON_MAP.test(it.category)) continue;
+      const prod = findProduct(it);
+      const c = parseMapCoords(prod?.variables?.mapCoords);
+      if (!prod || !c || points.some(p => p.key === prod.id)) continue;
+      points.push({ key: prod.id, name: prod.name, ...c });
+    }
+    const w = getDayWaterfallInfo(d);
+    const vehicle = (v?: string | null) => v === "4x4Atmos" ? "ATMOS 4×4" : v === "4x4Guia" ? (lang === "pt" ? "4×4 do guia" : lang === "es" ? "4×4 del guía" : "Guide's 4×4") : v === "vanParticular" ? "Van" : v === "carroTurista" ? (lang === "pt" ? "Carro próprio" : lang === "es" ? "Coche propio" : "Own car") : (v || "");
+    const stats = w ? [
+      ...(w.difficulty && DIFFICULTY_CONFIG[w.difficulty] ? [{ k: lang === "pt" ? "Nível" : lang === "es" ? "Nivel" : "Level", v: DIFFICULTY_CONFIG[w.difficulty][lang] || w.difficulty }] : []),
+      ...(w.distanceKm ? [{ k: lang === "pt" ? "Trilha" : lang === "es" ? "Sendero" : "Trail", v: `${w.distanceKm} km` }] : []),
+      ...(w.distanceCarKm ? [{ k: lang === "pt" ? "Estrada" : lang === "es" ? "Ruta" : "Road", v: `${w.distanceCarKm} km` }] : []),
+      { k: lang === "pt" ? "Veículo" : lang === "es" ? "Vehículo" : "Vehicle", v: vehicle(w.vehicleType) },
+    ] : [];
+    const date = proposal?.start_date ? (() => { const x = new Date(proposal.start_date + "T12:00:00"); x.setDate(x.getDate() + d - 1); return x.toLocaleDateString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR", { day: "2-digit", month: "short" }); })() : null;
+    const highlights = [...new Set(dayItems.filter(i => i.item_name && !/(guia|monitor|servi[cç]o atmos)/i.test(i.category)).map(i => i.item_name as string))].slice(0, 5);
+    return { num: d, label: dayItems.find(i => i.day_label)?.day_label || `${t.day} ${d}`, date, img: getDayGallery(d)[0] || null, stats, highlights, points };
+  });
+  const showMap = mapDays.some(d => d.points.length > 0);
+
   // For rendering, use editItemOrder in edit mode, items otherwise
   const renderItems = editMode ? editItemOrder : items;
 
@@ -1353,6 +1394,7 @@ export default function ProposalPublic() {
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(46,31,26,0.35) 0%, rgba(46,31,26,0) 28%, rgba(46,31,26,0.55) 70%, #2E1F1A 100%)" }} />
         <div className="absolute top-24 left-[5vw] right-[5vw] flex justify-between items-center gap-5 flex-wrap text-[13px] text-[#F3EFE8] z-10">
           <nav className="hidden md:flex gap-6 opacity-90">
+            {showMap && <a href="#b-mapa" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "en" ? "Map" : "Mapa"}</a>}
             <a href="#b-dias" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Dia a dia" : lang === "es" ? "Día a día" : "Day by day"}</a>
             {accommodations.length > 0 && <a href="#b-estadia" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Estadia" : lang === "es" ? "Estadía" : "Stay"}</a>}
             <a href="#b-invest" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Investimento" : lang === "es" ? "Inversión" : "Investment"}</a>
@@ -1432,6 +1474,14 @@ export default function ProposalPublic() {
           {(lang === "pt" && tx.curation_closing) || "Embarque nessa atmosfera."}
         </div>
       </section>
+      {/* ══════════════════════ 3. MAPA (decisão #47) ══════════════════════ */}
+      {showMap && (
+        <Suspense fallback={<div style={{ background: "#E9E0D1", minHeight: 600 }} />}>
+          <ProposalMap base={mapBase} days={mapDays} lang={lang}
+            onOpenDay={(d) => { setOpenDays(prev => new Set([...(prev ?? []), d])); requestAnimationFrame(() => document.getElementById(`day-${d}`)?.scrollIntoView({ behavior: "smooth" })); }} />
+        </Suspense>
+      )}
+
       {/* ══════════════════════ DAY SECTIONS ══════════════════════ */}
       <div id="b-dias" style={{ background: "#F3EDE3" }} className="pt-16 md:pt-24 pb-16">
       <div className="px-6 md:px-[5vw] pb-8 flex justify-between items-end flex-wrap gap-4">
