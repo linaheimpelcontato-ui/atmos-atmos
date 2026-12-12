@@ -1,0 +1,103 @@
+# Roteiro de produção — bloco de 12/12/2026
+
+Decisões #30 a #33: guias, regras de cadastro, melhorias do financeiro e site prioridade 1.
+Você roda tudo no seu terminal, na pasta do projeto (`cd ~/Projects/atmos`). Senhas e tokens não passam pelo assistente.
+
+**A ordem importa.** O banco vai antes do site. O site novo lê colunas que só existem depois das migrations: se o site for publicado antes, a tela de Guias e o editor de propostas dão erro.
+
+## 0. Pegar a branch com tudo
+
+```bash
+git fetch && git checkout feat/site-prioridade-1 && git pull
+```
+
+Esta branch contém também a `feat/carga-cadastro`.
+
+## 1. Banco: 6 migrations novas
+
+Primeiro o ensaio, que não grava nada:
+
+```bash
+supabase db push --dry-run
+```
+
+Tem que listar só estas 6:
+
+- `20261212100000_guides_supplier_link`: guia ligado ao fornecedor.
+- `20261212110000_public_catalog_price_on_request`: "Sob consulta" chega ao site.
+- `20261212120000_finance_title_supplier_v2`: ligar fornecedor a uma conta já criada.
+- `20261212130000_finance_error_detail_v2`: o erro diz qual campo revisar.
+- `20261212140000_quote_request_number`: número do pedido ATM-0001…
+- `20261212150000_profiles_manychat_contact`: código do ManyChat no cadastro.
+
+Se a lista bater, aplique:
+
+```bash
+supabase db push
+```
+
+## 2. Função `finance-api` (rota nova e mensagens de erro)
+
+```bash
+supabase functions deploy finance-api --use-api
+```
+
+## 3. Carga do cadastro, Partes 3 e 4: guias e regras
+
+O mesmo script das Partes 1 e 2. Ele pede o e-mail e a senha, e a senha aparece como `*`.
+
+Ensaio:
+
+```bash
+node backend/scripts/catalog-load.mjs "$HOME/Downloads/ATMOS_Base_Dados_e_Regras_VERSAOFINAL.xlsx" --target=prod
+```
+
+O que esperar no ensaio:
+
+- **Guias:** os 29 da planilha. Os que já existem em produção aparecem como "completados".
+- **Ligações guia × cachoeira:** até 1.596.
+- **Produtos:** cerca de 132 "atualizados", porque recebem os campos de regra (comissão, modalidade, lanche, grupo mínimo dos wraps, Socorrista sob consulta).
+
+Me mande o resumo antes de seguir.
+
+Carga de verdade:
+
+```bash
+node backend/scripts/catalog-load.mjs "$HOME/Downloads/ATMOS_Base_Dados_e_Regras_VERSAOFINAL.xlsx" --target=prod --apply
+```
+
+Conferência: rode o ensaio de novo. Tem que dar 0 novos, 0 atualizados e 0 ligações novas.
+
+## 4. Login com Google voltando para a página certa
+
+No painel do Supabase (projeto atmos-PRD), abra **Authentication → URL Configuration → Redirect URLs** e inclua:
+
+- `https://atmos.tur.br/**`
+- `https://www.atmos.tur.br/**`
+
+Sem isso, o login com Google continua voltando para a home, mas nada quebra.
+
+## 5. Site
+
+Os dois PRs entram na `main` nesta ordem, cada um pelo botão Merge do GitHub. A Vercel publica sozinha.
+
+1. **`feat/carga-cadastro` → `main`.** Cadastro, guias, regras e melhorias do financeiro.
+2. **`feat/site-prioridade-1` → `main`.** Site, prioridade 1. Abra este PR com base `feat/carga-cadastro`. Depois do merge do primeiro, o GitHub muda a base para `main` sozinho.
+
+## 6. Conferir, só olhando
+
+- **Site:**
+  - nenhum "sinal de R$ 1.500" nos Termos nem no formulário;
+  - um roteiro com "Dia 1" aparecendo uma vez por dia.
+- **Pedido de teste com o seu WhatsApp:**
+  - o resumo termina com "Pedido nº ATM-…";
+  - o pedido aparece em Pedidos no painel com o número.
+- **Painel → Guias:** abrir um guia e ver o campo "Fornecedor (dados fiscais e bancários)" preenchido.
+- **Painel → Contas a pagar:**
+  - conta "A verificar" com o botão de caminhão "Ligar fornecedor";
+  - ao ligar, a pendência fecha.
+
+## Volta atrás
+
+- **Site:** na Vercel, promover o deploy anterior.
+- **Banco:** as 6 migrations só acrescentam colunas e funções. Nada é apagado e os dados antigos continuam iguais, então o site anterior funciona com elas no banco.
