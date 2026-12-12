@@ -8,10 +8,10 @@ Você roda tudo no seu terminal, na pasta do projeto (`cd ~/Projects/atmos`). Se
 ## 0. Pegar a branch com tudo
 
 ```bash
-git fetch && git checkout feat/site-prioridade-2 && git pull
+git fetch && git checkout feat/proposta-visual-a && git pull
 ```
 
-Esta branch contém também a `feat/carga-cadastro` e a `feat/site-prioridade-1`. Por isso o passo 1 aplica as 8 migrations de uma vez: as 6 abaixo e as 2 da prioridade 2 (passo 5b).
+Esta é a última branch da fila e contém as anteriores: `feat/carga-cadastro`, `feat/site-prioridade-1` e `feat/site-prioridade-2`. Por isso o passo 1 aplica as 9 migrations de uma vez: as 6 abaixo, as 2 da prioridade 2 (passo 5b) e a da proposta visual (passo 5c).
 
 ## 1. Banco: 6 migrations novas
 
@@ -21,7 +21,7 @@ Primeiro o ensaio, que não grava nada:
 supabase db push --dry-run
 ```
 
-Tem que listar só estas 8 (as 2 últimas estão no passo 5b):
+Tem que listar só estas 9 (as 3 últimas estão nos passos 5b e 5c):
 
 - `20261212100000_guides_supplier_link`: guia ligado ao fornecedor.
 - `20261212110000_public_catalog_price_on_request`: "Sob consulta" chega ao site.
@@ -89,6 +89,14 @@ Os dois PRs entram na `main` nesta ordem, cada um pelo botão Merge do GitHub. A
 São mais 2 migrations: `20261212160000_site_priority2` e `20261212170000_public_catalog_itinerary_audience`. Se a prioridade 2 já estiver nesta branch quando você rodar o passo 1, o `db push` aplica as 8 de uma vez.
 
 Depois do merge da prioridade 1, faça o merge do PR `feat/site-prioridade-2` → `main`.
+
+## 5c. Proposta visual, parte A (branch `feat/proposta-visual-a`, empilhada na prioridade 2)
+
+Mais 1 migration: `20261212180000_proposal_itinerary_texts`, com o itinerário do dia e os textos padrão. Depois do merge da prioridade 2, faça o merge do PR `feat/proposta-visual-a` → `main`.
+
+**Conferir:**
+- em Configurações aparecem os "Textos padrão da proposta";
+- no editor, cada dia mostra o "Itinerário do dia".
 
 ## 6. Conferir, só olhando
 
