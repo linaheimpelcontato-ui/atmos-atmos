@@ -490,6 +490,7 @@ const YES_NO = { sim: "Sim", nao: "Não" };
 export const RULE_FIELDS_ALL: FieldDef[] = [
   { key: "recebeComissao", label: "Recebe comissão do fornecedor?", type: "select", options: { sim: "Sim", nao: "Não (não se aplica)", a_verificar: "A verificar" }, helpText: "Comissão = custo pago ao fornecedor × %. Com \"Sim\", preencha o % de comissão." },
   { key: "priceOnRequest", label: "Preço sob consulta?", type: "select", options: YES_NO, helpText: "O site mostra \"Sob consulta\" e a proposta pede o valor real antes do envio." },
+  { key: "mapCoords", label: "Coordenadas no mapa", type: "text", helpText: "Latitude, longitude como o Google Maps copia (botão direito no ponto → clicar nos números). Cachoeira: início da trilha. Vazio = não aparece no mapa da proposta." },
 ];
 export const RULE_FIELDS_BY_KIND: Record<string, FieldDef[]> = {
   experience: [

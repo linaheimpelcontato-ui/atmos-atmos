@@ -15,6 +15,8 @@ import {
 import { ProductMediaTab } from "./ProductMediaTab";
 import { ProductVariationsTab } from "./ProductVariationsTab";
 import RoomModalitiesEditor, { normalizeRoomConfigs, type RoomConfig } from "./RoomModalitiesEditor";
+import { toast } from "sonner";
+import { mapCoordsError } from "@/lib/mapCoords";
 
 interface ProductDialogProps {
   open: boolean;
@@ -172,6 +174,8 @@ export function ProductDialog({
   }, [formName, formSubtitle, editingProduct]);
 
   const handleSave = () => {
+    const coordsError = mapCoordsError(formVars.mapCoords);
+    if (coordsError) { toast.error(coordsError); return; }
     const varsObj: Record<string, unknown> = {};
     const fields = [
       ...getDialogFields(formType, formCategory),
