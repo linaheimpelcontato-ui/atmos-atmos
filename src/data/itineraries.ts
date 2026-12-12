@@ -1,7 +1,7 @@
 import { type Language } from "@/contexts/LanguageContext";
 
 export type ItineraryCategory = "classico" | "jurassico";
-export type DurationDays = 2 | 3 | 4 | 5;
+export type DurationDays = 2 | 3 | 4 | 5 | 7;
 export type DayImageKey = string;
 
 export interface ItineraryDay {
@@ -721,7 +721,7 @@ export const itineraries: Itinerary[] = [
   },
 ];
 
-export const getDurations = (): DurationDays[] => [2, 3, 4, 5];
+export const getDurations = (): DurationDays[] => [2, 3, 4, 5, 7];
 
 export const getItinerariesByDuration = (duration: DurationDays, list: Itinerary[] = itineraries): Itinerary[] =>
   list.filter((i) => i.duration === duration);

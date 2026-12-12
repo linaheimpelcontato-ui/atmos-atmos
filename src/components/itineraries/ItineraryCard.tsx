@@ -112,7 +112,6 @@ export default function ItineraryCard({ itinerary }: ItineraryCardProps) {
         details: `${itinerary.duration} ${l.days} — ${isJurassico ? l.jurassico : l.classico}`,
         imageUrl: getItineraryImage(itinerary.id),
       });
-      toast({ title: l.added });
     }
   };
 

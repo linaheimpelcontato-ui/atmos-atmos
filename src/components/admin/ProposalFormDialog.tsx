@@ -31,7 +31,6 @@ import ManualWishlistForm from "@/components/admin/ManualWishlistForm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
-import { itineraries } from "@/data/itineraries";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -423,12 +422,15 @@ export default function ProposalFormDialog({
   proposalId,
   segment,
   initialProspectId,
+  initialItineraryId,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   proposalId: string | null;
   segment: "b2c" | "b2b";
   initialProspectId?: string | null;
+  /** Decisão #44: "Criar proposta a partir deste roteiro" — id do produto do roteiro pronto. */
+  initialItineraryId?: string | null;
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -1430,57 +1432,75 @@ export default function ProposalFormDialog({
     setGrid((g) => g.filter((cell) => cell.category !== cat));
   };
 
+  // Decisão #44: o roteiro pronto vem do catálogo (produto do tipo roteiro), com os dias e os itens dele.
+  const readyItineraries = useMemo(() => (catalogItems as any[]).filter((c: any) => c.type === "itinerary"), [catalogItems]);
   const applyReadyItinerary = (itineraryId: string) => {
-    const itin = itineraries.find((it) => it.id === itineraryId);
+    const itin = readyItineraries.find((it: any) => it.id === itineraryId);
     if (!itin) return;
+    const vars = (itin.variables || {}) as any;
+    const days: any[] = Array.isArray(vars.days) ? vars.days : [];
+    const duration = Math.max(1, days.length || Number(vars.duration) || 1);
+    setItineraryType("pronto");
     setSelectedItineraryId(itineraryId);
-    setNumDays(itin.duration);
+    setNumDays(duration);
+    if (!title.trim()) setTitle(itin.name);
     // Com início definido, o fim acompanha a duração do roteiro (§5.14 1.1).
     if (startDate && isValid(parse(startDate, "yyyy-MM-dd", new Date()))) {
-      setEndDate(format(addDays(parse(startDate, "yyyy-MM-dd", new Date()), itin.duration - 1), "yyyy-MM-dd"));
+      setEndDate(format(addDays(parse(startDate, "yyyy-MM-dd", new Date()), duration - 1), "yyyy-MM-dd"));
     }
-
+    const categoryFor: Record<string, string> = { waterfall: "Cachoeira/Ingressos", experience: "Experiências", service: "Serviços" };
     const newGrid: DayItem[] = [];
-    for (let d = 1; d <= itin.duration; d++) {
-      const day = itin.days[d - 1];
-      // Find matching waterfall product by imageKey (source_id)
-      const waterfallProduct = catalogItems.find(
-        (c: any) => c.type === "waterfall" && c.source_id === day.imageKey
-      );
-
-      let idx = 0;
-
-      // Add Cachoeira/Ingressos — always
-      newGrid.push({
-        ...newDayItem(d, "Cachoeira/Ingressos", idx++, numPeople),
-        day_label: day.title.pt,
-        item_name: waterfallProduct?.name || day.title.pt,
-        value: day.entranceFee,
-        cost: day.entranceFee,
-        catalog_item_id: waterfallProduct?.id || null,
+    days.forEach((day: any, i: number) => {
+      const d = Number(day?.day ?? day?.dayNumber) || i + 1;
+      const counters: Record<string, number> = {};
+      const next = (cat: string) => { counters[cat] = (counters[cat] ?? -1) + 1; return counters[cat]; };
+      let hasWaterfall = false;
+      (Array.isArray(day?.items) ? day.items : []).forEach((it: any) => {
+        const pid = it?.catalog_item_id || it?.product_id;
+        const item = (catalogItems as any[]).find((c: any) => c.id === pid);
+        if (!item) return;
+        const cat = categoryFor[item.type];
+        if (!cat) return; // hospedagem fica no bloco "Hospedagens do Roteiro" (§5.14 3.1)
+        if (cat === "Cachoeira/Ingressos") {
+          hasWaterfall = true;
+          const parts = splitByAudience(groupComposition, numPeople, (item.variables?.variations || []) as any[]);
+          const list = parts.length > 0 ? parts : [{ variation: null as any, qty: numPeople }];
+          list.forEach((part: any) => newGrid.push({
+            ...newDayItem(d, cat, next(cat), part.qty), catalog_item_id: item.id, item_name: item.name,
+            variation_id: part.variation?.id ?? null,
+            value: Number(part.variation?.unit_price ?? item.unit_price) || 0, cost: Number(part.variation?.cost_price ?? item.unit_price) || 0,
+            show_to_client: item.is_active !== false, supplier_id: part.variation?.supplier_id || item.supplier_id || null,
+          } as DayItem));
+          return;
+        }
+        const variations = (item.variables?.variations || []) as any[];
+        const v = variations.find((x: any) => x.id === it?.variation_id) ?? (variations.length > 0 ? variations[0] : null);
+        newGrid.push({
+          ...newDayItem(d, cat, next(cat), numPeople),
+          catalog_item_id: item.id, variation_id: v?.id ?? null,
+          item_name: v ? String(v.name).split(" - R$")[0] : item.name,
+          value: Number(v ? v.unit_price : item.unit_price) || 0, cost: Number(v ? v.cost_price : item.cost_price) || 0,
+          comissao: Number(item.variables?.comissao) || 0, supplier_id: v?.supplier_id || item.supplier_id || null,
+          qty: chargeQty(pricingTypeOf(item), numPeople, duration, false), show_to_client: item.is_active !== false,
+        } as DayItem);
       });
-
-      // Add Guia ATMOS — always (pre-fill sale price if waterfall known)
-      if (waterfallProduct) {
-        const vt = dayVehicleType[d] || "carroTurista";
-        const guideSalePrice = getGuideSalePrice(waterfallProduct, vt, numPeople);
-        newGrid.push({
-          ...newDayItem(d, "Guia ATMOS", idx++, numPeople),
-          day_label: day.title.pt,
-          value: guideSalePrice,
-        });
-      } else {
-        newGrid.push({
-          ...newDayItem(d, "Guia ATMOS", idx++, numPeople),
-          day_label: day.title.pt,
-        });
-      }
-
-      // Do NOT add other categories (Hospedagem, Lanche, Transfer, etc.)
-      // unless explicitly part of this itinerary. User adds them on demand.
-    }
+      // Dia com cachoeira ganha a linha do guia, para escolher na proposta.
+      if (hasWaterfall) newGrid.push({ ...newDayItem(d, "Guia ATMOS", next("Guia ATMOS"), numPeople) });
+    });
     setGrid(newGrid);
+    setIsDirty(true);
   };
+
+  // Abre a proposta nova já com o roteiro pronto escolhido no catálogo.
+  const appliedItineraryRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) { appliedItineraryRef.current = null; return; }
+    if (proposalId || !initialItineraryId || appliedItineraryRef.current === initialItineraryId) return;
+    if (!readyItineraries.some((it: any) => it.id === initialItineraryId)) return;
+    appliedItineraryRef.current = initialItineraryId;
+    applyReadyItinerary(initialItineraryId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, proposalId, initialItineraryId, readyItineraries]);
 
   const dayTotals = useMemo(() => {
     const totals: Record<number, number> = {};
@@ -3296,13 +3316,8 @@ export default function ProposalFormDialog({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none" disabled>Selecionar roteiro...</SelectItem>
-                    <SelectItem value="__classico_header" disabled className="font-semibold text-xs text-muted-foreground uppercase">── Clássico ──</SelectItem>
-                    {itineraries.filter((it) => it.category === "classico").map((it) => (
-                      <SelectItem key={it.id} value={it.id}>{it.name.pt}</SelectItem>
-                    ))}
-                    <SelectItem value="__jurassico_header" disabled className="font-semibold text-xs text-muted-foreground uppercase">── Jurássico ──</SelectItem>
-                    {itineraries.filter((it) => it.category === "jurassico").map((it) => (
-                      <SelectItem key={it.id} value={it.id}>{it.name.pt}</SelectItem>
+                    {readyItineraries.map((it: any) => (
+                      <SelectItem key={it.id} value={it.id}>{it.name}{it.is_active === false ? " (inativo)" : ""}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

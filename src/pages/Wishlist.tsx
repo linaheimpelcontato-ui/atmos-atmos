@@ -6,7 +6,12 @@ import { useLanguage, type Language } from "@/contexts/LanguageContext";
 import { useWishlist, type WishlistItemType } from "@/contexts/WishlistContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useReadyItineraries } from "@/hooks/useReadyItineraries";
+import { useSiteShowPrices } from "@/hooks/useSiteShowPrices";
+import { recommendItineraries, readTripDays, saveTripDays } from "@/lib/itineraryRecommend";
+import { ItineraryRecommendationCard } from "@/components/favorites/ItineraryRecommendationCard";
+import { favT } from "@/components/favorites/favoritesTexts";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -91,33 +96,103 @@ function getWishlistImageSources(item: { id: string; type: WishlistItemType; ima
   ].filter((source): source is string => Boolean(source));
 }
 
+const DAY_OPTIONS = [2, 3, 4, 5, 7] as const;
+
 const Wishlist = () => {
   const { language } = useLanguage();
   const { items, removeItem, clearWishlist, count } = useWishlist();
-  const { user } = useAuth();
+  useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [isFormOpen, setIsFormOpen] = useState(false);
+  // Decisão #44: "Quantos dias você tem na Chapada?" fica guardado no navegador.
+  const [tripDays, setTripDays] = useState<number | null>(() => readTripDays());
+  const ready = useReadyItineraries();
+  const showPrices = useSiteShowPrices();
+  const ft = favT(language);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if (window.location.hash === "#combinam") {
+      setTimeout(() => document.getElementById("combinam")?.scrollIntoView({ behavior: "smooth" }), 300);
+    } else {
+      window.scrollTo(0, 0);
+    }
   }, []);
+  // Vindo de "Quero algo sob medida" em outra página (ex.: Roteiros sem resultado).
+  useEffect(() => {
+    if (searchParams.get("sob-medida") === "1") {
+      setIsFormOpen(true);
+      const next = new URLSearchParams(searchParams); next.delete("sob-medida");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
-  const pageTitle = txt(language, "Seu Projeto Atmos", "Your Atmos Project", "Tu Proyecto Atmos");
-  const pageSubtitle = txt(
-    language,
-    "Esta é a prévia da sua jornada. Cada escolha aqui compõe o DNA do roteiro sob medida que nosso time irá desenhar para você. Revise sua curadoria e prossiga para o detalhamento final.",
-    "This is the preview of your journey. Each choice here composes the DNA of the bespoke itinerary our team will design for you. Review your curation and proceed to the final detailing.",
-    "Esta es la vista previa de su viaje. Cada elección aquí compone el ADN del itinerario a medida que nuestro equipo diseñará para usted. Revise su curaduría y proceda al detallado final."
-  );
+  const chooseDays = (d: number | null) => { setTripDays(d); saveTripDays(d); };
+
+  const favIds = ready.favoriteIds(items.map((i) => i.id));
+  const recs = recommendItineraries(ready.itineraries, favIds, { days: tripDays });
+  const hasMatches = recs.some((r) => r.matches.length > 0);
+  const featuredFallback = recommendItineraries(ready.itineraries, [], {}).slice(0, 3);
+  const thumbsFor = (matches: string[]) => items
+    .filter((i) => matches.includes(ready.canonical(i.id)))
+    .map((i) => ({ id: i.id, name: i.name, imageUrl: i.imageUrl }));
 
   const handleStartQuote = () => {
     setIsFormOpen(true);
     trackQuestionnaireStart("quote");
   };
 
+  const pageTitle = txt(language, "Seus favoritos", "Your favorites", "Tus favoritos");
+  const pageSubtitle = txt(
+    language,
+    "Sua Chapada. Aqui ficam os lugares e experiências que mais combinam com você, para esta viagem ou para a próxima. Com base nos seus favoritos, separamos os roteiros Atmos ideais para o seu perfil.",
+    "Your Chapada. Here are the places and experiences that suit you best, for this trip or the next. Based on your favorites, we picked the Atmos itineraries that fit your profile.",
+    "Tu Chapada. Aquí están los lugares y experiencias que más combinan contigo, para este viaje o el próximo. Según tus favoritos, separamos los itinerarios Atmos ideales para tu perfil."
+  );
+
+  const formDialog = (
+    <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <DialogContent className="w-[calc(100%-1rem)] max-w-4xl h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] overflow-hidden bg-[#fcfaf7] border border-[#e4dbcc] p-0 text-[#2e2019] rounded-2xl focus:outline-none focus-visible:outline-none">
+        <div className="h-full min-h-0 overflow-y-auto overscroll-contain p-5 pt-12 sm:p-8 sm:pt-14 md:p-12 md:pt-16">
+          <WishlistReservationForm items={items} language={language} onClose={() => setIsFormOpen(false)}
+            initialDays={tripDays} introText={ft.bespokeIntro} introButton={ft.start} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+
+  const daysPicker = (
+    <div className="space-y-4 text-center" data-testid="trip-days">
+      <h2 className="text-2xl md:text-3xl font-display text-[#1A261B]">{ft.daysQuestion}</h2>
+      <div className="flex flex-wrap justify-center gap-2">
+        {DAY_OPTIONS.map((d) => (
+          <button key={d} type="button" aria-pressed={tripDays === d} onClick={() => chooseDays(d)}
+            className={`px-5 py-2.5 rounded-full text-xs font-bold border transition-colors ${tripDays === d ? "bg-[#1A261B] text-white border-[#1A261B]" : "border-[#1A261B]/15 text-[#1A261B]/70 hover:text-[#1A261B]"}`}>
+            {d} {ft.days}
+          </button>
+        ))}
+        <button type="button" aria-pressed={tripDays === null} onClick={() => chooseDays(null)}
+          className={`px-5 py-2.5 rounded-full text-xs font-bold border transition-colors ${tripDays === null ? "bg-[#1A261B] text-white border-[#1A261B]" : "border-[#1A261B]/15 text-[#1A261B]/70 hover:text-[#1A261B]"}`}>
+          {ft.notSure}
+        </button>
+      </div>
+    </div>
+  );
+
+  const bespokeBlock = (
+    <div className="mt-20 border-t border-[#1A261B]/10 pt-12 max-w-3xl mx-auto text-center space-y-5" data-testid="bespoke-block">
+      <h2 className="text-xl md:text-2xl font-display text-[#1A261B]">{ft.bespokeTitle}</h2>
+      <p className="text-[#2C3E2D]/60 font-light leading-relaxed">{ft.bespokeText}</p>
+      <Button variant="outline" className="rounded-full px-8 py-5 border-[#1A261B] text-[#1A261B] font-bold uppercase tracking-widest text-[10px]" onClick={handleStartQuote}>
+        {ft.bespokeButton}
+      </Button>
+    </div>
+  );
+
   if (count === 0) {
     return (
       <Layout hideWishlist={true}>
-        <PageSEO title="Meu Roteiro — ATMOS" description="Revise sua seleção e solicite um orçamento personalizado." path="/wishlist" />
+        <PageSEO title="Meus favoritos — ATMOS" description="Seus favoritos na Chapada dos Veadeiros e os roteiros Atmos que combinam com você." path="/wishlist" />
         <section className="bg-[#1A261B] text-white py-32">
           <div className="container px-4 text-center">
             <h1 className="text-4xl md:text-6xl font-display mb-6">{pageTitle}</h1>
@@ -125,29 +200,32 @@ const Wishlist = () => {
           </div>
         </section>
 
-        <section className="py-32 flex flex-col items-center justify-center min-h-[50vh]">
+        <section className="py-24 flex flex-col items-center justify-center">
           <Heart className="h-16 w-16 text-[#2C3E2D]/10 mb-8" />
-          <h2 className="text-2xl font-display text-[#1A261B] mb-4">Sua lista está vazia</h2>
-          <p className="text-[#2C3E2D]/60 mb-12 max-w-md text-center">
-            Explore nossa curadoria e selecione o que mais te inspira para começarmos a planejar sua jornada.
+          <p className="text-[#2C3E2D]/60 mb-10 max-w-md text-center">
+            {txt(language,
+              "Explore nossa curadoria e salve o que mais te inspira. Com seus favoritos, mostramos os roteiros que combinam com você.",
+              "Explore our curation and save what inspires you most. With your favorites, we show the itineraries that suit you.",
+              "Explora nuestra curaduría y guarda lo que más te inspira. Con tus favoritos, te mostramos los itinerarios que combinan contigo.")}
           </p>
-          <div className="flex flex-col sm:flex-row gap-4 items-center">
-            <Button asChild className="rounded-full px-10 py-6 bg-[#1A261B] hover:bg-black text-white font-bold uppercase tracking-widest text-xs">
-              <Link to="/monte-seu-roteiro">Começar a Explorar</Link>
-            </Button>
-            {/* Decisão #33: o pedido funciona mesmo sem nenhum favorito. */}
-            <Button variant="outline" className="rounded-full px-10 py-6 border-[#1A261B] text-[#1A261B] font-bold uppercase tracking-widest text-xs" onClick={handleStartQuote}>
-              {txt(language, "Pedir orçamento sem favoritos", "Request a quote without favorites", "Pedir presupuesto sin favoritos")}
-            </Button>
-          </div>
+          <Button asChild className="rounded-full px-10 py-6 bg-[#1A261B] hover:bg-black text-white font-bold uppercase tracking-widest text-xs">
+            <Link to="/monte-seu-roteiro">{txt(language, "Começar a explorar", "Start exploring", "Empezar a explorar")}</Link>
+          </Button>
         </section>
-        <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-          <DialogContent className="w-[calc(100%-1rem)] max-w-4xl h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] overflow-hidden bg-[#fcfaf7] border border-[#e4dbcc] p-0 text-[#2e2019] rounded-2xl focus:outline-none focus-visible:outline-none">
-            <div className="h-full min-h-0 overflow-y-auto overscroll-contain p-5 pt-12 sm:p-8 sm:pt-14 md:p-12 md:pt-16">
-              <WishlistReservationForm items={[]} language={language} onClose={() => setIsFormOpen(false)} />
+
+        {featuredFallback.length > 0 && (
+          <section className="pb-16 container px-4 max-w-7xl mx-auto" id="combinam">
+            <h2 className="text-2xl md:text-3xl font-display text-[#1A261B] mb-8 text-center">{ft.featuredTitle}</h2>
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {featuredFallback.map((rec) => (
+                <ItineraryRecommendationCard key={rec.itinerary.productId} rec={rec} showPrices={showPrices}
+                  onRequest={() => navigate(`/roteiros/${rec.itinerary.slug}?reservar=1`)} />
+              ))}
             </div>
-          </DialogContent>
-        </Dialog>
+          </section>
+        )}
+        <section className="pb-24 container px-4">{bespokeBlock}</section>
+        {formDialog}
       </Layout>
     );
   }
@@ -161,205 +239,121 @@ const Wishlist = () => {
 
   return (
     <Layout hideWishlist={true}>
-      <PageSEO title="Meu Roteiro — ATMOS" description="Revise sua seleção e solicite um orçamento personalizado." path="/wishlist" />
-      
-      {/* Editorial Header - Light & Premium with Background */}
+      <PageSEO title="Meus favoritos — ATMOS" description="Seus favoritos na Chapada dos Veadeiros e os roteiros Atmos que combinam com você." path="/wishlist" />
+
       <section className="relative min-h-[40vh] flex items-center bg-[#1A261B] overflow-hidden">
-        {/* Background Image - User provided */}
         <div className="absolute inset-0 z-0">
-          <img loading="lazy" 
-            src={storageUrl("preferencias/preferencias-bg.jpeg")} 
-            className="w-full h-full object-cover"
-            alt="Preferências Background"
-          />
-          {/* Subtle gradient for text readability only, removed green blur */}
+          <img loading="lazy" src={storageUrl("preferencias/preferencias-bg.jpeg")} className="w-full h-full object-cover" alt="" />
           <div className="absolute inset-0 bg-black/40" />
         </div>
-
         <div className="container relative z-10 px-6 max-w-7xl mx-auto py-20">
           <div className="max-w-4xl">
-            <motion.span 
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              className="text-white/40 uppercase tracking-[0.5em] text-[10px] md:text-[11px] font-bold mb-6 block"
-            >
-              Roteiro Personalizado
-            </motion.span>
-            <motion.h1 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="text-5xl md:text-8xl font-display text-white mb-8 leading-tight"
-            >
-              Suas <span className="opacity-40 italic">preferências</span>
+            <motion.h1 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="text-5xl md:text-8xl font-display text-white mb-8 leading-tight">
+              {pageTitle}
             </motion.h1>
-            <motion.p 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="text-white/60 font-light text-xl max-w-2xl leading-relaxed"
-            >
-              Revisite tudo que você selecionou como suas preferências. Estes itens são a base que usaremos para criar seu roteiro personalizado e garantir que cada detalhe da sua jornada na Chapada seja impecável.
+            <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="text-white/70 font-light text-xl max-w-2xl leading-relaxed">
+              {pageSubtitle}
             </motion.p>
+          </div>
+        </div>
+      </section>
+
+      <section className="py-12 md:py-16 bg-[#FAF9F6]">
+        <div className="container px-4 max-w-7xl mx-auto space-y-12">
+          {daysPicker}
+
+          <div id="combinam" className="scroll-mt-28 space-y-8">
+            <h2 className="text-3xl md:text-4xl font-display text-[#1A261B] text-center">{hasMatches ? ft.matchTitle : ft.featuredTitle}</h2>
+            {!hasMatches && tripDays && <p className="text-center text-[#2C3E2D]/60 max-w-xl mx-auto">{ft.noMatchForDays}</p>}
+            {recs.length > 0 ? (
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" data-testid="matching-itineraries">
+                {recs.slice(0, 6).map((rec) => (
+                  <ItineraryRecommendationCard key={rec.itinerary.productId} rec={rec} showPrices={showPrices}
+                    favoriteThumbs={thumbsFor(rec.matches)}
+                    onRequest={() => navigate(`/roteiros/${rec.itinerary.slug}?reservar=1`)} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-center text-[#2C3E2D]/60">{ft.noMatchForDays}</p>
+            )}
           </div>
         </div>
       </section>
 
       <section className="py-8 md:py-16 bg-white">
         <div className="container px-4 max-w-7xl mx-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-            {/* Full-width: Items List */}
-            <div className="lg:col-span-12 space-y-10">
-              
-              <div className="flex items-center justify-between border-b border-[#1A261B]/10 pb-4">
-                <div>
-                  <h2 className="text-2xl font-display text-[#1A261B]">Itens Escolhidos</h2>
-                  <p className="text-sm text-[#2C3E2D]/50 mt-1 uppercase tracking-widest font-bold">
-                    {count} {txt(language, "Interesses", "Interests", "Intereses")}
-                  </p>
-                </div>
-                <button
-                  onClick={clearWishlist}
-                  className="text-[10px] uppercase tracking-widest font-bold text-red-800 hover:text-red-600 transition-colors flex items-center gap-2"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  {txt(language, "Remover todos", "Remove all", "Eliminar todos")}
-                </button>
+          <div className="space-y-10">
+            <div className="flex items-center justify-between border-b border-[#1A261B]/10 pb-4">
+              <div>
+                <h2 className="text-2xl font-display text-[#1A261B]">{txt(language, "Meus favoritos", "My favorites", "Mis favoritos")}</h2>
+                <p className="text-sm text-[#2C3E2D]/50 mt-1 uppercase tracking-widest font-bold">{count}</p>
               </div>
+              <button onClick={clearWishlist} className="text-[10px] uppercase tracking-widest font-bold text-red-800 hover:text-red-600 transition-colors flex items-center gap-2">
+                <Trash2 className="h-3 w-3" />
+                {txt(language, "Remover todos", "Remove all", "Eliminar todos")}
+              </button>
+            </div>
 
-              {grouped.map(({ type, items: groupItems }) => {
-                const Icon = typeIcon[type];
-                return (
-                  <div key={type} className="space-y-10 group/section">
-                    <div className="flex items-center gap-6">
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-[#1A261B]/5 flex items-center justify-center text-[#1A261B]">
-                          <Icon className="h-5 w-5" />
-                        </div>
-                        <h3 className="text-xl font-display text-[#1A261B] uppercase tracking-widest pt-1">
-                          {typeLabel[type][language]}
-                        </h3>
-                      </div>
-                      <div className="h-[1px] flex-1 bg-[#1A261B]/10" />
-                      <span className="text-[10px] uppercase tracking-widest font-bold text-[#2C3E2D]/40">
-                         {groupItems.length} {groupItems.length === 1 ? "seleção" : "seleções"}
-                      </span>
+            {grouped.map(({ type, items: groupItems }) => {
+              const Icon = typeIcon[type];
+              return (
+                <div key={type} className="space-y-8">
+                  <div className="flex items-center gap-6">
+                    <div className="flex items-center gap-3">
+                      <div className="h-10 w-10 rounded-full bg-[#1A261B]/5 flex items-center justify-center text-[#1A261B]"><Icon className="h-5 w-5" /></div>
+                      <h3 className="text-xl font-display text-[#1A261B] uppercase tracking-widest pt-1">{typeLabel[type][language]}</h3>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {groupItems.map((item) => (
-                        <motion.div
-                          layout
-                          key={item.id}
-                          initial={{ opacity: 0, y: 20 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          className="group relative aspect-[3/4] rounded-[2px] bg-[#1A261B] shadow-lg overflow-hidden cursor-default"
-                        >
-                          {/* Image Layer */}
+                    <div className="h-[1px] flex-1 bg-[#1A261B]/10" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {groupItems.map((item) => {
+                      const n = type === "itinerary" ? 0 : ready.countFor(item.id);
+                      const sources = getWishlistImageSources(item);
+                      const [primarySource, ...fallbackSources] = sources;
+                      return (
+                        <motion.div layout key={item.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+                          className="group relative aspect-[3/4] rounded-[2px] bg-[#1A261B] shadow-lg overflow-hidden">
                           <div className="absolute inset-0 w-full h-full">
-                            {(() => {
-                              const sources = getWishlistImageSources(item);
-                              const [primarySource, ...fallbackSources] = sources;
-
-                              return primarySource ? (
-                                <OptimizedImage
-                                  src={primarySource}
-                                  fallbackSrcs={fallbackSources}
-                                  alt={item.name}
-                                  loading="lazy"
-                                  containerClassName="w-full h-full"
-                                  className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110"
-                                />
-                              ) : (
-                                <div className="w-full h-full bg-[#1A261B] flex items-center justify-center">
-                                  <Icon className="h-12 w-12 text-white/5" />
-                                </div>
-                              );
-                            })()}
-                            {/* Overlay/Gradient */}
+                            {primarySource ? (
+                              <OptimizedImage src={primarySource} fallbackSrcs={fallbackSources} alt={item.name} loading="lazy"
+                                containerClassName="w-full h-full" className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110" />
+                            ) : <div className="w-full h-full bg-[#1A261B]" />}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
                           </div>
-
-                          {/* Top Controls */}
                           <div className="absolute top-4 right-4 z-20">
-                            <button
-                              onClick={() => removeItem(item.id)}
-                              className="h-9 w-9 bg-black/20 backdrop-blur-md border border-white/10 text-white rounded-full flex items-center justify-center hover:bg-rose-500 hover:border-rose-500 transition-all transform translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100"
-                            >
+                            <button onClick={() => removeItem(item.id)} aria-label={txt(language, "Remover", "Remove", "Eliminar")}
+                              className="h-9 w-9 bg-black/30 backdrop-blur-md border border-white/10 text-white rounded-full flex items-center justify-center hover:bg-rose-500 transition-all">
                               <X className="h-4 w-4" />
                             </button>
                           </div>
-
-                          {/* Content Layer */}
                           <div className="absolute bottom-0 left-0 right-0 p-6 z-10">
-                            <span className="text-[8px] uppercase tracking-[0.4em] font-bold text-white/50 mb-2 block">
-                              SELEÇÃO ATMOS
-                            </span>
-                            <h4 className="text-2xl font-display text-white mb-3 leading-tight">{item.name}</h4>
-                            <p className="text-[10px] text-white/60 font-light uppercase tracking-[0.2em] line-clamp-1 pb-4">
-                              {item.details}
-                            </p>
-                            <div className="h-[1px] w-full bg-white/10" />
-                            <div className="pt-4 flex justify-between items-center text-[8px] uppercase font-bold tracking-widest text-white/30">
-                                <span>ID: {item.id.slice(0, 8)}</span>
-                                <span className="text-[#a4b595]">VERIFIED</span>
-                            </div>
+                            {n > 0 && (
+                              <Link to={`/roteiros?com=${encodeURIComponent(ready.canonical(item.id))}`} className="mb-3 inline-block text-[9px] uppercase tracking-[0.2em] font-bold text-white bg-[#C5A267]/80 px-3 py-1.5 rounded-full" data-testid="in-itineraries">
+                                {txt(language, `Em ${n} roteiro${n === 1 ? "" : "s"}`, `In ${n} itinerar${n === 1 ? "y" : "ies"}`, `En ${n} itinerario${n === 1 ? "" : "s"}`)}
+                              </Link>
+                            )}
+                            <h4 className="text-2xl font-display text-white mb-2 leading-tight">{item.name}</h4>
+                            <p className="text-[10px] text-white/60 font-light uppercase tracking-[0.2em] line-clamp-1">{item.details}</p>
                           </div>
                         </motion.div>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
-            </div>
-
-            {/* Final CTA Bar - Refined & Minimalist */}
-            <div className="lg:col-span-12 mt-20 border border-[#e4dbcc] bg-[#fcfaf7] py-16 md:py-24 px-6 md:px-12 text-center" id="final-step">
-              <div className="max-w-3xl mx-auto relative z-10">
-                <span className="text-[10px] uppercase tracking-[0.6em] font-bold text-[#c4a97d] mb-6 block">PROXIMO PASSO</span>
-                <h2 className="text-3xl md:text-5xl font-display text-[#2e2019] uppercase tracking-tight mb-8 leading-tight">
-                  {txt(language, "Sua jornada sob medida começa aqui", "Your bespoke journey begins here", "Su viaje a medida comienza aquí")}
-                </h2>
-                <p className="text-[#2e2019]/60 mb-12 text-lg font-light leading-relaxed max-w-2xl mx-auto">
-                  {txt(
-                    language,
-                    "Com base nas suas preferências selecionadas, nosso time irá desenhar um roteiro inteiramente personalizado para você. Solicite sua reserva e dê o primeiro passo rumo à Chapada dos Veadeiros.",
-                    "Based on your selected preferences, our team will design an entirely custom itinerary for you. Request your reservation and take the first step towards Chapada dos Veadeiros.",
-                    "Según sus preferences seleccionadas, nuestro equipo diseñará un itinerario completamente personalizado para usted. Solicite su reserva y dé el primer paso hacia la Chapada dos Veadeiros."
-                  )}
-                </p>
-                <Button
-                  className="rounded-none px-12 py-8 bg-[#c4a97d] hover:bg-[#b09366] text-white text-sm font-black uppercase tracking-[0.3em] transition-all shadow-2xl shadow-[#c4a97d]/20"
-                  onClick={handleStartQuote}
-                >
-                  {txt(language, "Solicitar sua reserva", "Request your reservation", "Solicitar su reserva")}
-                  <ArrowRight className="h-4 w-4 ml-3" />
-                </Button>
-              </div>
-            </div>
-
-            {/* Reservation Form Modal Dialog */}
-            <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-              <DialogContent className="w-[calc(100%-1rem)] max-w-4xl h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] overflow-hidden bg-[#fcfaf7] border border-[#e4dbcc] p-0 text-[#2e2019] rounded-2xl focus:outline-none focus-visible:outline-none">
-                <div className="h-full min-h-0 overflow-y-auto overscroll-contain p-5 pt-12 sm:p-8 sm:pt-14 md:p-12 md:pt-16">
-                  <WishlistReservationForm
-                    items={items}
-                    language={language}
-                    onClose={() => setIsFormOpen(false)}
-                  />
                 </div>
-              </DialogContent>
-            </Dialog>
+              );
+            })}
 
-            <div className="lg:col-span-12 text-center mt-8 pb-20">
-               <Link to="/monte-seu-roteiro" className="text-[11px] uppercase tracking-[0.3em] font-bold text-[#1A261B]/40 hover:text-[#1A261B] transition-colors border-b border-transparent hover:border-[#1A261B] pb-1">
-                 Adicionar Mais Itens
-               </Link>
+            <div className="text-center pt-4">
+              <Link to="/monte-seu-roteiro" className="text-[11px] uppercase tracking-[0.3em] font-bold text-[#1A261B]/40 hover:text-[#1A261B] transition-colors border-b border-transparent hover:border-[#1A261B] pb-1">
+                {txt(language, "Explorar mais", "Explore more", "Explorar más")}
+              </Link>
             </div>
 
+            {bespokeBlock}
           </div>
         </div>
       </section>
+      {formDialog}
     </Layout>
   );
 };

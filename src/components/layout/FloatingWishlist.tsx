@@ -20,7 +20,7 @@ export default function FloatingWishlist() {
     <TooltipProvider delayDuration={300}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Link to="/wishlist" className="fixed bottom-6 right-6 z-50">
+          <Link to={count > 0 ? "/wishlist#combinam" : "/wishlist"} className="fixed bottom-6 right-6 z-50">
             <Button
               size="lg"
               className="rounded-full shadow-lg gap-2 bg-accent text-accent-foreground hover:bg-accent/90 px-5"

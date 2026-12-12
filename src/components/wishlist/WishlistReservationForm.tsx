@@ -63,6 +63,11 @@ interface Props {
   items: { id: string; type: WishlistItemType; name: string; details?: string }[];
   language: Language;
   onClose: () => void;
+  /** Decisão #44: dias escolhidos em "Quantos dias você tem na Chapada?". */
+  initialDays?: number | null;
+  /** Decisão #44: tela inicial do sob medida ("Vamos desenhar sua jornada…"). */
+  introText?: string;
+  introButton?: string;
 }
 
 const txt = (lang: Language, pt: string, en: string, esStr: string) =>
@@ -358,11 +363,12 @@ const questions: QuestionDef[] = [
   },
 ];
 
-export default function WishlistReservationForm({ items, language, onClose }: Props) {
+export default function WishlistReservationForm({ items, language, onClose, initialDays, introText, introButton }: Props) {
   const { user } = useAuth();
   // Decisão #33: o mesmo id em cada nova tentativa de envio (o pedido não duplica).
   const [requestId] = useState(() => crypto.randomUUID());
-  const [answers, setAnswers] = useState<WishlistReservationAnswers>(emptyAnswers(user));
+  const [answers, setAnswers] = useState<WishlistReservationAnswers>(() => ({ ...emptyAnswers(user), ...(initialDays ? { numDays: String(initialDays) } : {}) }));
+  const [showIntro, setShowIntro] = useState(Boolean(introText));
   const [unsureFields, setUnsureFields] = useState<Set<string>>(new Set());
   const [currentStep, setCurrentStep] = useState(0);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -477,6 +483,17 @@ export default function WishlistReservationForm({ items, language, onClose }: Pr
   if (!current) return null;
 
   const progress = ((currentStep + 1) / visibleQuestions.length) * 100;
+
+  if (showIntro && introText) {
+    return (
+      <div className="text-[#2e2019] max-w-xl mx-auto py-10 text-center space-y-8" data-testid="bespoke-intro">
+        <p className="text-xl md:text-2xl font-display leading-relaxed">{introText}</p>
+        <button type="button" onClick={() => setShowIntro(false)} className="rounded-none px-10 py-4 bg-[#c4a97d] text-white text-xs font-black uppercase tracking-[0.3em]">
+          {introButton || "Começar"}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="text-[#2e2019]">

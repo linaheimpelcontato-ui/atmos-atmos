@@ -33,11 +33,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount() {
+function mount(initialItineraryId?: string) {
   const onClose = vi.fn();
   function Harness() {
     const [open, setOpen] = useState(true);
-    return <ProposalFormDialog open={open} segment="b2c" proposalId={null}
+    return <ProposalFormDialog open={open} segment="b2c" proposalId={null} initialItineraryId={initialItineraryId}
       onOpenChange={value => { onClose(value); setOpen(value); }} />;
   }
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -147,6 +147,30 @@ describe("proposal editor scrolling and exit", () => {
       day_number: 0, category: "Itens gerais", item_name: "Seguro aventura", quantity: 1,
       cost_price: 35, value: 0, show_to_client: false, cost_validation: "new",
     })]);
+  });
+
+  it("creates a proposal from a catalog itinerary with its days and items, leaving lodging out (decisão #44)", async () => {
+    mocks.tables.products = [
+      { id: "w1", name: "Cachoeira A", type: "waterfall", is_active: true, unit_price: 50, cost_price: 50, supplier_id: null, variables: {} },
+      { id: "e1", name: "Experiência B", type: "experience", is_active: true, unit_price: 200, cost_price: 120, supplier_id: null, variables: { pricingType: "per_person" } },
+      { id: "h1", name: "Pousada C", type: "accommodation", is_active: true, unit_price: 500, cost_price: 400, supplier_id: null, variables: {} },
+      { id: "it1", name: "Roteiro Pronto X", type: "itinerary", is_active: true, unit_price: 0, cost_price: 0, supplier_id: null,
+        variables: { duration: 2, days: [{ day: 1, items: [{ catalog_item_id: "w1" }, { catalog_item_id: "h1" }] }, { day: 2, items: [{ catalog_item_id: "e1" }] }] } },
+    ];
+    mount("it1");
+    await waitFor(() => expect(titleInput()).toHaveValue("Roteiro Pronto X"));
+    const service = screen.getByRole("textbox", { name: "Valor do serviço por pessoa/dia" });
+    fireEvent.change(service, { target: { value: "100" } });
+    fireEvent.blur(service);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
+    await waitFor(() => expect(mocks.command).toHaveBeenCalled());
+    const { proposal, items } = mocks.command.mock.calls[0][1];
+    expect(proposal).toMatchObject({ num_days: 2 });
+    const ids = items.map((i: { catalog_item_id?: string; day_number: number }) => `${i.day_number}:${i.catalog_item_id ?? ""}`);
+    expect(ids).toContain("1:w1");
+    expect(ids).toContain("2:e1");
+    expect(ids.some((x: string) => x.endsWith(":h1"))).toBe(false);
+    expect(items.find((i: { catalog_item_id?: string }) => i.catalog_item_id === "e1")).toMatchObject({ value: 200, cost_price: 120 });
   });
 
   it("keeps a 'por grupo' catalog item at quantity 1 when another item is added (decisão #25)", async () => {

@@ -25,7 +25,7 @@ const translations: Record<Language, Record<string, string>> = {
     "nav.immersions": "Grupos e Imersões",
     "nav.faq": "Dúvidas",
     "nav.wishlist": "Preferências",
-    "nav.buildItinerary": "Monte seu Roteiro",
+    "nav.buildItinerary": "Explore a Chapada",
     // Hero
     "hero.tagline": "Curadoria de Experiências na Chapada dos Veadeiros",
     "hero.subtitle": "Reconecte-se com a natureza através de vivências autênticas guiadas por quem conhece cada trilha, cachoeira e pôr do sol.",
@@ -81,7 +81,7 @@ const translations: Record<Language, Record<string, string>> = {
     "wishlist.empty": "Seu roteiro ideal começa aqui. Salve o que te interessa e nossa equipe fará o resto.",
     "wishlist.items": "itens",
     "wishlist.send": "Enviar Orçamento via WhatsApp",
-    "wishlist.floating": "Preferências",
+    "wishlist.floating": "Ver roteiros para mim",
     // Auth
     "auth.modal.title": "Salve suas Preferências",
     "auth.modal.subtitle": "Crie sua conta gratuita para salvar seus favoritos e receber um roteiro de curadoria única.",
@@ -156,7 +156,7 @@ const translations: Record<Language, Record<string, string>> = {
     "nav.immersions": "Groups & Immersions",
     "nav.faq": "FAQ",
     "nav.wishlist": "Preferences",
-    "nav.buildItinerary": "Build Your Own",
+    "nav.buildItinerary": "Explore the Chapada",
     "hero.tagline": "Curated Experiences in Chapada dos Veadeiros",
     "hero.subtitle": "Reconnect with nature through authentic experiences guided by someone who knows every trail, waterfall and sunset.",
     "hero.cta": "Ready-Made Itineraries",
@@ -204,7 +204,7 @@ const translations: Record<Language, Record<string, string>> = {
     "wishlist.empty": "Save what interests you. Our team analyzes everything and builds the ideal itinerary for you.",
     "wishlist.items": "items",
     "wishlist.send": "Send Quote via WhatsApp",
-    "wishlist.floating": "Preferences",
+    "wishlist.floating": "See itineraries for me",
     // Auth
     "auth.modal.title": "Save Your Preferences",
     "auth.modal.subtitle": "Create your account to save your favorites and receive a unique curated itinerary.",
@@ -278,7 +278,7 @@ const translations: Record<Language, Record<string, string>> = {
     "nav.immersions": "Grupos e Inmersiones",
     "nav.faq": "Dudas",
     "nav.wishlist": "Preferencias",
-    "nav.buildItinerary": "Arma tu Itinerario",
+    "nav.buildItinerary": "Explora la Chapada",
     "hero.tagline": "Curaduría de Experiencias en Chapada dos Veadeiros",
     "hero.subtitle": "Reconéctate con la naturaleza a través de vivencias auténticas guiadas por quien conoce cada sendero, cascada y atardecer.",
     "hero.cta": "Itinerarios Listos",
@@ -326,7 +326,7 @@ const translations: Record<Language, Record<string, string>> = {
     "wishlist.empty": "Guarda lo que te interesa. Nuestro equipo analiza todo y arma el itinerario ideal para ti.",
     "wishlist.items": "ítems",
     "wishlist.send": "Enviar Presupuesto por WhatsApp",
-    "wishlist.floating": "Preferencias",
+    "wishlist.floating": "Ver itinerarios para mí",
     // Auth
     "auth.modal.title": "Guarda tus Preferencias",
     "auth.modal.subtitle": "Crea tu cuenta para guardar tus favoritos y recibir un itinerario de curaduría única.",

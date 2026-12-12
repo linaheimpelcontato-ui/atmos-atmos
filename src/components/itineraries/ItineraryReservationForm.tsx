@@ -16,6 +16,8 @@ import {
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { submitQuoteRequest, orderLine } from "@/lib/quoteRequest";
+import { useWishlist } from "@/contexts/WishlistContext";
+import { readTripDays } from "@/lib/itineraryRecommend";
 import { useAuth } from "@/contexts/AuthContext";
 import { motion, AnimatePresence } from "framer-motion";
 import { trackQuoteSubmit, trackWhatsAppClick } from "@/lib/analytics";
@@ -72,7 +74,9 @@ function buildWhatsAppMessage(
   itinerary: any,
   answers: ReservationAnswers,
   lang: Language,
-  orderCode: string | null = null
+  orderCode: string | null = null,
+  favorites: { name: string }[] = [],
+  tripDays: number | null = null,
 ) {
   const greeting = txt(
     lang,
@@ -105,9 +109,15 @@ function buildWhatsAppMessage(
 
   const answersBlock = `*${txt(lang, "Minhas informações", "My details", "Mis datos")}*\n${answerLines.join("\n")}`;
   const notesBlock = answers.notes ? `*${txt(lang, "Observações", "Notes", "Observaciones")}*\n${answers.notes}` : "";
+  // Decisão #44: o pedido de roteiro pronto leva também os favoritos e os dias escolhidos.
+  const favLines = [
+    tripDays ? `• ${txt(lang, "Dias na Chapada", "Days in the Chapada", "Días en la Chapada")}: ${tripDays}` : "",
+    ...favorites.map((f) => `• ${f.name}`),
+  ].filter(Boolean);
+  const favBlock = favLines.length ? `*${txt(lang, "Meus favoritos", "My favorites", "Mis favoritos")}*\n${favLines.join("\n")}` : "";
 
   const closing = txt(lang, "Aguardo retorno. Obrigado(a)!", "Looking forward to hearing from you. Thanks!", "Espero su respuesta. ¡Gracias!");
-  return [greeting, answersBlock, notesBlock, [closing, orderLine(orderCode, lang)].filter(Boolean).join("\n")].filter(Boolean).join("\n\n");
+  return [greeting, answersBlock, favBlock, notesBlock, [closing, orderLine(orderCode, lang)].filter(Boolean).join("\n")].filter(Boolean).join("\n\n");
 }
 
 interface QuestionDef {
@@ -314,6 +324,9 @@ const questions: QuestionDef[] = [
 
 export default function ItineraryReservationForm({ itinerary, language, onClose }: Props) {
   const { user } = useAuth();
+  const { items: wishlistItems } = useWishlist();
+  const tripDays = readTripDays();
+  const favorites = wishlistItems.filter((i) => i.id !== itinerary.id);
   // Decisão #33: o mesmo id em cada nova tentativa de envio (o pedido não duplica).
   const [requestId] = useState(() => crypto.randomUUID());
   const [answers, setAnswers] = useState<ReservationAnswers>(emptyAnswers(user));
@@ -400,8 +413,8 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
           id: itinerary.id,
           name: itinerary.name[language as keyof typeof itinerary.name] || itinerary.name.pt,
           details: `${itinerary.duration} dias`
-        }] as any,
-        answers: answers as any,
+        }, ...favorites.map((f) => ({ type: f.type, id: f.id, name: f.name, details: f.details ?? "", favorite: true }))] as any,
+        answers: { ...answers, tripDays } as any,
         status: "pending",
         language,
       };
@@ -419,7 +432,7 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
       return;
     }
 
-    const message = buildWhatsAppMessage(itinerary, answers, language, orderCode);
+    const message = buildWhatsAppMessage(itinerary, answers, language, orderCode, favorites, tripDays);
     const encoded = encodeURIComponent(message);
     trackQuoteSubmit(1);
     trackWhatsAppClick("reservation_direct");

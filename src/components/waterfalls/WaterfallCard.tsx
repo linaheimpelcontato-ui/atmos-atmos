@@ -1,3 +1,4 @@
+import { InItinerariesTag } from "@/components/favorites/InItinerariesTag";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -50,7 +51,6 @@ export default function WaterfallCard({ waterfall, onClick }: WaterfallCardProps
         details: `${waterfall.distanceKm}km — ${difficultyLabels[waterfall.difficulty][language]}`,
         imageUrl: cardImages[0],
       });
-      toast({ title: language === "pt" ? "Adicionado na wishlist" : "Added to wishlist" });
     }
   };
 
@@ -111,9 +111,12 @@ export default function WaterfallCard({ waterfall, onClick }: WaterfallCardProps
 
       {/* Top Bar: Difficulty & Wishlist */}
       <div className="absolute top-4 left-4 right-4 flex justify-between items-start z-10">
-        <span className="text-[9px] uppercase tracking-[0.2em] font-bold text-white bg-black/40 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10">
-          {difficultyLabels[waterfall.difficulty][language]}
-        </span>
+        <div className="flex flex-col items-start gap-1.5">
+          <span className="text-[9px] uppercase tracking-[0.2em] font-bold text-white bg-black/40 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10">
+            {difficultyLabels[waterfall.difficulty][language]}
+          </span>
+          <InItinerariesTag productId={waterfall.id} className="text-[9px] uppercase tracking-[0.2em] font-bold text-white bg-[#C5A267]/70 backdrop-blur-md px-3 py-1.5 rounded-full" />
+        </div>
 
         <button
           onClick={toggleWishlist}

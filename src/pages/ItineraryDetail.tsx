@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { CatalogStatus } from "@/components/CatalogStatus";
 import { useState, useEffect, useMemo } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { trackItineraryView } from "@/lib/analytics";
 import Layout from "@/components/layout/Layout";
@@ -345,6 +345,15 @@ export default function ItineraryDetail() {
   const { data: allProducts = EMPTY_PRODUCTS } = allProductsQuery;
   const [heroImages, setHeroImages] = useState<string[]>([]);
   const [isReservationOpen, setIsReservationOpen] = useState(false);
+  // Decisão #44: "Solicitar reserva" vindo de Favoritos ou da página do atrativo abre o pedido direto.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("reservar") === "1") {
+      setIsReservationOpen(true);
+      const next = new URLSearchParams(searchParams); next.delete("reservar");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const mergedItineraries = useMemo(() => {
     // Se houver produtos no banco, eles são a fonte da verdade.
@@ -1089,6 +1098,13 @@ export default function ItineraryDetail() {
                                 <span className="text-xl font-black font-outfit uppercase tracking-tight text-[#2e2019]">
                                   {itemTitle}
                                 </span>
+                                {(() => {
+                                  // Decisão #44: coração preenchido nos atrativos que a pessoa favoritou.
+                                  const pid = item.catalog_item_id || item.product_id;
+                                  const prod = pid ? allProducts.find((p: any) => p.id === pid) : null;
+                                  const fav = !!prod && (isInWishlist(prod.id) || (!!prod.source_id && isInWishlist(prod.source_id)));
+                                  return fav ? <Heart className="inline-block ml-2 h-4 w-4 fill-rose-500 text-rose-500 align-[-2px]" aria-label="Nos seus favoritos" data-testid="favorited-attraction" /> : null;
+                                })()}
                                 {itemDesc && (
                                   <div className="mt-2 pl-4 py-2 pr-2 text-sm italic border-l-2 border-[#c4a97d] text-[#5c4a32] leading-relaxed">
                                     {itemDesc}

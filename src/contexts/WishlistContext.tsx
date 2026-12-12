@@ -3,6 +3,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { trackWishlistAdd, trackWishlistRemove } from "@/lib/analytics";
 import AuthModal from "@/components/auth/AuthModal";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { fetchPublicProducts } from "@/lib/publicProducts";
+import { buildReadyItineraries, itineraryCountByProduct, productKeys, type CatalogProduct } from "@/lib/itineraryRecommend";
 
 export type WishlistItemType = "waterfall" | "experience" | "accommodation" | "service" | "itinerary";
 
@@ -27,6 +33,35 @@ const WishlistContext = createContext<WishlistContextType | undefined>(undefined
 
 export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
+  const qc = useQueryClient();
+  const { language } = useLanguage();
+
+  // Decisão #44: o aviso ao favoritar diz em quantos roteiros Atmos o item está, com link.
+  const announceSaved = useCallback(async (item: WishlistItem) => {
+    if (item.type === "itinerary") {
+      toast({ title: language === "en" ? `${item.name} saved to your favorites` : language === "es" ? `${item.name} guardado en tus favoritos` : `${item.name} salvo nos seus favoritos` });
+      return;
+    }
+    let count = 0;
+    let productId = item.id;
+    try {
+      const products = (await qc.fetchQuery({ queryKey: ["public-products", undefined], queryFn: () => fetchPublicProducts(), staleTime: 5 * 60 * 1000 })) as unknown as CatalogProduct[];
+      const prod = products.find((p) => productKeys(p).includes(item.id));
+      if (prod) productId = prod.id;
+      count = itineraryCountByProduct(buildReadyItineraries(products)).get(productId) ?? 0;
+    } catch { /* sem catálogo: só a primeira parte do aviso */ }
+    const title = language === "en" ? `${item.name} saved to your favorites` : language === "es" ? `${item.name} guardado en tus favoritos` : `${item.name} salvo nos seus favoritos`;
+    if (count === 0) { toast({ title }); return; }
+    const description = language === "en" ? `It's in ${count} Atmos itinerar${count === 1 ? "y" : "ies"}` : language === "es" ? `Está en ${count} itinerario${count === 1 ? "" : "s"} Atmos` : `Está em ${count} roteiro${count === 1 ? "" : "s"} Atmos`;
+    toast({
+      title, description,
+      action: (
+        <ToastAction altText={language === "en" ? "See" : "Ver"} onClick={() => { window.location.assign(`/roteiros?com=${encodeURIComponent(productId)}`); }}>
+          {language === "en" ? "See" : "Ver"}
+        </ToastAction>
+      ),
+    });
+  }, [qc, language]);
   
   // Initialize state directly from localStorage to avoid one-frame empty state
   const [items, setItems] = useState<WishlistItem[]>(() => {
@@ -114,6 +149,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveItemToDB(itemToLink, user.id);
         return [...prev, itemToLink];
       });
+      void announceSaved(itemToLink);
     }
   }, [user, pendingItem]);
 
@@ -139,13 +175,15 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return;
     }
 
+    if (items.some((i) => i.id === item.id)) return;
     setItems((prev) => {
       if (prev.some((i) => i.id === item.id)) return prev;
       saveItemToDB(item, user.id);
       trackWishlistAdd(item.type, item.name);
       return [...prev, item];
     });
-  }, [user]);
+    void announceSaved(item);
+  }, [user, items, announceSaved]);
 
   const removeItem = useCallback((id: string) => {
     const item = items.find((i) => i.id === id);

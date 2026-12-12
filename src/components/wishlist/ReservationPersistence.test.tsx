@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { insert, from, rpc } = vi.hoisted(() => ({ insert: vi.fn(), from: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from, rpc } }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "fixture", email: "fixture@example.invalid", user_metadata: { full_name: "Fixture", phone: "11999999999" } } }) }));
+vi.mock("@/contexts/WishlistContext", () => ({ useWishlist: () => ({ items: [{ id: "fav-couros", type: "waterfall", name: "Couros", details: "" }] }) }));
 vi.mock("@/lib/analytics", () => ({ trackQuoteSubmit: vi.fn(), trackWhatsAppClick: vi.fn() }));
 vi.mock("framer-motion", () => ({
   AnimatePresence: ({ children }: any) => children,
@@ -73,7 +74,12 @@ describe.each(["itinerary", "wishlist"])("%s summary", kind => {
     expect(text).not.toMatch(/sinal/i);
     expect(text.trim().endsWith("Pedido nº ATM-0042")).toBe(true);
     expect(rpc).toHaveBeenCalledWith("quote_request_code", { p_id: insert.mock.calls[0][0].id });
-    if (kind === "itinerary") expect(text.startsWith("Olá! Gostaria de reservar o roteiro: Roteiro Jurássico — 2 Dias.")).toBe(true);
+    if (kind === "itinerary") {
+      expect(text.startsWith("Olá! Gostaria de reservar o roteiro: Roteiro Jurássico — 2 Dias.")).toBe(true);
+      // Decisão #44: o pedido de roteiro pronto leva os favoritos.
+      expect(text).toContain("*Meus favoritos*\n• Couros");
+      expect(insert.mock.calls[0][0].items.map((i: any) => i.id)).toEqual(["fixture-route", "fav-couros"]);
+    }
     else {
       expect(text.startsWith("Olá! Gostaria de solicitar um orçamento personalizado")).toBe(true);
       expect(text).toContain("*Cachoeiras*");

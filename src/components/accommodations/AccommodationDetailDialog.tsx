@@ -1,3 +1,4 @@
+import { ItinerariesWithProduct } from "@/components/favorites/ItinerariesWithProduct";
 import { useEffect } from "react";
 import { trackDetailView } from "@/lib/analytics";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -119,7 +120,6 @@ export default function AccommodationDetailDialog({
         details: `${accommodation.priceRange} — ${accRegionLabels[accommodation.region][language]}`,
         imageUrl: images[0],
       });
-      toast({ title: l.added });
     }
   };
 
@@ -332,6 +332,8 @@ export default function AccommodationDetailDialog({
         </section>
 
         {/* Photos Gallery (Pinterest/Cosmos Masonry) */}
+        <ItinerariesWithProduct productId={accommodation.id} name={accommodation.name} onNavigate={() => onOpenChange(false)} />
+
         <section className="max-w-[1600px] mx-auto px-6 mb-32">
           <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#1A261B]/30 mb-12 px-2">{l.gallery}</h2>
           <div className="columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-6 space-y-6">
