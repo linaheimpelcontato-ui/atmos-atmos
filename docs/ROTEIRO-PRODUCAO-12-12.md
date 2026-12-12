@@ -8,10 +8,10 @@ Você roda tudo no seu terminal, na pasta do projeto (`cd ~/Projects/atmos`). Se
 ## 0. Pegar a branch com tudo
 
 ```bash
-git fetch && git checkout feat/proposta-visual-a && git pull
+git fetch && git checkout feat/perfil-fichas && git pull
 ```
 
-Esta é a última branch da fila e contém as anteriores: `feat/carga-cadastro`, `feat/site-prioridade-1` e `feat/site-prioridade-2`. Por isso o passo 1 aplica as 9 migrations de uma vez: as 6 abaixo, as 2 da prioridade 2 (passo 5b) e a da proposta visual (passo 5c).
+Esta é a última branch da fila e contém as anteriores: `feat/carga-cadastro`, `feat/site-prioridade-1`, `feat/site-prioridade-2` e `feat/proposta-visual-a`. Por isso o passo 1 aplica as 10 migrations de uma vez: as 6 abaixo, as 2 da prioridade 2 (passo 5b), a da proposta visual (5c) e a das fichas (5d).
 
 ## 1. Banco: 6 migrations novas
 
@@ -21,7 +21,7 @@ Primeiro o ensaio, que não grava nada:
 supabase db push --dry-run
 ```
 
-Tem que listar só estas 9 (as 3 últimas estão nos passos 5b e 5c):
+Tem que listar só estas 10 (as 4 últimas estão nos passos 5b a 5d):
 
 - `20261212100000_guides_supplier_link`: guia ligado ao fornecedor.
 - `20261212110000_public_catalog_price_on_request`: "Sob consulta" chega ao site.
@@ -97,6 +97,14 @@ Mais 1 migration: `20261212180000_proposal_itinerary_texts`, com o itinerário d
 **Conferir:**
 - em Configurações aparecem os "Textos padrão da proposta";
 - no editor, cada dia mostra o "Itinerário do dia".
+
+## 5d. Perfil, fichas dos participantes (branch `feat/perfil-fichas`, empilhada na proposta visual)
+
+Mais 1 migration: `20261212190000_trip_participants`. Depois do merge da proposta visual, faça o merge do PR `feat/perfil-fichas` → `main`.
+
+**Conferir:**
+- o cliente de uma proposta assinada, logado com o mesmo e-mail do cadastro, vê "Minhas viagens" no perfil;
+- no editor dessa proposta aparece "Quem vai · fichas".
 
 ## 6. Conferir, só olhando
 
