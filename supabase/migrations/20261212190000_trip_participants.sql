@@ -4,7 +4,7 @@ BEGIN;
 
 CREATE TABLE public.trip_invites (
   proposal_id uuid PRIMARY KEY REFERENCES public.proposals(id) ON DELETE CASCADE,
-  invite_code text NOT NULL UNIQUE DEFAULT encode(gen_random_bytes(9), 'hex'),
+  invite_code text NOT NULL UNIQUE DEFAULT substr(replace(gen_random_uuid()::text, '-', ''), 1, 18),
   show_values boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
