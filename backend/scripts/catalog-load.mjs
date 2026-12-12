@@ -112,10 +112,36 @@ async function connect() {
   return { url, headers: { apikey: anon, Authorization: `Bearer ${token}` } };
 }
 function ask(q, hidden = false) {
+  if (hidden && process.stdin.isTTY) {
+    // Lê tecla a tecla sem eco (o truque com readline movia o cursor e limpava a tela).
+    return new Promise((resolve) => {
+      process.stdout.write(q);
+      const stdin = process.stdin;
+      let value = "";
+      stdin.setRawMode(true);
+      stdin.resume();
+      stdin.setEncoding("utf8");
+      const onData = (chunk) => {
+        for (const ch of chunk) {
+          if (ch === "\r" || ch === "\n" || ch === "\u0004") {
+            stdin.setRawMode(false);
+            stdin.pause();
+            stdin.off("data", onData);
+            process.stdout.write("\n");
+            resolve(value.trim());
+            return;
+          }
+          if (ch === "\u0003") { process.stdout.write("\n"); process.exit(130); }
+          if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
+          else value += ch;
+        }
+      };
+      stdin.on("data", onData);
+    });
+  }
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    if (hidden) rl._writeToOutput = (s) => { if (!s.startsWith(q)) return; rl.output.write(q); };
-    rl.question(q, (a) => { rl.close(); if (hidden) process.stdout.write("\n"); resolve(a.trim()); });
+    rl.question(q, (a) => { rl.close(); resolve(a.trim()); });
   });
 }
 let C;
