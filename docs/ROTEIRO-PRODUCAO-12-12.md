@@ -8,10 +8,10 @@ Você roda tudo no seu terminal, na pasta do projeto (`cd ~/Projects/atmos`). Se
 ## 0. Pegar a branch com tudo
 
 ```bash
-git fetch && git checkout feat/perfil-fichas && git pull
+git fetch && git checkout feat/perfil-pagamentos-dados && git pull
 ```
 
-Esta é a última branch da fila e contém as anteriores: `feat/carga-cadastro`, `feat/site-prioridade-1`, `feat/site-prioridade-2` e `feat/proposta-visual-a`. Por isso o passo 1 aplica as 10 migrations de uma vez: as 6 abaixo, as 2 da prioridade 2 (passo 5b), a da proposta visual (5c) e a das fichas (5d).
+Esta é a última branch da fila e contém as anteriores: `feat/carga-cadastro`, `feat/site-prioridade-1`, `feat/site-prioridade-2`, `feat/proposta-visual-a` e `feat/perfil-fichas`. Por isso o passo 1 aplica as 11 migrations de uma vez: as 6 abaixo, as 2 da prioridade 2 (passo 5b), a da proposta visual (5c), a das fichas (5d) e a dos pagamentos e Meus dados (5e).
 
 ## 1. Banco: 6 migrations novas
 
@@ -21,7 +21,7 @@ Primeiro o ensaio, que não grava nada:
 supabase db push --dry-run
 ```
 
-Tem que listar só estas 10 (as 4 últimas estão nos passos 5b a 5d):
+Tem que listar só estas 11 (as 5 últimas estão nos passos 5b a 5e):
 
 - `20261212100000_guides_supplier_link`: guia ligado ao fornecedor.
 - `20261212110000_public_catalog_price_on_request`: "Sob consulta" chega ao site.
@@ -105,6 +105,14 @@ Mais 1 migration: `20261212190000_trip_participants`. Depois do merge da propost
 **Conferir:**
 - o cliente de uma proposta assinada, logado com o mesmo e-mail do cadastro, vê "Minhas viagens" no perfil;
 - no editor dessa proposta aparece "Quem vai · fichas".
+
+## 5e. Perfil, pagamentos e Meus dados (branch `feat/perfil-pagamentos-dados`, empilhada nas fichas)
+
+Mais 1 migration: `20261212200000_profile_payments_details`. Depois do merge das fichas, faça o merge do PR `feat/perfil-pagamentos-dados` → `main`.
+
+**Conferir:**
+- o organizador vê as parcelas da viagem no perfil;
+- o botão Pagar mostra a chave Pix cadastrada em Financeiro → Configurações → Cobrança.
 
 ## 6. Conferir, só olhando
 

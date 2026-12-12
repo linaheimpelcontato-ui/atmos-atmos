@@ -11,10 +11,11 @@ Tudo foi desenvolvido e testado no ambiente de teste. **Nada foi gravado em prod
 | 3 | `feat/site-prioridade-2` | Publicar proposta no editor (status Em negociação) com atalho de WhatsApp, registro de quando o cliente abriu a proposta, Roteiros em abas (turistas / grupos) com preço por faixa e mostrar/esconder preço, Grupos com o formulário no topo e SEO de DMC. |
 | 4 | `feat/proposta-visual-a` | Itinerário do dia editável (horário + texto, sugerido pelos itens, café da manhã, arrastar) no editor e na página da proposta. Textos padrão em Configurações, trocáveis por proposta. |
 | 5 | `feat/perfil-fichas` | Perfil → Minhas viagens. "Quem vai com você": convite por link, vagas, ficha de cada participante (seguro Roca, restrições, emergência), preenchimento pelo organizador e privacidade. No editor, a lista para a equipe com Excel para a seguradora e o resumo das restrições. Prazo das fichas em Configurações. |
+| 6 | `feat/perfil-pagamentos-dados` | Pagamentos da viagem no perfil (lidos das contas a receber, com a chave Pix), Meus dados ampliado (restrições, emergência, como ser avisado) preenchendo a ficha, pedido de exclusão da conta. |
 
 O passo a passo de produção está em `docs/ROTEIRO-PRODUCAO-12-12.md`, na ordem:
 
-1. 10 migrations;
+1. 11 migrations;
 2. publicar a `finance-api`;
 3. carga das Partes 3–4 (ensaio → `--apply` → ensaio);
 4. Redirect URLs no Supabase;
@@ -26,7 +27,8 @@ Para abrir os PRs, cada link do GitHub mostra "Compare & pull request":
 - 2 com base em 1;
 - 3 com base em 2;
 - 4 com base em 3;
-- 5 com base em 4.
+- 5 com base em 4;
+- 6 com base em 5.
 
 O GitHub muda a base sozinho a cada merge.
 
@@ -49,8 +51,6 @@ O GitHub muda a base sozinho a cada merge.
 
 1. **Proposta visual, parte B:** a página nos 8 blocos do PDF e os cards de Incluso.
 2. **Perfil do usuário, próximas partes:**
-   - pagamentos no perfil (vêm das contas a receber);
-   - Meus dados ampliado;
    - Depois da viagem (galeria, passaporte, avaliação, indicação).
 3. **Prioridade 4 do doc de Alterações:**
    - calendário de viagens confirmadas;
