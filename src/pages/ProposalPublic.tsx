@@ -291,6 +291,8 @@ export default function ProposalPublic() {
   const [products, setProducts] = useState<Product[]>([]);
   const [dayObservations, setDayObservations] = useState<Record<number, string>>({});
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
+  // Decisão #36: itinerário editável por dia e textos padrão da proposta.
+  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string> } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -411,6 +413,7 @@ export default function ProposalPublic() {
 
       setProposal(finalProp);
       proposalIdRef.current = finalProp.id;
+      if (token) void (supabase as any).rpc("get_public_proposal_extras", { p_token: token }).then(({ data }: any) => { if (request.isCurrent() && data) setExtras(data); }, () => {});
       // Decisão #34: registra que o cliente abriu a proposta (a equipe não conta; o servidor ignora admin).
       if (finalProp.published_at && token) void (supabase as any).rpc("mark_proposal_opened", { p_token: token }).then(() => {}, () => {});
 
@@ -939,7 +942,26 @@ export default function ProposalPublic() {
   );
 
   const lang = proposal.language || "pt";
-  const t = labels[lang] || labels.pt;
+  // Textos padrão da proposta (decisão #36): em português, a troca feita no admin vale para esta proposta.
+  const baseLabels: typeof labels.pt = labels[lang] || labels.pt;
+  const tx: Record<string, string> = lang === "pt" && extras?.texts ? extras.texts : {};
+  const t: typeof labels.pt = {
+    ...baseLabels,
+    ...(tx.opening_phrase ? { inspirational: tx.opening_phrase } : {}),
+    ...(tx.curation_top ? { brandTitle: tx.curation_top } : {}),
+    ...(tx.curation_main ? { brandText1: tx.curation_main } : {}),
+    ...(tx.curation_support ? { brandText2: tx.curation_support } : {}),
+    ...(tx.not_included ? { notIncludedText: tx.not_included } : {}),
+    ...(tx.contract_text ? { contractText: tx.contract_text } : {}),
+  };
+  // Itinerário do dia: linhas gravadas; dia nunca editado mostra uma linha por item do dia (sem guia).
+  const itineraryFor = (dayNum: number, dayItemsSorted: { category: string; item_name?: string | null }[]) => {
+    if (extras?.edited_days?.includes(dayNum)) return extras.itinerary.filter(l => l.day_number === dayNum);
+    const seen = new Set<string>();
+    return dayItemsSorted
+      .filter(i => (i.item_name || "").trim() && i.category !== "Guia ATMOS" && !seen.has(i.item_name!.trim()) && seen.add(i.item_name!.trim()))
+      .map(i => ({ day_number: dayNum, time: null as string | null, text: i.item_name!.trim() }));
+  };
   const currency = lang === "en" ? "USD" : "BRL";
   const fmt = (v: number) => v.toLocaleString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR", { style: "currency", currency });
   const atmos = proposal.atmos_service;
@@ -1552,6 +1574,22 @@ export default function ProposalPublic() {
                     </div>
                   )}
 
+                  {/* Itinerário do dia (decisão #36): desktop horário à esquerda; mobile horário pequeno em cima. */}
+                  {(() => {
+                    const lines = itineraryFor(dayNum, dayItemsSorted);
+                    if (!lines.length) return null;
+                    return (
+                      <ol className="mb-10 space-y-3" data-day-itinerary={dayNum}>
+                        {lines.map((l, i) => (
+                          <li key={i} className="flex flex-col md:flex-row md:gap-6 border-b border-[#e4dbcc]/60 pb-3">
+                            <span className="md:w-20 shrink-0 text-[10px] md:text-sm font-black md:font-bold tracking-widest md:tracking-normal text-[#c4a97d] tabular-nums">{l.time || ""}</span>
+                            <span className="text-[#2e2019] text-base font-light">{l.text}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    );
+                  })()}
+
                   {/* Day Items List */}
                   {(() => {
                     const visibleItems = dayItemsSorted.filter(i => {
@@ -1706,7 +1744,7 @@ export default function ProposalPublic() {
                       <div className="w-12 h-[2px] bg-[#c4a97d] mb-8 group-hover:w-24 transition-all duration-500" />
                       <p className="text-lg leading-relaxed font-light italic max-w-xl" style={{ color: "#5c4a32" }}>
                         {lang === "pt" 
-                          ? "Um refúgio de paz e sofisticação, escolhido a dedo para que seu descanso seja tão extraordinário quanto suas aventuras na Chapada."
+                          ? (tx.stay_phrase || "Um refúgio de paz e sofisticação, escolhido a dedo para que seu descanso seja tão extraordinário quanto suas aventuras na Chapada.")
                           : "A haven of peace and sophistication, handpicked to ensure your rest is as extraordinary as your adventures in Chapada."}
                       </p>
                     </div>

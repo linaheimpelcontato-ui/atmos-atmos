@@ -1,6 +1,8 @@
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
 import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
+import ItineraryLinesEditor, { lineOf, type ItineraryLine } from "@/components/admin/proposals/ItineraryLinesEditor";
+import { useProposalTextDefaults } from "@/components/admin/settings/ProposalTextsCard";
 import { EMPTY_COMPOSITION, audienceLabels, compositionFilled, compositionFrom, compositionPayload, compositionTotal, missingAudiences, splitByAudience, type GroupComposition } from "@/lib/groupComposition";
 import { dayVehicleLabels, guideCost, guideSale, usesGuide4x4, waterfallGuideLimit, waterfallRequires4x4, type DayVehicle, type GuideTariff } from "@/lib/guideTariffs";
 import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPaymentFees, type FeePayer, type PaymentMethodRates, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
@@ -463,6 +465,13 @@ export default function ProposalFormDialog({
   // Decisão #34: publicar pelo editor e atalho de WhatsApp com o link.
   const [publishedAt, setPublishedAt] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  // Decisão #36: itinerário editável por dia (só os dias que a ATMOS editou; os outros mostram as linhas sugeridas).
+  const [itineraryLines, setItineraryLines] = useState<Record<number, ItineraryLine[]>>({});
+  const [itineraryDirty, setItineraryDirty] = useState(false);
+  // Decisão #36: textos da proposta (vazio = usa o padrão de Configurações).
+  const { data: textDefaults = [] } = useProposalTextDefaults();
+  const [proposalTexts, setProposalTexts] = useState<Record<string, string>>({});
+  const [textsDirty, setTextsDirty] = useState(false);
   const { data: proposalOpen } = useQuery<{ first_opened_at: string; last_opened_at: string; open_count: number } | null>({
     queryKey: ["proposal-open", proposalId],
     enabled: !!proposalId,
@@ -777,7 +786,7 @@ export default function ProposalFormDialog({
       setCategories(DEFAULT_CATEGORIES);
       setGrid([]); setDayVehicleType({});
       setPartnerCommission(0);
-      setLanguage("pt"); setShareToken(null); setSavedSlug(null); setCopied(false);
+      setLanguage("pt"); setShareToken(null); setSavedSlug(null); setCopied(false); setItineraryLines({}); setItineraryDirty(false); setPublishedAt(null); setProposalTexts({}); setTextsDirty(false);
       setCostItems([]);
       setAtmosService({ price_per_person_day: 0, description: "", internal_costs: [] });
       setDayDescriptions({});
@@ -909,6 +918,21 @@ export default function ProposalFormDialog({
       const { data: costsData } = await db.from("proposal_costs").select("*").eq("proposal_id", proposalId);
       if (costsData && costsData.length > 0) {
         setCostItems(costsData.map((c: any) => ({ id: c.id, description: c.description, amount: Number(c.amount), days: 1, unit_amount: Number(c.amount), account_id: c.account_id, supplier_id: c.supplier_id || null })));
+      }
+      // Itinerário do dia (decisão #36)
+      {
+        const [{ data: itLines }, { data: itDays }] = await Promise.all([
+          db.from("proposal_itinerary_lines").select("day_number, position, time_label, text, item_id").eq("proposal_id", proposalId).order("day_number").order("position"),
+          db.from("proposal_itinerary_days").select("day_number").eq("proposal_id", proposalId),
+        ]);
+        const map: Record<number, ItineraryLine[]> = {};
+        (itDays || []).forEach((d: any) => { map[d.day_number] = []; });
+        (itLines || []).forEach((l: any) => { (map[l.day_number] ||= []).push(lineOf(l.text, l.item_id ?? null, l.time_label ?? "")); });
+        setItineraryLines(map);
+        setItineraryDirty(false);
+        const { data: texts } = await db.from("proposal_texts").select("key, text").eq("proposal_id", proposalId);
+        setProposalTexts(Object.fromEntries((texts || []).map((x: any) => [x.key, x.text])));
+        setTextsDirty(false);
       }
       // Load day descriptions
       const { data: dayDescs } = await db.from("proposal_days").select("day_number, description").eq("proposal_id", proposalId);
@@ -1735,6 +1759,29 @@ export default function ProposalFormDialog({
         const { error } = await db.from("proposals").update(lifecycle).eq("id", savedProposalId);
         if (error) throw new Error(`Proposta salva, mas o status/contrato/pagamento não foi gravado: ${error.message}`);
       }
+      // Itinerário do dia (decisão #36): grava só os dias editados; linhas de item novo ficam sem ligação (item ainda sem id).
+      if (savedProposalId && itineraryDirty) {
+        const editedDays = Object.keys(itineraryLines).map(Number).filter(d => d >= 1 && d <= numDays);
+        const rows = editedDays.flatMap(d => (itineraryLines[d] || [])
+          .filter(l => l.text.trim())
+          .map((l, position) => ({ proposal_id: savedProposalId, day_number: d, position, time_label: l.time.trim() || null, text: l.text.trim(), item_id: l.item_id })));
+        const itErr = (r: { error: any }) => { if (r.error) throw new Error(`Proposta salva, mas o itinerário não foi gravado: ${r.error.message}`); };
+        itErr(await db.from("proposal_itinerary_lines").delete().eq("proposal_id", savedProposalId));
+        itErr(await db.from("proposal_itinerary_days").delete().eq("proposal_id", savedProposalId));
+        if (editedDays.length) itErr(await db.from("proposal_itinerary_days").insert(editedDays.map(d => ({ proposal_id: savedProposalId, day_number: d }))));
+        if (rows.length) itErr(await db.from("proposal_itinerary_lines").insert(rows));
+      }
+      if (savedProposalId && textsDirty) {
+        const overrides = textDefaults
+          .map(d => ({ key: d.key, text: (proposalTexts[d.key] ?? "").trim() }))
+          .filter(x => x.text && x.text !== textDefaults.find(d => d.key === x.key)?.text);
+        const { error: delErr } = await db.from("proposal_texts").delete().eq("proposal_id", savedProposalId);
+        if (delErr) throw new Error(`Proposta salva, mas os textos não foram gravados: ${delErr.message}`);
+        if (overrides.length) {
+          const { error: insErr } = await db.from("proposal_texts").insert(overrides.map(o => ({ proposal_id: savedProposalId, ...o })));
+          if (insErr) throw new Error(`Proposta salva, mas os textos não foram gravados: ${insErr.message}`);
+        }
+      }
       if (data?.legacy_commissions) toast({ title: "Comissões históricas preservadas", description: "Recebíveis antigos sem vínculo de origem exigem conciliação manual. Nenhum foi apagado, recriado ou alterado." });
       // Contrato marcado como assinado agora → abre o resumo para o financeiro (§5.1, decisão #13).
       const newlySigned = lifecycle.contract_status === "signed" && before.contract !== "signed";
@@ -1898,6 +1945,13 @@ export default function ProposalFormDialog({
     return [...new Set(alerts)];
   };
 
+  // Linhas sugeridas do itinerário: uma por item do dia (sem guia), com o nome do catálogo (PDF "Proposta visual").
+  const suggestedItinerary = (dayNum: number): ItineraryLine[] => grid
+    .filter(c => c.day_number === dayNum && c.category !== "Guia ATMOS" && isFilledLine(c) && (c.item_name || "").trim())
+    .sort((a, b) => a.item_index - b.item_index)
+    .filter((c, i, arr) => arr.findIndex(x => (x.catalog_item_id && x.catalog_item_id === c.catalog_item_id) || x.item_name === c.item_name) === i)
+    .map(c => ({ key: `sug-${c._uid}`, time: "", text: c.item_name.trim(), item_id: c.id ?? null }));
+
   const renderDayCard = (dayNum: number) => {
     const isOpen = openDays[dayNum] ?? true;
     const dayTotal = dayTotals[dayNum] || 0;
@@ -2028,6 +2082,13 @@ export default function ProposalFormDialog({
                 rows={2}
                 value={dayDescriptions[dayNum] || ""}
                 onChange={(e) => setDayDescriptions(prev => ({ ...prev, [dayNum]: e.target.value }))}
+              />
+
+              <ItineraryLinesEditor
+                dayNumber={dayNum}
+                lines={itineraryLines[dayNum] ?? null}
+                suggested={suggestedItinerary(dayNum)}
+                onChange={(next) => { setItineraryLines(prev => ({ ...prev, [dayNum]: next })); setItineraryDirty(true); setIsDirty(true); }}
               />
 
               {dayItems.length > 0 && (
@@ -3173,6 +3234,25 @@ export default function ProposalFormDialog({
               </div>
             );
           })()}
+
+          {/* Textos da proposta (decisão #36): vazio = texto padrão de Configurações; a troca vale só para esta proposta. */}
+          {textDefaults.length > 0 && (
+            <details className="bg-white p-5 rounded-[2rem] shadow-sm border border-black/[0.04]">
+              <summary className="cursor-pointer text-xs font-black text-foreground/80 uppercase tracking-widest">
+                Textos da proposta{Object.values(proposalTexts).some(v => v?.trim()) ? " (com textos próprios)" : " (padrão)"}
+              </summary>
+              <div className="mt-4 space-y-3">
+                {textDefaults.map(d => (
+                  <label key={d.key} className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground">{d.label}</span>
+                    <Textarea rows={2} className="text-sm" placeholder={d.text} value={proposalTexts[d.key] ?? ""}
+                      onChange={(e) => { setProposalTexts(prev => ({ ...prev, [d.key]: e.target.value })); setTextsDirty(true); setIsDirty(true); }} />
+                  </label>
+                ))}
+                <p className="text-[10px] text-muted-foreground">Deixe em branco para usar o texto padrão (mostrado em cinza).</p>
+              </div>
+            </details>
+          )}
 
           {/* ── Section 2: Configuração do Roteiro ─────────────── */}
           <div className="space-y-4 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-black/[0.04]">
