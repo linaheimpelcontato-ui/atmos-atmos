@@ -357,6 +357,18 @@ export function ProductVariationsTab({
                           </select>
                         </label>
                       )}
+                      <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                        Grupo mínimo
+                        <input
+                          type="number"
+                          min={0}
+                          aria-label="Grupo mínimo"
+                          placeholder="sem mínimo"
+                          value={v.minGroup ?? ""}
+                          onChange={(e) => updateVariation(v.id, { minGroup: e.target.value ? Math.max(0, parseInt(e.target.value, 10) || 0) || null : null })}
+                          className="h-6 w-20 rounded border border-input bg-transparent px-1 text-[10px]"
+                        />
+                      </label>
 
                       {v.media && v.media.length > 0 && info && (
                         <div className="flex flex-wrap gap-1.5 pt-1">
@@ -390,7 +402,11 @@ export function ProductVariationsTab({
                       <Input 
                         type="number"
                         value={v.cost_price}
-                        onChange={(e) => updateVariation(v.id, { cost_price: parseFloat(e.target.value) || 0 })}
+                        onChange={(e) => {
+                          const cost = parseFloat(e.target.value) || 0;
+                          // Regra 7: ingresso de cachoeira sem margem — venda acompanha o custo (continua editável).
+                          updateVariation(v.id, product.type === "waterfall" ? { cost_price: cost, unit_price: cost } : { cost_price: cost });
+                        }}
                         className="h-10 pl-8 text-xs font-mono bg-muted/30 border-none focus:bg-white shadow-inner"
                       />
                     </div>

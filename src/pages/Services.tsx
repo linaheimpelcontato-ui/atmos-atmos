@@ -73,7 +73,8 @@ const Services = () => {
           en: (staticEntry ? staticEntry.description.en : dbProduct.description || ""),
           es: (staticEntry ? staticEntry.description.es : dbProduct.description || ""),
         },
-        price: dbProduct.unit_price ? `R$ ${dbProduct.unit_price}` : (staticEntry ? staticEntry.price : undefined),
+        // Regra 26 (decisão #31): produto marcado "sob consulta" mostra isso no lugar do preço.
+        price: dbVars.priceOnRequest === "sim" ? "Sob consulta" : dbProduct.unit_price ? `R$ ${dbProduct.unit_price}` : (staticEntry ? staticEntry.price : undefined),
         imageKey: staticEntry ? staticEntry.imageKey : (dbVars.imageKey || dbProduct.source_id || dbProduct.id),
         storageId: dbVars.storage_id || (staticEntry ? staticEntry.id : dbProduct.id),
         tiers: dbVars.tiers || (staticEntry ? staticEntry.tiers : undefined),

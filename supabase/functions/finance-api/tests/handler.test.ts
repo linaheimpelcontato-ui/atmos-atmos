@@ -148,6 +148,21 @@ Deno.test("conflicts preserve codes and redact database details", async () => {
   assert(!text.includes("constraint") && !text.includes("sqlstate"));
 });
 
+Deno.test("validation errors say which field to review, in Portuguese", async () => {
+  const handler = createHandler({
+    ...options,
+    fetch: async (input) =>
+      String(input).endsWith("/user")
+        ? Response.json({ id: "fixture-user" })
+        : Response.json({ error: { code: "INVALID_REQUEST", sqlstate: "22023", detail: "reason required", retryable: false } }),
+  });
+  const response = await handler(request("/transactions", "POST", { amount: "1.00" }, { "idempotency-key": "fixture-invalid-01" }));
+  const body = await response.json();
+  assert(response.status === 400 || response.status === 422, String(response.status));
+  assert(body.error.message === "Revise os campos enviados: motivo obrigatório.", body.error.message);
+  assert(!JSON.stringify(body).includes("sqlstate") && !JSON.stringify(body).includes("reason required"));
+});
+
 Deno.test("pagination and explicit report basis are forwarded as typed params", async () => {
   const handler = createHandler({
     ...options,
@@ -441,6 +456,7 @@ Deno.test("documents, document status and pendency routes map to their actions",
     [`/documents/${id}`, "PATCH", { expected_version: 1, number: "12" }],
     [`/documents/${id}/delete`, "POST", { expected_version: 1 }],
     [`/transactions/${id}/document-status`, "POST", { expected_version: 1, status: "conferido" }],
+    [`/transactions/${id}/supplier`, "POST", { expected_version: 1, supplier_id: id }],
     ["/document-statuses", "POST", { label: "Aguardando contador" }],
     ["/document-statuses/validar_iss", "PATCH", { expected_version: 1, label: "Validar ISS retido" }],
     ["/pendencies", "POST", { item: "NFC-e sem CNPJ", kind: "documento_fiscal" }],
@@ -457,7 +473,7 @@ Deno.test("documents, document status and pendency routes map to their actions",
   }
   assert(
     seen.join(",") ===
-      `documents:${id},document.statuses:,pendencies:abertas,document.save:,document.save:${id},document.delete:${id},transaction.document_status:${id},document_status.save:,document_status.save:validar_iss,pendency.save:,pendency.save:${id},pendency.resolve:${id},pendency.delete:${id}`,
+      `documents:${id},document.statuses:,pendencies:abertas,document.save:,document.save:${id},document.delete:${id},transaction.document_status:${id},transaction.supplier:${id},document_status.save:,document_status.save:validar_iss,pendency.save:,pendency.save:${id},pendency.resolve:${id},pendency.delete:${id}`,
     seen.join(","),
   );
 });

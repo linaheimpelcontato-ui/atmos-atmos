@@ -57,6 +57,7 @@ type Guide = {
   languages: string[];
   is_kalunga: boolean;
   has_cadastur: boolean;
+  supplier_id: string | null;
   created_at: string;
 };
 
@@ -82,6 +83,7 @@ const emptyForm = {
   has_cadastur: false,
   is_active: true,
   notes: "",
+  supplier_id: "",
 };
 
 const ALL_COLUMNS: ColumnInfo[] = [
@@ -139,6 +141,16 @@ export default function AdminGuides() {
       const { data, error } = await supabase.from("guides").select("*").order("name");
       if (error) throw error;
       return data as unknown as Guide[];
+    },
+  });
+
+  // Decisão #30: o guia fica ligado ao seu cadastro em Fornecedores (dados fiscais e bancários).
+  const { data: supplierOptions = [] } = useQuery({
+    queryKey: ["guide-supplier-options"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("suppliers").select("id, name").order("name");
+      if (error) throw error;
+      return (data ?? []) as { id: string; name: string }[];
     },
   });
 
@@ -236,6 +248,7 @@ export default function AdminGuides() {
         has_cadastur: g.has_cadastur,
         is_active: g.is_active,
         notes: g.notes || null,
+        supplier_id: g.supplier_id || null,
       };
       if (g.id) {
         const { error } = await supabase.from("guides").update(payload).eq("id", g.id);
@@ -276,6 +289,7 @@ export default function AdminGuides() {
       languages: g.languages || [],
       specialties: (g.specialties || []).join(", "), is_kalunga: g.is_kalunga,
       has_cadastur: g.has_cadastur, is_active: g.is_active, notes: g.notes || "",
+      supplier_id: g.supplier_id || "",
     });
     setDialogOpen(true);
   };
@@ -612,6 +626,19 @@ export default function AdminGuides() {
                     <Instagram className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/40" />
                     <Input id="guide-instagram" value={form.instagram} onChange={e => setForm({ ...form, instagram: e.target.value })} className="h-12 admin-field bg-white rounded-2xl pl-11" />
                   </div>
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="guide-supplier" className="text-[10px] font-black uppercase tracking-widest text-foreground/70 ml-1">Fornecedor (dados fiscais e bancários)</Label>
+                  <Select value={form.supplier_id || "none"} onValueChange={v => setForm({ ...form, supplier_id: v === "none" ? "" : v })}>
+                    <SelectTrigger id="guide-supplier" className="h-12 admin-field bg-white rounded-2xl font-bold">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl border-none shadow-xl max-h-72">
+                      <SelectItem value="none">Sem fornecedor ligado</SelectItem>
+                      {supplierOptions.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[10px] text-muted-foreground ml-1">A conta a pagar do guia na proposta usa este fornecedor.</p>
                 </div>
               </div>
             </div>

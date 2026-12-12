@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
+import { submitQuoteRequest, orderLine } from "@/lib/quoteRequest";
 import { useAuth } from "@/contexts/AuthContext";
 import { motion, AnimatePresence } from "framer-motion";
 import { trackQuoteSubmit, trackWhatsAppClick } from "@/lib/analytics";
@@ -67,21 +68,16 @@ const txt = (lang: Language, pt: string, en: string, esStr: string) =>
 const dateLocale = (lang: Language) =>
   lang === "en" ? enUS : lang === "es" ? es : ptBR;
 
-const signalIntent = (lang: Language) => txt(
-  lang,
-  "\n\n*Estou ciente do sinal de compromisso (R$ 1.500) para garantir a exclusividade da curadoria e agendamento.*",
-  "\n\n*I am aware of the commitment deposit (R$ 1,500) to ensure curation exclusivity and scheduling.*",
-  "\n\n*Soy consciente de la señal de compromiso (R$ 1.500) para garantizar la exclusividad de la curaduría y programación.*"
-);
-
 function buildWhatsAppMessage(
   itinerary: any,
   answers: ReservationAnswers,
-  lang: Language
+  lang: Language,
+  orderCode: string | null = null
 ) {
   const greeting = txt(
     lang,
-    `Olá! Gostaria de solicitar reserva para o roteiro: *${itinerary.name.pt}* (${itinerary.duration} dias). Seguem minhas informações:`,
+    // Decisão #33: o bot procura "Gostaria de reservar o roteiro" (modelo do doc de 26/11).
+    `Olá! Gostaria de reservar o roteiro: ${itinerary.name.pt}. Seguem minhas informações:`,
     `Hello! I'd like to request a reservation for the itinerary: *${itinerary.name.pt}* (${itinerary.duration} days). Here are my details:`,
     `¡Hola! Me gustaría solicitar una reserva para el itinerario: *${itinerary.name.pt}* (${itinerary.duration} días). Aquí mis datos:`
   );
@@ -101,25 +97,24 @@ function buildWhatsAppMessage(
       answerLines.push(`• ${txt(lang, "Data de início", "Start date", "Fecha de inicio")}: ${startFormatted}`);
     }
   }
-  answerLines.push(`• ${txt(lang, "Roteiro Selecionado", "Selected Itinerary", "Itinerario Seleccionado")}: ${itinerary.name.pt} (${itinerary.duration} dias)`);
   if (answers.groupSize) answerLines.push(`• ${txt(lang, "Pessoas no grupo", "People in group", "Personas en el grupo")}: ${answers.groupSize}`);
   if (answers.children) answerLines.push(`• ${txt(lang, "Crianças", "Children", "Niños")}: ${answers.children}`);
   if (answers.mobility) answerLines.push(`• ${txt(lang, "Mobilidade", "Mobility", "Movilidad")}: ${answers.mobility}${answers.mobilityDetails ? ` (${answers.mobilityDetails})` : ""}`);
   if (answers.transport) answerLines.push(`• ${txt(lang, "Transporte", "Transport", "Transporte")}: ${answers.transport}`);
   if (answers.hasAccommodation) answerLines.push(`• ${txt(lang, "Hospedagem reservada", "Accommodation booked", "Hospedaje reservado")}: ${answers.hasAccommodation}${answers.accommodationLocation ? ` (${answers.accommodationLocation})` : ""}`);
-  if (answers.notes) answerLines.push(`• ${txt(lang, "Observações", "Notes", "Observaciones")}: ${answers.notes}`);
 
   const answersBlock = `*${txt(lang, "Minhas informações", "My details", "Mis datos")}*\n${answerLines.join("\n")}`;
+  const notesBlock = answers.notes ? `*${txt(lang, "Observações", "Notes", "Observaciones")}*\n${answers.notes}` : "";
 
-  const closing = txt(lang, "Aguardo retorno para prosseguirmos com a reserva. Obrigado(a)!", "Looking forward to booking. Thanks!", "Espero su respuesta para proceder con la reserva. ¡Gracias!");
-  return [greeting, answersBlock, closing, signalIntent(lang)].filter(Boolean).join("\n\n");
+  const closing = txt(lang, "Aguardo retorno. Obrigado(a)!", "Looking forward to hearing from you. Thanks!", "Espero su respuesta. ¡Gracias!");
+  return [greeting, answersBlock, notesBlock, [closing, orderLine(orderCode, lang)].filter(Boolean).join("\n")].filter(Boolean).join("\n\n");
 }
 
 interface QuestionDef {
   id: keyof ReservationAnswers;
   question: Record<Language, string>;
   subtitle?: Record<Language, string>;
-  type: "radio" | "date" | "daterange" | "number" | "text" | "textarea" | "radio-described";
+  type: "radio" | "date" | "daterange" | "number" | "text" | "textarea" | "radio-described" | "contact";
   options?: Record<Language, string[]>;
   describedOptions?: Record<Language, { label: string; description?: string }[]>;
   conditional?: (answers: ReservationAnswers) => boolean;
@@ -287,46 +282,19 @@ const questions: QuestionDef[] = [
     conditional: (a) => a.hasAccommodation === "Sim" || a.hasAccommodation === "Yes" || a.hasAccommodation === "Sí",
   },
   {
+    // Decisão #33: nome, e-mail e WhatsApp num passo só ("Seus dados"), pré-preenchidos do login.
     id: "name",
     question: {
-      pt: "Como podemos te chamar?",
-      en: "What should we call you?",
-      es: "¿Cómo te podemos llamar?",
+      pt: "Seus dados",
+      en: "Your details",
+      es: "Tus datos",
     },
-    type: "text",
-    placeholder: {
-      pt: "Seu nome completo",
-      en: "Your full name",
-      es: "Tu nombre completo",
+    subtitle: {
+      pt: "Confira e edite se precisar.",
+      en: "Check and edit if needed.",
+      es: "Revisa y edita si es necesario.",
     },
-  },
-  {
-    id: "email",
-    question: {
-      pt: "Qual o seu melhor e-mail?",
-      en: "What is your best email?",
-      es: "¿Cuál es tu mejor correo electrónico?",
-    },
-    type: "text",
-    placeholder: {
-      pt: "exemplo@email.com",
-      en: "example@email.com",
-      es: "ejemplo@correo.com",
-    },
-  },
-  {
-    id: "phone",
-    question: {
-      pt: "Qual o seu WhatsApp para contato?",
-      en: "What is your WhatsApp number?",
-      es: "¿Cuál es tu WhatsApp de contacto?",
-    },
-    type: "text",
-    placeholder: {
-      pt: "Ex: (11) 99999-9999",
-      en: "E.g.: +1 (555) 123-4567",
-      es: "Ej: +34 600 000 000",
-    },
+    type: "contact",
   },
   {
     id: "notes",
@@ -346,6 +314,8 @@ const questions: QuestionDef[] = [
 
 export default function ItineraryReservationForm({ itinerary, language, onClose }: Props) {
   const { user } = useAuth();
+  // Decisão #33: o mesmo id em cada nova tentativa de envio (o pedido não duplica).
+  const [requestId] = useState(() => crypto.randomUUID());
   const [answers, setAnswers] = useState<ReservationAnswers>(emptyAnswers(user));
   const [unsureFields, setUnsureFields] = useState<Set<string>>(new Set());
   const [currentStep, setCurrentStep] = useState(0);
@@ -369,6 +339,7 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
     if (current.id === "notes" || current.id === "mobilityDetails") return true;
     if (current.type === "date") return !!val;
     if (current.type === "daterange") return !!answers.startDate && !!answers.endDate;
+    if (current.type === "contact") return !!answers.name?.trim() && /.+@.+\..+/.test(answers.email?.trim() ?? "") && (answers.phone?.replace(/\D/g, "").length ?? 0) >= 10;
     if (typeof val === "string") return val.trim().length > 0;
     return !!val;
   };
@@ -416,6 +387,7 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
   const handleOnboardingConfirm = async () => {
     setSubmitError(null);
     setIsSubmitting(true);
+    let orderCode: string | null = null;
     try {
       const normalizedEmail = answers.email.toLowerCase();
       const quoteData = {
@@ -434,9 +406,7 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
         language,
       };
 
-      const { error } = await supabase.from("quote_requests").insert(quoteData as any);
-
-      if (error) throw error;
+      ({ orderCode } = await submitQuoteRequest(quoteData, requestId));
       // The quote trigger creates the CRM lead internally. Clients never read
       // CRM tags/notes or attempt to overwrite them after the request.
     } catch (e) {
@@ -449,7 +419,7 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
       return;
     }
 
-    const message = buildWhatsAppMessage(itinerary, answers, language);
+    const message = buildWhatsAppMessage(itinerary, answers, language, orderCode);
     const encoded = encodeURIComponent(message);
     trackQuoteSubmit(1);
     trackWhatsAppClick("reservation_direct");
@@ -588,6 +558,7 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
                         onSelect={setDateRange}
                         disabled={(date) => date < new Date()}
                         numberOfMonths={2}
+                        locale={dateLocale(language)}
                         className="p-3"
                       />
                     </PopoverContent>
@@ -609,6 +580,26 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
               )}
 
               {/* Generic text input */}
+              {current.type === "contact" && (
+                <div className="space-y-4 w-full">
+                  {([
+                    ["name", { pt: "Nome completo", en: "Full name", es: "Nombre completo" }, "text"],
+                    ["email", { pt: "E-mail", en: "Email", es: "Correo electrónico" }, "email"],
+                    ["phone", { pt: "WhatsApp (com DDD)", en: "WhatsApp (with area code)", es: "WhatsApp (con código de área)" }, "tel"],
+                  ] as const).map(([key, label, kind]) => (
+                    <label key={key} className="block space-y-1.5">
+                      <span className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#2e2019]/60">{label[language]}</span>
+                      <Input
+                        type={kind}
+                        value={(answers[key] as string) || ""}
+                        onChange={(e) => setAnswers((prev) => ({ ...prev, [key]: e.target.value }))}
+                        className="h-12 text-base font-light border-[#2e2019]/10 rounded-none px-5 bg-[#fcfaf7] focus-visible:ring-[#c4a97d]"
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+
               {current.type === "text" && (
                 <div className="space-y-3 w-full">
                   <Input
@@ -712,16 +703,6 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-widest text-[#2e2019] mb-1">Confirmação de Disponibilidade</h4>
                   <p className="text-[11px] text-[#2e2019]/60">Analisamos seu grupo e confirmamos a agenda de nossos guias credenciados.</p>
-                </div>
-              </div>
-
-              <div className="flex gap-4 p-4 border border-[#c4a97d]/30 bg-[#c4a97d]/5">
-                <div className="w-8 h-8 rounded-none bg-[#c4a97d]/20 flex items-center justify-center shrink-0">
-                  <Wallet className="w-4 h-4 text-[#c4a97d]" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-widest text-[#2e2019] mb-1">Sinal de Curadoria (R$ 1.500)</h4>
-                  <p className="text-[11px] text-[#2e2019]/80">Para garantir o bloqueio da agenda e iniciar a curadoria fina de hospedagens, solicitamos o sinal (100% abatido do valor final).</p>
                 </div>
               </div>
 

@@ -11,6 +11,17 @@ export interface Profile {
   language: string;
   created_at: string;
   updated_at?: string;
+  manychat_contact_id?: string | null;
+}
+
+// Decisão #33: os links do bot do ManyChat trazem ?mc=<id do contato>; o site guarda o código
+// e grava no cadastro quando a pessoa entra (mesmo que entre depois de navegar).
+const MANYCHAT_KEY = "atmos_manychat_contact";
+function rememberManyChatContact() {
+  try {
+    const mc = new URLSearchParams(window.location.search).get("mc");
+    if (mc && /^[A-Za-z0-9_-]{1,64}$/.test(mc)) localStorage.setItem(MANYCHAT_KEY, mc);
+  } catch { /* sem localStorage */ }
 }
 
 interface AuthContextType {
@@ -43,8 +54,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     
     if (!error && data) {
       setProfile(data as unknown as Profile);
+      try {
+        const mc = localStorage.getItem(MANYCHAT_KEY);
+        if (mc && !(data as any).manychat_contact_id) {
+          const { error: mcError } = await supabase.from("profiles").update({ manychat_contact_id: mc } as any).eq("id", userId);
+          if (!mcError) { localStorage.removeItem(MANYCHAT_KEY); setProfile(prev => prev ? { ...prev, manychat_contact_id: mc } : prev); }
+        }
+      } catch { /* sem localStorage */ }
     }
   }, []);
+
+  useEffect(() => { rememberManyChatContact(); }, []);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -82,7 +102,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       password,
       options: {
         data: metadata,
-        emailRedirectTo: window.location.origin,
+        // Decisão #33: depois de confirmar o e-mail, volta para a página onde a pessoa estava.
+        emailRedirectTo: window.location.href.split("#")[0],
       },
     });
     if (error) return { error: error.message };
@@ -93,7 +114,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: window.location.origin,
+        // Decisão #33: o login com Google volta para a página pretendida (antes caía na home).
+        redirectTo: window.location.href.split("#")[0],
       },
     });
     if (error) return { error: error.message };

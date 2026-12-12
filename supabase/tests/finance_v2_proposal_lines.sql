@@ -84,7 +84,7 @@ DO $$ DECLARE f record;o jsonb;BEGIN SELECT * INTO f FROM pl_fixture;
  o:=finance_private.origins(f.pid);
  PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM jsonb_array_elements(o->'origins') e
    WHERE e->>'origin_id'=(SELECT id::text FROM pg_temp.item(f.pid,10)) AND e->>'account_id'=f.account_id::text AND e->>'amount'='120.00'),'origem do item geral com conta: '||o::text);
- PERFORM pg_temp.check_true((SELECT count(*)=4 FROM public.products WHERE source_id IN ('EXT-004','EXT-005','EXT-006','EXT-007') AND type='service' AND category='extra' AND NOT is_active AND unit_price=0 AND cost_price=0),'produtos EXT-004..007 "a verificar"');
+ PERFORM pg_temp.check_true((SELECT count(*)=4 FROM public.products WHERE source_id IN ('EXT-004','EXT-005','EXT-006','EXT-007') AND type='service' AND category='extra'),'produtos EXT-004..007 existem como Serviço Extra (valores e status vêm da carga do cadastro, decisão #27)');
  PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM public.finance_product_category_map WHERE product_type='service' AND product_category='extra' AND category_key='servicos_extras'),'Serviço Extra → Serviços Extras');
 END $$;
 ROLLBACK;

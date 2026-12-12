@@ -33,6 +33,7 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const Privacidade = lazy(() => import("./pages/Privacidade"));
 const Termos = lazy(() => import("./pages/Termos"));
 const ProposalPublic = lazy(() => import("./pages/ProposalPublic"));
+const TripInvite = lazy(() => import("./pages/TripInvite"));
 
 // Admin Pages - Lazy Loaded (Heavy bundle)
 const AdminLayout = lazy(() => import("./pages/admin/AdminLayout"));
@@ -88,6 +89,8 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!user) {
+    // Decisão #33: guarda a página pretendida (com ?…) para voltar depois do login, inclusive com Google.
+    try { sessionStorage.setItem("atmos_return_to", location.pathname + location.search); } catch { /* sem sessionStorage */ }
     return <Navigate to="/" state={{ from: location }} replace />;
   }
 
@@ -146,6 +149,7 @@ const App = () => (
                   
                   {/* Public Proposal (accessible via token) */}
                   <Route path="/proposta/:token" element={<ProposalPublic />} />
+                  <Route path="/viagem/:code" element={<ProtectedRoute><TripInvite /></ProtectedRoute>} />
 
                   {/* Admin panel */}
                   <Route path="/admin" element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>

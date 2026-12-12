@@ -110,6 +110,10 @@ type ItineraryVars = {
   };
   activeModalities?: { atmos4x4: boolean; carroProprio: boolean };
   guide_id?: string | null;
+  // Decisão #34: roteiro para turista ou grupo, mostrar preço e valores por faixa de pessoas (grupo).
+  audience?: "turista" | "grupo";
+  showPrice?: boolean | null;
+  groupPrices?: { people: number; price: number }[];
   // Standard fields (for generic product compatibility)
   pricingType?: "total" | "per_person";
   limitPeople?: number;
@@ -414,6 +418,9 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
   
   // SEO & Technical
   const [seoSlug, setSeoSlug] = useState("");
+  const [audience, setAudience] = useState<"turista" | "grupo">("turista");
+  const [showPrice, setShowPrice] = useState<"padrao" | "sim" | "nao">("padrao");
+  const [groupPrices, setGroupPrices] = useState<{ people: string; price: string }[]>([]);
   const [seoTitle, setSeoTitle] = useState("");
   const [seoDescription, setSeoDescription] = useState("");
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -433,6 +440,9 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
     setDescription(product?.description || "");
     
     setSeoSlug(vars?.seo_slug || "");
+    setAudience(vars?.audience === "grupo" ? "grupo" : "turista");
+    setShowPrice(vars?.showPrice === true ? "sim" : vars?.showPrice === false ? "nao" : "padrao");
+    setGroupPrices(Array.isArray(vars?.groupPrices) ? vars.groupPrices.map((g: any) => ({ people: String(g.people ?? ""), price: String(g.price ?? "") })) : []);
     setSeoTitle(vars?.seo_title || "");
     setSeoDescription(vars?.seo_description || "");
     setFavorites(vars?.favorites || []);
@@ -699,6 +709,11 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
         seo_slug: seoSlug,
         seo_title: seoTitle,
         seo_description: seoDescription,
+        audience,
+        showPrice: showPrice === "padrao" ? null : showPrice === "sim",
+        groupPrices: groupPrices
+          .map(g => ({ people: parseInt(g.people, 10), price: parseFloat(String(g.price).replace(",", ".")) }))
+          .filter(g => g.people > 0 && g.price > 0),
         favorites,
         gallery_order: galleryOrder,
         storage_id: tempId || ((product?.variables || {}) as any).storage_id || "",
@@ -1235,6 +1250,39 @@ export default function ItineraryFormDialog({ open, onOpenChange, product, allPr
                         <Input value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} className="h-11 bg-muted/20 border-none" />
                       </div>
                     </div>
+                  </section>
+                  <section className="space-y-6">
+                    <div className="flex items-center gap-3 pb-3 border-b border-black/5">
+                      <h4 className="text-[10px] font-black uppercase tracking-widest text-primary">Público e preço no site</h4>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="itinerary-audience" className="text-xs font-bold uppercase tracking-tight">Aba da página Roteiros</Label>
+                      <select id="itinerary-audience" value={audience} onChange={(e) => setAudience(e.target.value as "turista" | "grupo")} className="h-11 w-full rounded-md bg-muted/20 px-3 text-sm">
+                        <option value="turista">Para turistas</option>
+                        <option value="grupo">Para grupos e empresas</option>
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="itinerary-show-price" className="text-xs font-bold uppercase tracking-tight">Mostrar preço no site</Label>
+                      <select id="itinerary-show-price" value={showPrice} onChange={(e) => setShowPrice(e.target.value as "padrao" | "sim" | "nao")} className="h-11 w-full rounded-md bg-muted/20 px-3 text-sm">
+                        <option value="padrao">Seguir a opção do site</option>
+                        <option value="sim">Mostrar</option>
+                        <option value="nao">Esconder ("valores sob consulta")</option>
+                      </select>
+                    </div>
+                    {audience === "grupo" && (
+                      <div className="space-y-2">
+                        <Label className="text-xs font-bold uppercase tracking-tight">Valor com tudo incluso por tamanho de grupo</Label>
+                        {groupPrices.map((g, i) => (
+                          <div key={i} className="flex items-center gap-2">
+                            <Input aria-label="Pessoas" type="number" min={1} placeholder="Pessoas" value={g.people} onChange={(e) => setGroupPrices(prev => prev.map((x, j) => j === i ? { ...x, people: e.target.value } : x))} className="h-10 w-28 bg-muted/20 border-none" />
+                            <Input aria-label="Valor (R$)" placeholder="Valor (R$)" value={g.price} onChange={(e) => setGroupPrices(prev => prev.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} className="h-10 flex-1 bg-muted/20 border-none" />
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setGroupPrices(prev => prev.filter((_, j) => j !== i))}>Tirar</Button>
+                          </div>
+                        ))}
+                        <Button type="button" variant="outline" size="sm" onClick={() => setGroupPrices(prev => [...prev, { people: "", price: "" }])}>Adicionar faixa</Button>
+                      </div>
+                    )}
                   </section>
                 </div>
               </TabsContent>

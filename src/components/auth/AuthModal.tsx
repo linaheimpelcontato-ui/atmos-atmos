@@ -370,6 +370,10 @@ export default function AuthModal({ open, onClose, onSuccess, defaultMode = "sig
                                 </TabsTrigger>
                               </TabsList>
                             </Tabs>
+                            {/* Decisão #33: o login diz por que vale entrar (texto sugerido no doc de 26/11; a Lina aprova o final). */}
+                            <p className="text-sm text-black/60 leading-relaxed" data-login-benefit>
+                              Com um login rápido você salva seus favoritos e a gente consegue te passar valores exatos para a sua viagem.
+                            </p>
 
                             <h2 className="text-4xl md:text-5xl font-display text-[#1A261B] leading-tight tracking-tight pt-4">
                               {authMode === "signup" ? (

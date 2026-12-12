@@ -1,6 +1,9 @@
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
 import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
+import ItineraryLinesEditor, { lineOf, type ItineraryLine } from "@/components/admin/proposals/ItineraryLinesEditor";
+import { useProposalTextDefaults } from "@/components/admin/settings/ProposalTextsCard";
+import TripParticipantsPanel from "@/components/admin/proposals/TripParticipantsPanel";
 import { EMPTY_COMPOSITION, audienceLabels, compositionFilled, compositionFrom, compositionPayload, compositionTotal, missingAudiences, splitByAudience, type GroupComposition } from "@/lib/groupComposition";
 import { dayVehicleLabels, guideCost, guideSale, usesGuide4x4, waterfallGuideLimit, waterfallRequires4x4, type DayVehicle, type GuideTariff } from "@/lib/guideTariffs";
 import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPaymentFees, type FeePayer, type PaymentMethodRates, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
@@ -460,6 +463,24 @@ export default function ProposalFormDialog({
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [savedSlug, setSavedSlug] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Decisão #34: publicar pelo editor e atalho de WhatsApp com o link.
+  const [publishedAt, setPublishedAt] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  // Decisão #36: itinerário editável por dia (só os dias que a ATMOS editou; os outros mostram as linhas sugeridas).
+  const [itineraryLines, setItineraryLines] = useState<Record<number, ItineraryLine[]>>({});
+  const [itineraryDirty, setItineraryDirty] = useState(false);
+  // Decisão #36: textos da proposta (vazio = usa o padrão de Configurações).
+  const { data: textDefaults = [] } = useProposalTextDefaults();
+  const [proposalTexts, setProposalTexts] = useState<Record<string, string>>({});
+  const [textsDirty, setTextsDirty] = useState(false);
+  const { data: proposalOpen } = useQuery<{ first_opened_at: string; last_opened_at: string; open_count: number } | null>({
+    queryKey: ["proposal-open", proposalId],
+    enabled: !!proposalId,
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("proposal_opens").select("first_opened_at, last_opened_at, open_count").eq("proposal_id", proposalId).maybeSingle();
+      return data ?? null;
+    },
+  });
   const [openDays, setOpenDays] = useState<Record<number, boolean>>({});
   const [itineraryType, setItineraryType] = useState<"personalizado" | "pronto">("personalizado");
   const [onlyPendingValidation, setOnlyPendingValidation] = useState(false);
@@ -615,7 +636,7 @@ export default function ProposalFormDialog({
   const { data: guides = [] } = useQuery<any[]>({
     queryKey: ["guides-active-full"],
     queryFn: async () => {
-      const { data } = await db.from("guides").select("id, name, daily_rate, has_4x4, vehicle_seats, limit_4x4").eq("is_active", true).order("name");
+      const { data } = await db.from("guides").select("id, name, daily_rate, has_4x4, vehicle_seats, limit_4x4, supplier_id").eq("is_active", true).order("name");
       return data || [];
     },
   });
@@ -766,7 +787,7 @@ export default function ProposalFormDialog({
       setCategories(DEFAULT_CATEGORIES);
       setGrid([]); setDayVehicleType({});
       setPartnerCommission(0);
-      setLanguage("pt"); setShareToken(null); setSavedSlug(null); setCopied(false);
+      setLanguage("pt"); setShareToken(null); setSavedSlug(null); setCopied(false); setItineraryLines({}); setItineraryDirty(false); setPublishedAt(null); setProposalTexts({}); setTextsDirty(false);
       setCostItems([]);
       setAtmosService({ price_per_person_day: 0, description: "", internal_costs: [] });
       setDayDescriptions({});
@@ -808,6 +829,7 @@ export default function ProposalFormDialog({
         setLanguage((prop as any).language || "pt");
         setShareToken((prop as any).share_token || null);
         setSavedSlug((prop as any).slug || null);
+        setPublishedAt((prop as any).published_at || null);
         const pt2 = (prop as any).payment_terms;
         if (pt2 && pt2.installments) {
           setPaymentTerms(pt2.installments);
@@ -897,6 +919,21 @@ export default function ProposalFormDialog({
       const { data: costsData } = await db.from("proposal_costs").select("*").eq("proposal_id", proposalId);
       if (costsData && costsData.length > 0) {
         setCostItems(costsData.map((c: any) => ({ id: c.id, description: c.description, amount: Number(c.amount), days: 1, unit_amount: Number(c.amount), account_id: c.account_id, supplier_id: c.supplier_id || null })));
+      }
+      // Itinerário do dia (decisão #36)
+      {
+        const [{ data: itLines }, { data: itDays }] = await Promise.all([
+          db.from("proposal_itinerary_lines").select("day_number, position, time_label, text, item_id").eq("proposal_id", proposalId).order("day_number").order("position"),
+          db.from("proposal_itinerary_days").select("day_number").eq("proposal_id", proposalId),
+        ]);
+        const map: Record<number, ItineraryLine[]> = {};
+        (itDays || []).forEach((d: any) => { map[d.day_number] = []; });
+        (itLines || []).forEach((l: any) => { (map[l.day_number] ||= []).push(lineOf(l.text, l.item_id ?? null, l.time_label ?? "")); });
+        setItineraryLines(map);
+        setItineraryDirty(false);
+        const { data: texts } = await db.from("proposal_texts").select("key, text").eq("proposal_id", proposalId);
+        setProposalTexts(Object.fromEntries((texts || []).map((x: any) => [x.key, x.text])));
+        setTextsDirty(false);
       }
       // Load day descriptions
       const { data: dayDescs } = await db.from("proposal_days").select("day_number, description").eq("proposal_id", proposalId);
@@ -1279,7 +1316,8 @@ export default function ProposalFormDialog({
           guideCost = getGuidePrice(gwp, vt, itemQty);
         }
       }
-      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: guide.name, value: salePrice, cost: guideCost });
+      // Decisão #30: a linha do guia leva o fornecedor ligado ao guia (conta a pagar nasce com fornecedor).
+      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: guide.name, value: salePrice, cost: guideCost, supplier_id: guide.supplier_id ?? null });
       return;
     }
 
@@ -1629,7 +1667,15 @@ export default function ProposalFormDialog({
     return supplier?.issues_invoice ?? null;
   };
   const servicePerDay = moneyProduct(atmosService.price_per_person_day, numPeople);
-  const approvingWithPending = pendingValidation.length > 0 && (
+  // Regras de cadastro (decisão #31): preço sob consulta sem valor e opção abaixo do grupo mínimo.
+  const lineProduct = (c: DayItem) => (c.catalog_item_id && c.category !== "Guia ATMOS" ? catalogItems.find((x: any) => x.id === c.catalog_item_id) : null);
+  const lineVariation = (c: DayItem) => {
+    const product = lineProduct(c);
+    return c.variation_id && product ? ((product.variables?.variations || []) as any[]).find(v => v.id === c.variation_id) ?? null : null;
+  };
+  const priceOnRequestLines = filledLines.filter(c => lineProduct(c)?.variables?.priceOnRequest === "sim" && !(c.value > 0));
+  const minGroupLines = filledLines.filter(c => { const min = Number(lineVariation(c)?.minGroup) || 0; return min > 0 && numPeople < min; });
+  const approvingWithPending = (pendingValidation.length > 0 || priceOnRequestLines.length > 0) && (
     (status === "approved" && loadedLifecycle?.status !== "approved")
     || (!!contractStatus && ["sent", "signed"].includes(contractStatus) && contractStatus !== loadedLifecycle?.contract));
 
@@ -1713,6 +1759,29 @@ export default function ProposalFormDialog({
       if (savedProposalId && (lifecycle.status !== before.status || lifecycle.contract_status !== before.contract || lifecycle.payment_status !== before.payment)) {
         const { error } = await db.from("proposals").update(lifecycle).eq("id", savedProposalId);
         if (error) throw new Error(`Proposta salva, mas o status/contrato/pagamento não foi gravado: ${error.message}`);
+      }
+      // Itinerário do dia (decisão #36): grava só os dias editados; linhas de item novo ficam sem ligação (item ainda sem id).
+      if (savedProposalId && itineraryDirty) {
+        const editedDays = Object.keys(itineraryLines).map(Number).filter(d => d >= 1 && d <= numDays);
+        const rows = editedDays.flatMap(d => (itineraryLines[d] || [])
+          .filter(l => l.text.trim())
+          .map((l, position) => ({ proposal_id: savedProposalId, day_number: d, position, time_label: l.time.trim() || null, text: l.text.trim(), item_id: l.item_id })));
+        const itErr = (r: { error: any }) => { if (r.error) throw new Error(`Proposta salva, mas o itinerário não foi gravado: ${r.error.message}`); };
+        itErr(await db.from("proposal_itinerary_lines").delete().eq("proposal_id", savedProposalId));
+        itErr(await db.from("proposal_itinerary_days").delete().eq("proposal_id", savedProposalId));
+        if (editedDays.length) itErr(await db.from("proposal_itinerary_days").insert(editedDays.map(d => ({ proposal_id: savedProposalId, day_number: d }))));
+        if (rows.length) itErr(await db.from("proposal_itinerary_lines").insert(rows));
+      }
+      if (savedProposalId && textsDirty) {
+        const overrides = textDefaults
+          .map(d => ({ key: d.key, text: (proposalTexts[d.key] ?? "").trim() }))
+          .filter(x => x.text && x.text !== textDefaults.find(d => d.key === x.key)?.text);
+        const { error: delErr } = await db.from("proposal_texts").delete().eq("proposal_id", savedProposalId);
+        if (delErr) throw new Error(`Proposta salva, mas os textos não foram gravados: ${delErr.message}`);
+        if (overrides.length) {
+          const { error: insErr } = await db.from("proposal_texts").insert(overrides.map(o => ({ proposal_id: savedProposalId, ...o })));
+          if (insErr) throw new Error(`Proposta salva, mas os textos não foram gravados: ${insErr.message}`);
+        }
       }
       if (data?.legacy_commissions) toast({ title: "Comissões históricas preservadas", description: "Recebíveis antigos sem vínculo de origem exigem conciliação manual. Nenhum foi apagado, recriado ou alterado." });
       // Contrato marcado como assinado agora → abre o resumo para o financeiro (§5.1, decisão #13).
@@ -1877,6 +1946,13 @@ export default function ProposalFormDialog({
     return [...new Set(alerts)];
   };
 
+  // Linhas sugeridas do itinerário: uma por item do dia (sem guia), com o nome do catálogo (PDF "Proposta visual").
+  const suggestedItinerary = (dayNum: number): ItineraryLine[] => grid
+    .filter(c => c.day_number === dayNum && c.category !== "Guia ATMOS" && isFilledLine(c) && (c.item_name || "").trim())
+    .sort((a, b) => a.item_index - b.item_index)
+    .filter((c, i, arr) => arr.findIndex(x => (x.catalog_item_id && x.catalog_item_id === c.catalog_item_id) || x.item_name === c.item_name) === i)
+    .map(c => ({ key: `sug-${c._uid}`, time: "", text: c.item_name.trim(), item_id: c.id ?? null }));
+
   const renderDayCard = (dayNum: number) => {
     const isOpen = openDays[dayNum] ?? true;
     const dayTotal = dayTotals[dayNum] || 0;
@@ -2007,6 +2083,13 @@ export default function ProposalFormDialog({
                 rows={2}
                 value={dayDescriptions[dayNum] || ""}
                 onChange={(e) => setDayDescriptions(prev => ({ ...prev, [dayNum]: e.target.value }))}
+              />
+
+              <ItineraryLinesEditor
+                dayNumber={dayNum}
+                lines={itineraryLines[dayNum] ?? null}
+                suggested={suggestedItinerary(dayNum)}
+                onChange={(next) => { setItineraryLines(prev => ({ ...prev, [dayNum]: next })); setItineraryDirty(true); setIsDirty(true); }}
               />
 
               {dayItems.length > 0 && (
@@ -2661,6 +2744,28 @@ export default function ProposalFormDialog({
                       </div>
                     )}
 
+                    {priceOnRequestLines.length > 0 && (
+                      <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{priceOnRequestLines.length} {priceOnRequestLines.length === 1 ? "item com preço sob consulta" : "itens com preço sob consulta"} — informe o valor real antes de enviar:</span>
+                        </div>
+                        <ul className="list-disc list-inside pl-1 space-y-0.5">
+                          {priceOnRequestLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {minGroupLines.length > 0 && (
+                      <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{minGroupLines.length} {minGroupLines.length === 1 ? "opção exige" : "opções exigem"} grupo maior que o desta proposta ({numPeople} {numPeople === 1 ? "pessoa" : "pessoas"}):</span>
+                        </div>
+                        <ul className="list-disc list-inside pl-1 space-y-0.5">
+                          {minGroupLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category} ({lineVariation(c)?.name}: mínimo {lineVariation(c)?.minGroup})</li>)}
+                        </ul>
+                      </div>
+                    )}
                     {itemsWithZeroCost.length > 0 && (
                       <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
                         <div className="flex items-center gap-1.5 font-medium">
@@ -2727,12 +2832,11 @@ export default function ProposalFormDialog({
               <span>= Lucro antes da comissão</span>
               <span className="tabular-nums">{formatBRL(profitBeforeSeller)}</span>
             </div>
-            {segment === "b2b" && (
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <Label htmlFor="seller-commission" className="text-xs text-muted-foreground">Comissão do vendedor (%)</Label>
-                <Input id="seller-commission" className="h-7 w-20 text-xs tabular-nums text-right" type="number" step="0.1" min={0} max={100} value={partnerCommission || ""} onChange={(e) => setPartnerCommission(parseFloat(e.target.value) || 0)} />
-              </div>
-            )}
+            {/* Decisão #32: comissão do vendedor também na proposta B2C (o servidor já calculava para os dois). */}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <Label htmlFor="seller-commission" className="text-xs text-muted-foreground">Comissão do vendedor (%)</Label>
+              <Input id="seller-commission" className="h-7 w-20 text-xs tabular-nums text-right" type="number" step="0.1" min={0} max={100} value={partnerCommission || ""} onChange={(e) => setPartnerCommission(parseFloat(e.target.value) || 0)} />
+            </div>
             {(partnerCommission > 0 || commissionValue > 0) && (
               <div className="flex justify-between text-destructive text-xs">
                 <span>− Comissão do vendedor ({partnerCommission}%{isV2 ? " do lucro antes da comissão" : " do total cobrado — regra antiga"})</span>
@@ -3076,9 +3180,45 @@ export default function ProposalFormDialog({
           {shareToken && (() => {
             const linkKey = savedSlug || shareToken;
             const fullLink = `${window.location.origin}/proposta/${linkKey}`;
+            const client = prospects.find((p: any) => p.id === prospectId) as any;
+            const clientPhone = String(client?.phone ?? "").replace(/\D/g, "");
+            const firstName = String(client?.name ?? "").trim().split(/\s+/)[0] || "";
+            // Texto provisório (decisão #34); a Lina aprova o final.
+            const waText = `Olá${firstName ? `, ${firstName}` : ""}! Sua proposta da ATMOS está pronta: ${fullLink}`;
+            const togglePublish = async () => {
+              if (!proposalId) return;
+              setPublishing(true);
+              try {
+                const { data, error } = await (supabase as any).from("proposals")
+                  .update({ published_at: publishedAt ? null : new Date().toISOString() })
+                  .eq("id", proposalId).select("published_at, status, finance_version").single();
+                if (error || !data) throw error ?? new Error("sem resposta");
+                setPublishedAt(data.published_at);
+                if (data.status) { setStatus(data.status); setLoadedLifecycle(prev => prev ? { ...prev, status: data.status } : prev); }
+                if (data.finance_version != null) setFinanceVersion(Number(data.finance_version));
+                toast({ title: data.published_at ? "Proposta publicada" : "Proposta recolhida", description: data.published_at ? "O cliente já pode abrir o link. Status: Em negociação." : "O link deixou de abrir para o cliente." });
+              } catch (e) {
+                toast({ title: "Não foi possível publicar", description: "A alteração não foi salva. Tente novamente.", variant: "destructive" });
+              } finally { setPublishing(false); }
+            };
             return (
-              <div className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
-                <Badge variant="secondary" className="text-xs">Link ativo</Badge>
+              <div className="flex flex-wrap items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
+                <Badge variant={publishedAt ? "default" : "secondary"} className="text-xs">{publishedAt ? "Publicada" : "Não publicada"}</Badge>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={publishing || !proposalId} onClick={togglePublish}>
+                  {publishing ? "..." : publishedAt ? "Recolher" : "Publicar proposta"}
+                </Button>
+                {publishedAt && (
+                  <span className="text-[11px] text-muted-foreground" data-proposal-opened>
+                    {proposalOpen ? `Aberta pelo cliente ${proposalOpen.open_count}× · última em ${new Date(proposalOpen.last_opened_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "Ainda não aberta pelo cliente"}
+                  </span>
+                )}
+                {publishedAt && (
+                  <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={!clientPhone}
+                    title={clientPhone ? "Abre a conversa do cliente com a mensagem e o link prontos" : "O cliente não tem telefone no cadastro"}
+                    onClick={() => window.open(`https://wa.me/${clientPhone}?text=${encodeURIComponent(waText)}`, "_blank")}>
+                    <MessageSquare className="h-3.5 w-3.5 mr-1" />Enviar pelo WhatsApp
+                  </Button>
+                )}
                 <span className="text-xs text-muted-foreground truncate flex-1">{fullLink}</span>
                 <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => {
                   navigator.clipboard.writeText(fullLink);
@@ -3095,6 +3235,30 @@ export default function ProposalFormDialog({
               </div>
             );
           })()}
+
+          {/* Decisão #38: participantes da viagem confirmada (fichas). */}
+          {proposalId && loadedLifecycle?.contract === "signed" && (
+            <TripParticipantsPanel proposalId={proposalId} slots={numPeople} startDate={startDate || null} />
+          )}
+
+          {/* Textos da proposta (decisão #36): vazio = texto padrão de Configurações; a troca vale só para esta proposta. */}
+          {textDefaults.length > 0 && (
+            <details className="bg-white p-5 rounded-[2rem] shadow-sm border border-black/[0.04]">
+              <summary className="cursor-pointer text-xs font-black text-foreground/80 uppercase tracking-widest">
+                Textos da proposta{Object.values(proposalTexts).some(v => v?.trim()) ? " (com textos próprios)" : " (padrão)"}
+              </summary>
+              <div className="mt-4 space-y-3">
+                {textDefaults.map(d => (
+                  <label key={d.key} className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground">{d.label}</span>
+                    <Textarea rows={2} className="text-sm" placeholder={d.text} value={proposalTexts[d.key] ?? ""}
+                      onChange={(e) => { setProposalTexts(prev => ({ ...prev, [d.key]: e.target.value })); setTextsDirty(true); setIsDirty(true); }} />
+                  </label>
+                ))}
+                <p className="text-[10px] text-muted-foreground">Deixe em branco para usar o texto padrão (mostrado em cinza).</p>
+              </div>
+            </details>
+          )}
 
           {/* ── Section 2: Configuração do Roteiro ─────────────── */}
           <div className="space-y-4 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-black/[0.04]">
@@ -3519,15 +3683,23 @@ export default function ProposalFormDialog({
       <AlertDialog open={pendingValidationConfirm} onOpenChange={setPendingValidationConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Há custos não validados</AlertDialogTitle>
+            <AlertDialogTitle>{pendingValidation.length > 0 ? "Há custos não validados" : "Há itens com preço sob consulta"}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm">
+                {pendingValidation.length > 0 && <>
                 <p>{pendingValidation.length} {pendingValidation.length === 1 ? "item ainda não teve o custo validado" : "itens ainda não tiveram o custo validado"}:</p>
                 <ul className="list-disc list-inside max-h-48 overflow-y-auto text-xs">
                   {pendingValidation.map((c) => (
                     <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category} ({formatBRL(lineFigures(c).cost)})</li>
                   ))}
                 </ul>
+                </>}
+                {priceOnRequestLines.length > 0 && <>
+                <p>{priceOnRequestLines.length} {priceOnRequestLines.length === 1 ? "item está" : "itens estão"} com preço sob consulta e sem valor:</p>
+                <ul className="list-disc list-inside max-h-48 overflow-y-auto text-xs">
+                  {priceOnRequestLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category}</li>)}
+                </ul>
+                </>}
                 <p>Deseja {status === "approved" ? "aprovar" : "enviar o contrato"} mesmo assim?</p>
               </div>
             </AlertDialogDescription>

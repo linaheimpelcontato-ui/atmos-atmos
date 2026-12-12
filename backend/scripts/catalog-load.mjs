@@ -1,10 +1,16 @@
 #!/usr/bin/env node
-// Carga do cadastro, Parte 1 (decisão #27): lê a planilha "ATMOS_Base_Dados_e_Regras" (v3.3) e
+// Carga do cadastro, Partes 1 e 2 (decisões #27 e #28): lê a planilha "ATMOS_Base_Dados_e_Regras" (v3.3) e
 //   - cadastra os fornecedores da aba Fornecedores (os que já existem são reconhecidos, sem duplicar);
 //   - liga o fornecedor aos produtos e às variações onde a planilha tem;
 //   - preenche faixa e limite por guia das cachoeiras (aba Tarifas guias);
 //   - corrige os valores dos serviços extras EXT-004 a EXT-007, criados vazios na Etapa 2.2;
-//   - guarda o código da planilha no produto (variables.catalog_code).
+//   - guarda o código da planilha no produto (variables.catalog_code);
+//   - Parte 2: cria, inativos, os produtos da planilha que não existem (valor que falta = 0, "a verificar")
+//     e as variações que faltam no Astro Turismo.
+//   - Parte 3 (decisão #30): guias da aba Guias, ligados ao fornecedor pelo mesmo ID, e as ligações
+//     guia × cachoeira da aba "Guia x Atrativos" (Atende = Sim) que ainda não existem.
+//   - Regras de cadastro, parte A (decisão #31): comissão do fornecedor, sob consulta, campos de
+//     experiência, transporte, lanche e audiovisual, e o grupo mínimo das opções de wrap.
 // Nunca muda preço, descrição ou foto de produto que já existe, nem um campo que já está preenchido:
 // diferenças só vão para o relatório. Campo vazio na planilha fica vazio ("a verificar").
 // Grava pelo mesmo caminho das telas do admin (REST do Supabase com o login de um administrador).
@@ -46,6 +52,53 @@ const PRODUCT_ALIASES = {
 const PRODUCT_SKIP = new Set(["ATM-EXP-010"]); // "Aldeia Macaco - Experiência Noturna": a confirmar
 const SUPPLIER_ALIASES = { "Matosalem Alves Pereira": "Serviço de Van - Matusalém" };
 const EXTRAS_TO_FIX = new Set(["ATM-EXT-004", "ATM-EXT-005", "ATM-EXT-006", "ATM-EXT-007"]);
+// Parte 2 (decisão #28): variações da planilha criadas no produto de produção quando faltam.
+const ADD_VARIATIONS = new Set(["ATM-EXP-002"]);
+// Parte 2: como cada aba vira produto novo (tipo e categoria/subtipo de serviço).
+const NEW_PRODUCT = {
+  "Catálogo Cachoeiras": { type: "waterfall" },
+  "Catálogo Experiências": { type: "experience" },
+  "Catálogo Transportes": { type: "service", service_type: "transfer" },
+  "Catálogo Lanche de Trilha": { type: "service", service_type: "lanche" },
+  "Catálogo Serviços Extras": { type: "service", service_type: "extra" },
+};
+const REGIONS = { "alto paraiso": "alto-paraiso", "sao jorge": "sao-jorge", "sao joao": "sao-joao", "sao joao d alianca": "sao-joao", "cavalcante": "cavalcante", "kalunga": "kalunga", "territorio kalunga": "kalunga", "teresina": "teresina-goias", "teresina de goias": "teresina-goias", "moinho": "moinho", "campo alegre": "campo-alegre" };
+const DIFFICULTY = { "facil": "facil", "intermediario": "moderado", "moderado": "moderado", "dificil": "dificil" };
+const SEASONS = { "anual": "anual", "chuva": "chuva", "seca": "seca" };
+// Regra 27: wraps de abobrinha, caponata e frango só para grupos acima de 10 pessoas.
+const MIN_GROUP = { "ATM-LAN-001": { "abobrinha": 11, "caponata": 11, "frango": 11 } };
+const yesNo = (v) => { const t = tri(v); return t === true ? "sim" : t === false ? "nao" : null; };
+// Campos das regras de cadastro (decisão #31), lidos da linha da planilha.
+function ruleVars(tabName, r) {
+  const out = {};
+  const rec = norm(col(r, "Recebe comissão"));
+  if (rec === "sim") out.recebeComissao = "sim"; else if (rec === "nao") out.recebeComissao = "nao"; else if (rec === "a verificar") out.recebeComissao = "a_verificar";
+  const pct = money(col(r, "% comissão"));
+  if (out.recebeComissao === "sim" && pct !== null) out.comissao = pct <= 1 ? Math.round(pct * 10000) / 100 : pct;
+  if (/consulta/i.test(col(r, "Preço de venda"))) out.priceOnRequest = "sim";
+  if (tabName === "Catálogo Experiências") {
+    const mod = norm(col(r, "Modalidade de atendimento"));
+    if (["compartilhada", "exclusiva", "ambas"].includes(mod)) out.modalidade = mod;
+    const g = yesNo(col(r, "Precisa de guia ATMOS")); if (g) out.exigeGuiaAtmos = g;
+  }
+  if (tabName === "Catálogo Transportes") {
+    const mod = norm(col(r, "Modalidade padrão"));
+    if (mod === "privativo" || mod === "compartilhado") out.modalidade = mod;
+    const veh = { "carro comum": "carro_comum", "carro 4x4": "carro_4x4", "van comum": "van_comum", "van executiva": "van_executiva" }[norm(col(r, "Tipo de veículo padrão"))];
+    if (veh) out.veiculoPadrao = veh;
+  }
+  if (tabName === "Catálogo Lanche de Trilha") {
+    for (const [k, h] of [["vegetariano", "Vegetariano"], ["vegano", "Vegano"], ["semGluten", "Sem glúten"], ["semLactose", "Sem lactose"]]) { const v = yesNo(col(r, h)); if (v) out[k] = v; }
+    const er = norm(col(r, "Entrega ou retirada")); if (er === "entrega" || er === "retirada") out.entregaRetirada = er;
+    const end = clean(col(r, "Endereço de retirada")); if (end) out.pontoColeta = end;
+    const prazo = clean(col(r, "Prazo mínimo")); if (prazo) out.prazoMinimoPedido = prazo;
+  }
+  if (tabName === "Catálogo Audiovisual") {
+    for (const [k, h] of [["horasCobertura", "Horas de cobertura"], ["equipamentos", "Equipamentos"], ["prazoEntrega", "Prazo de entrega"]]) { const v = clean(col(r, h)); if (v) out[k] = v; }
+  }
+  return out;
+}
+const EXPERIENCE_CATEGORY = { "aventura": "aventura", "contemplacao": "contemplacao", "cultura": "cultura", "bem estar": "bem-estar" };
 
 const CATALOG_TABS = {
   "Catálogo Cachoeiras": { types: ["waterfall"], variations: "Variações Cachoeiras" },
@@ -152,9 +205,86 @@ async function rest(method, path, body) {
   if (!r.ok) throw new Error(`${method} ${path.split("?")[0]} → ${r.status} ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : null;
 }
+// Leitura completa: o Supabase devolve no máximo 1000 linhas por pedido.
+async function restAll(path, order = "id") {
+  const out = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = await rest("GET", `${path}${path.includes("?") ? "&" : "?"}order=${order}&limit=1000&offset=${offset}`);
+    out.push(...page);
+    if (page.length < 1000) return out;
+  }
+}
 
 // ---------- plano ----------
-const report = { target: TARGET, applied: APPLY, suppliers: { create: [], update: [], unchanged: [] }, bank: [], products: { update: [], unchanged: [], notFound: [], ambiguous: [], skipped: [] }, differences: [], warnings: [] };
+const report = { target: TARGET, applied: APPLY, suppliers: { create: [], update: [], unchanged: [] }, bank: [], products: { create: [], update: [], unchanged: [], notFound: [], ambiguous: [], skipped: [] }, toVerify: [], guides: { create: [], update: [], unchanged: [] }, guideLinks: { create: 0, kept: 0, notServedKept: 0, missing: [] }, differences: [], warnings: [] };
+
+// Parte 2: produto novo a partir da linha da planilha. Nasce inativo (decisão #28 item 5).
+function newProduct(tabName, r, varRows, supplierId) {
+  const cfg = NEW_PRODUCT[tabName];
+  const code = r["Código de trabalho"], label = `${code} ${r["Produto"]}`;
+  const toVerify = [];
+  const venda = money(col(r, "Preço de venda")), custo = money(col(r, "Custo de referência"));
+  if (venda === null) toVerify.push("venda");
+  if (custo === null) toVerify.push("custo");
+  const vars = { catalog_code: code, subtitle: "", subcategory: "" };
+  const pricing = PRICING[String(r["Como cobrar"]).trim().toLowerCase()];
+  if (pricing) vars.pricingType = pricing; else toVerify.push("como cobrar");
+  const regionRaw = clean(col(r, "Região/localidade"));
+  const region = regionRaw && !/flex[ií]vel/i.test(regionRaw) ? REGIONS[norm(regionRaw)] ?? null : null;
+  if (regionRaw && !/flex[ií]vel/i.test(regionRaw) && !region) report.warnings.push(`${label}: região "${regionRaw}" não existe no cadastro (fica vazia).`);
+  let category = null;
+  if (cfg.type === "waterfall") {
+    category = region; vars.region = region ?? "";
+    const dif = DIFFICULTY[norm(col(r, "Nível de dificuldade"))]; if (dif) vars.difficulty = dif;
+    const sea = SEASONS[norm(col(r, "Sazonalidade"))]; if (sea) vars.seasonality = sea;
+    const trail = money(col(r, "Distância de trilha")), car = money(col(r, "Distância de carro (km"));
+    if (trail !== null) vars.distanceKm = trail;
+    if (car !== null) vars.distanceCarKm = car;
+    const guide = tri(col(r, "Guia obrigatório")); if (guide !== null) vars.requiresGuide = guide;
+    const x4 = tri(col(r, "Necessita veículo 4x4")); if (x4 !== null) vars.requires4x4 = x4;
+    const kalunga = tri(col(r, "Guia Kalunga obrigatório")); if (kalunga !== null) vars.requiresKalungaGuide = kalunga;
+    const t = tariffs[code] ?? {};
+    const tier = t.tier ?? TIERS[norm(col(r, "Faixa de preço do guia"))] ?? null; if (tier) vars.priceTier = tier;
+    const limit = t.limit ?? (Number(col(r, "Limite de pessoas por guia")) || null); if (limit) vars.guideLimit = limit;
+  } else if (cfg.type === "experience") {
+    category = EXPERIENCE_CATEGORY[norm(col(r, "Subcategoria"))] ?? null;
+    vars.region = region ?? "";
+    const min = Number(col(r, "Mínimo de participantes")) || null; if (min) vars.minPessoas = min;
+    const max = Number(col(r, "Capacidade máxima")) || null; if (max) vars.maxPessoas = max;
+    const dur = clean(col(r, "Duração típica")); if (dur) vars.duracao = dur;
+    const sea = SEASONS[norm(col(r, "Sazonalidade"))]; if (sea) vars.sazonalidade = sea;
+  } else {
+    category = cfg.service_type; vars.service_type = cfg.service_type; vars.region = region ?? "";
+    const pickup = clean(col(r, "Endereço de retirada")); if (pickup) vars.pontoColeta = pickup;
+  }
+  const insta = clean(col(r, "Instagram")); if (insta) vars.instagram = insta;
+  const site = clean(col(r, "Site")); if (site) vars.site = site;
+  let missV = 0, missC = 0;
+  const variations = varRows.map((v) => {
+    const vName = clean(col(v, "Nome da variação")) ?? "(sem nome)";
+    const vv = money(col(v, "Preço de venda")), vc = money(col(v, "Custo de referência"));
+    if (vv === null) missV++;
+    if (vc === null) missC++;
+    const fn = clean(col(v, "Fornecedor específico"));
+    const out = { id: crypto.randomUUID(), name: vName, media: [], is_active: !/inativo/i.test(col(v, "Status do cadastro")), unit_price: vv ?? 0, cost_price: vc ?? 0, description: clean(col(v, "Descrição")) ?? "" };
+    if (fn) { const sid = supplierId(fn); if (sid) out.supplier_id = sid; }
+    return out;
+  });
+  Object.assign(vars, ruleVars(tabName, r));
+  const mins = MIN_GROUP[code] ?? {};
+  for (const v of variations) { const m = Object.entries(mins).find(([k]) => norm(v.name).includes(k)); if (m) v.minGroup = m[1]; }
+  if (variations.length) vars.variations = variations;
+  if (missV) toVerify.push(`venda de ${missV} variaç${missV > 1 ? "ões" : "ão"}`);
+  if (missC) toVerify.push(`custo de ${missC} variaç${missC > 1 ? "ões" : "ão"}`);
+  if (toVerify.length) vars.to_verify = toVerify;
+  const fornecedor = clean(col(r, "Fornecedor padrão"));
+  const row = {
+    name: r["Produto"], type: cfg.type, segment: "b2c", category, is_active: false,
+    description: clean(col(r, "Descrição")), unit_price: venda ?? 0, cost_price: custo ?? 0,
+    supplier_id: fornecedor ? supplierId(fornecedor) : null, variables: vars,
+  };
+  return { row, label, toVerify, activeInSheet: /^ativo$/i.test(r["Status do cadastro"]) };
+}
 
 function supplierFromSheet(s) {
   const tipo = clean(s["Tipo PF/PJ"]);
@@ -202,9 +332,9 @@ function findSupplier(list, sheetRow) {
 
 async function main() {
   C = await connect();
-  const suppliers = await rest("GET", "suppliers?select=*");
-  const banks = await rest("GET", "supplier_bank_accounts?select=supplier_id");
-  const products = await rest("GET", "products?select=id,name,type,is_active,supplier_id,unit_price,cost_price,variables");
+  const suppliers = await restAll("suppliers?select=*");
+  const banks = await restAll("supplier_bank_accounts?select=supplier_id", "supplier_id");
+  const products = await restAll("products?select=id,name,type,is_active,supplier_id,unit_price,cost_price,variables");
   const hasBank = new Set(banks.map((b) => b.supplier_id));
 
   // 1. Fornecedores
@@ -261,7 +391,19 @@ async function main() {
       let cands = pool.filter((p) => p.variables?.catalog_code === code);
       if (!cands.length) cands = pool.filter((p) => norm(p.name) === norm(target));
       if (cands.length > 1) cands = cands.filter((p) => p.is_active).length ? cands.filter((p) => p.is_active) : cands;
-      if (!cands.length) { report.products.notFound.push(label); continue; }
+      if (!cands.length) {
+        if (!NEW_PRODUCT[tabName]) { report.products.notFound.push(label); continue; }
+        const varRows = variations.filter((x) => String(col(x, "Código Produto Principal")).trim() === code);
+        const np = newProduct(tabName, r, varRows, supplierId);
+        report.products.create.push(`${label} (${np.row.type}${np.row.category ? "/" + np.row.category : ""}, ${varRows.length} variações${np.activeInSheet ? ", Ativo na planilha" : ""})`);
+        if (np.toVerify.length) report.toVerify.push(`${label}: ${np.toVerify.join(", ")}`);
+        if (APPLY) {
+          if (JSON.stringify(np.row).includes('"novo:')) throw new Error("Fornecedor novo sem id: rode com --apply desde o início.");
+          const [{ id }] = await rest("POST", "products", np.row);
+          products.push({ ...np.row, id });
+        }
+        continue;
+      }
       if (cands.length > 1) { report.products.ambiguous.push(`${label} → ${cands.map((p) => p.name).join(" | ")}`); continue; }
       const p = cands[0];
       const vars = structuredClone(p.variables ?? {});
@@ -281,11 +423,20 @@ async function main() {
         if (t.limit) { if (!vars.guideLimit) { vars.guideLimit = t.limit; what.push(`limite ${t.limit}`); } else if (Number(vars.guideLimit) !== t.limit) report.differences.push(`${label}: limite por guia em produção ${vars.guideLimit}, planilha ${t.limit} (mantido o de produção)`); }
       }
 
+      if (ADD_VARIATIONS.has(code) && !Array.isArray(vars.variations)) vars.variations = [];
       if (Array.isArray(vars.variations)) {
         for (const v of variations.filter((x) => String(col(x, "Código Produto Principal")).trim() === code)) {
           const fn = clean(col(v, "Fornecedor específico"));
           if (!fn) continue;
           const pv = vars.variations.find((x) => norm(x.name) === norm(col(v, "Nome da variação")));
+          if (!pv && ADD_VARIATIONS.has(code)) {
+            const vName = clean(col(v, "Nome da variação"));
+            const vv = money(col(v, "Preço de venda")), vc = money(col(v, "Custo de referência"));
+            const sid = supplierId(fn);
+            vars.variations.push({ id: crypto.randomUUID(), name: vName, media: [], is_active: !/inativo/i.test(col(v, "Status do cadastro")), unit_price: vv ?? 0, cost_price: vc ?? 0, description: clean(col(v, "Descrição")) ?? "", ...(sid ? { supplier_id: sid } : {}) });
+            what.push(`variação nova ${vName}`);
+            continue;
+          }
           if (!pv) { report.warnings.push(`${label}: variação "${col(v, "Nome da variação")}" não existe em produção (fornecedor ${fn} não ligado).`); continue; }
           const sid = supplierId(fn);
           if (sid && !pv.supplier_id) { pv.supplier_id = sid; what.push(`fornecedor da variação ${pv.name}`); }
@@ -305,6 +456,18 @@ async function main() {
         if (venda !== null && Number(p.unit_price) && Number(p.unit_price) !== venda) report.differences.push(`${label}: preço de referência em produção ${p.unit_price}, planilha ${venda} (mantido o de produção)`);
       }
 
+      // Regras de cadastro (decisão #31): só preenche o que está vazio.
+      for (const [k, v] of Object.entries(ruleVars(tabName, r))) {
+        const cur = vars[k];
+        if (cur === undefined || cur === null || cur === "" || (k === "comissao" && !Number(cur))) { vars[k] = v; what.push(k); }
+        else if (String(cur) !== String(v)) report.differences.push(`${label}: ${k} em produção "${cur}", planilha "${v}" (mantido)`);
+      }
+      if (MIN_GROUP[code] && Array.isArray(vars.variations)) {
+        for (const v of vars.variations) {
+          const m = Object.entries(MIN_GROUP[code]).find(([k]) => norm(v.name).includes(k));
+          if (m && !v.minGroup) { v.minGroup = m[1]; what.push(`grupo mínimo de ${v.name}`); }
+        }
+      }
       if (JSON.stringify(vars) !== JSON.stringify(p.variables ?? {})) patch.variables = vars;
       if (!Object.keys(patch).length) { report.products.unchanged.push(label); continue; }
       report.products.update.push(`${label} → ${p.name}: ${what.join(", ")}`);
@@ -315,11 +478,91 @@ async function main() {
     }
   }
 
+  // 3. Guias (Parte 3, decisão #30)
+  const guides = await restAll("guides?select=*");
+  const supplierByCode = new Map(suppliers.filter((x) => sheetCodeOf(x)).map((x) => [sheetCodeOf(x), x.id]));
+  const sheetSupplierCode = new Map(sheetSuppliers.map((x) => [x["ID pessoa/parceiro"], supplierBySheetName.get(norm(x["Nome de exibição"]))]));
+  const guideRows = tab("Guias", "ID guia/parceiro");
+  const guideByCode = new Map();
+  const claimedGuides = new Set();
+  const list = (v) => { const c = clean(v); return c ? c.split(/\s*[,;/]\s*/).filter(Boolean) : null; };
+  for (const g of guideRows) {
+    const code = g["ID guia/parceiro"]; if (!/^PAR-GUI/.test(code)) continue;
+    const name = clean(g["Nome de exibição"]); const label = `${code} ${name}`;
+    const supplier = supplierByCode.get(code) ?? sheetSupplierCode.get(code) ?? null;
+    const has4x4 = tri(col(g, "Tem 4x4 próprio"));
+    const cap = Number(col(g, "Capacidade 4x4")) || null;
+    const model = clean(col(g, "Modelo/configuração"));
+    const obs = [clean(col(g, "Observações")), model && !/n[aã]o se aplica/i.test(model) ? `4x4: ${model}` : null].filter(Boolean).join("\n") || null;
+    const want = {
+      phone: clean(g["WhatsApp"]), instagram: clean(g["Instagram"]), email: clean(g["E-mail"]), residence: clean(col(g, "Localidade base")),
+      languages: list(g["Idiomas"]), specialties: list(g["Especialidades"]), has_4x4: has4x4, limit_4x4: has4x4 ? cap : null,
+      has_cadastur: tri(col(g, "Cadastur")), is_kalunga: tri(col(g, "Kalunga")), is_active: tri(col(g, "Ativo para escala")),
+    };
+    let found = guides.find((x) => x.catalog_code === code)
+      ?? guides.find((x) => !claimedGuides.has(x.id) && !x.catalog_code && normFull(x.name) === normFull(name));
+    if (!found) {
+      const row = { name, catalog_code: code, supplier_id: supplier && !String(supplier).startsWith("novo:") ? supplier : null, notes: [obs, `Planilha Base de Dados: ${code}`].filter(Boolean).join("\n") };
+      for (const [k, v] of Object.entries(want)) if (v !== null) row[k] = v;
+      report.guides.create.push(label);
+      let id = `novo:${code}`;
+      if (APPLY) { if (supplier && String(supplier).startsWith("novo:")) throw new Error("Fornecedor novo sem id: rode com --apply desde o início."); [{ id }] = await rest("POST", "guides", row); guides.push({ ...row, id }); }
+      guideByCode.set(code, id); claimedGuides.add(id);
+      continue;
+    }
+    claimedGuides.add(found.id); guideByCode.set(code, found.id);
+    const patch = {}; const what = [];
+    if (found.catalog_code !== code) { patch.catalog_code = code; what.push("código"); }
+    if (supplier && !found.supplier_id && !String(supplier).startsWith("novo:")) { patch.supplier_id = supplier; what.push("fornecedor"); }
+    else if (supplier && found.supplier_id && found.supplier_id !== supplier) report.differences.push(`Guia ${found.name}: já ligado a outro fornecedor (mantido)`);
+    for (const [k, v] of Object.entries(want)) {
+      if (v === null) continue;
+      const cur = found[k];
+      const empty = cur === null || cur === undefined || cur === "" || (Array.isArray(cur) && !cur.length);
+      // has_4x4, is_kalunga e has_cadastur nascem false no banco: só marcamos "Sim" da planilha.
+      if (typeof v === "boolean" && k !== "is_active") { if (v && cur === false) { patch[k] = true; what.push(k); } else if (!v && cur === true) report.differences.push(`Guia ${found.name}: ${k} em produção Sim, planilha Não (mantido)`); continue; }
+      if (k === "is_active") { if (cur !== v) report.differences.push(`Guia ${found.name}: ativo em produção ${cur ? "Sim" : "Não"}, planilha ${v ? "Sim" : "Não"} (mantido)`); continue; }
+      if (empty) { patch[k] = v; what.push(k); }
+      else if (JSON.stringify(cur) !== JSON.stringify(v)) report.differences.push(`Guia ${found.name}: ${k} em produção "${cur}", planilha "${v}" (mantido)`);
+    }
+    if (!String(found.notes ?? "").includes(`Planilha Base de Dados: ${code}`)) patch.notes = [found.notes, obs, `Planilha Base de Dados: ${code}`].filter(Boolean).join("\n");
+    if (Object.keys(patch).length) { report.guides.update.push(`${label} → ${found.name} (${what.join(", ") || "anotação"})`); if (APPLY) await rest("PATCH", `guides?id=eq.${found.id}`, patch); }
+    else report.guides.unchanged.push(label);
+  }
+  // Guia x Atrativos: só cachoeiras; "Sim" cria a ligação que falta (custo 0, informado na proposta).
+  const links = await restAll("guide_waterfall_prices?select=id,guide_id,product_id,is_active,price_car_1,price_car_2,price_car_3plus,price_4x4_1,price_4x4_2,price_4x4_3plus");
+  const linkKey = new Map(links.map((l) => [`${l.guide_id}__${l.product_id}`, l]));
+  const waterfallByCode = new Map(products.filter((p) => p.type === "waterfall" && p.variables?.catalog_code).map((p) => [p.variables.catalog_code, p.id]));
+  const toInsert = []; const toActivate = [];
+  // A tela de Guias cria sozinha ligações inativas e zeradas ao abrir um guia: essas não são decisão de ninguém.
+  const untouched = (l) => !l.is_active && ["price_car_1", "price_car_2", "price_car_3plus", "price_4x4_1", "price_4x4_2", "price_4x4_3plus"].every((k) => !Number(l[k]));
+  for (const r of tab("Guia x Atrativos", "ID do guia")) {
+    const gCode = r["ID do guia"], cCode = r["ID da cachoeira"];
+    if (!/^PAR-GUI/.test(gCode) || !/^ATM-CAC/.test(cCode)) continue;
+    const gid = guideByCode.get(gCode), pid = waterfallByCode.get(cCode);
+    if (!gid || !pid) { if (!pid) report.guideLinks.missing.push(`${cCode} ${r["Nome da cachoeira"]}`); continue; }
+    const serves = tri(col(r, "Atende"));
+    const cur = linkKey.get(`${gid}__${pid}`);
+    if (serves === true) {
+      if (!cur) { report.guideLinks.create++; toInsert.push({ guide_id: gid, product_id: pid, is_active: true }); }
+      else if (untouched(cur)) { report.guideLinks.create++; toActivate.push(cur.id); }
+      else { report.guideLinks.kept++; if (!cur.is_active) report.differences.push(`Guia ${gCode} × ${r["Nome da cachoeira"]}: inativa em produção com custo, planilha Sim (mantida)`); }
+    } else if (serves === false && cur?.is_active) { report.guideLinks.notServedKept++; report.differences.push(`Guia ${gCode} × ${r["Nome da cachoeira"]}: atende em produção, planilha Não (mantido)`); }
+  }
+  report.guideLinks.missing = [...new Set(report.guideLinks.missing)];
+  if (APPLY && toInsert.length) {
+    if (toInsert.some((x) => String(x.guide_id).startsWith("novo:"))) throw new Error("Guia novo sem id.");
+    for (let i = 0; i < toInsert.length; i += 200) await rest("POST", "guide_waterfall_prices", toInsert.slice(i, i + 200));
+  }
+  if (APPLY) for (let i = 0; i < toActivate.length; i += 100) await rest("PATCH", `guide_waterfall_prices?id=in.(${toActivate.slice(i, i + 100).join(",")})`, { is_active: true });
+
   // ---------- resumo ----------
   const n = (a) => a.length;
   console.log(`\n${APPLY ? "CARGA FEITA" : "ENSAIO (nada foi gravado)"} — ${TARGET}`);
   console.log(`Fornecedores: ${n(report.suppliers.create)} novos, ${n(report.suppliers.update)} completados, ${n(report.suppliers.unchanged)} sem mudança; dados bancários: ${n(report.bank)}`);
-  console.log(`Produtos: ${n(report.products.update)} atualizados, ${n(report.products.unchanged)} sem mudança, ${n(report.products.notFound)} sem par (Parte 2), ${n(report.products.ambiguous)} ambíguos, ${n(report.products.skipped)} pulados`);
+  console.log(`Produtos: ${n(report.products.create)} criados (inativos), ${n(report.products.update)} atualizados, ${n(report.products.unchanged)} sem mudança, ${n(report.products.notFound)} sem par, ${n(report.products.ambiguous)} ambíguos, ${n(report.products.skipped)} pulados`);
+  console.log(`Produtos novos com valor "a verificar": ${n(report.toVerify)}`);
+  console.log(`Guias: ${n(report.guides.create)} novos, ${n(report.guides.update)} completados, ${n(report.guides.unchanged)} sem mudança; guia × cachoeira: ${report.guideLinks.create} ligações novas, ${report.guideLinks.kept} já existiam${report.guideLinks.missing.length ? `, ${report.guideLinks.missing.length} cachoeiras sem cadastro` : ""}`);
   console.log(`Diferenças mantidas como estão: ${n(report.differences)}; avisos: ${n(report.warnings)}`);
   for (const a of report.products.ambiguous) console.log(`  ambíguo: ${a}`);
   for (const w of report.warnings) console.log(`  aviso: ${w}`);

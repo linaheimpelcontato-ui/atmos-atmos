@@ -1,5 +1,6 @@
 import { CatalogStatus } from "@/components/CatalogStatus";
 import { useState, useRef, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
 import PageSEO from "@/components/seo/PageSEO";
@@ -224,6 +225,10 @@ const Itineraries = () => {
   const { language = "pt" } = useLanguage();
   const navigate = useNavigate();
   const [selectedDuration, setSelectedDuration] = useState<DurationDays>(3);
+  // Decisão #34: duas abas — roteiros para turistas e para grupos/empresas (nomes provisórios; a Lina escolhe).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const audience: "turista" | "grupo" = searchParams.get("aba") === "grupos" ? "grupo" : "turista";
+  const setAudience = (a: "turista" | "grupo") => setSearchParams(a === "grupo" ? { aba: "grupos" } : {}, { replace: true });
   
   const allProductsQuery = useProducts();
   const { data: allProducts = [] } = allProductsQuery;
@@ -454,6 +459,7 @@ const Itineraries = () => {
 
       return {
         id: it.source_id || it.id,
+        audience: supabaseVars.audience === "grupo" ? "grupo" : "turista",
         duration: typeof supabaseVars.duration === 'number' ? supabaseVars.duration : (supabaseVars.duration ? parseInt(supabaseVars.duration) : 3),
         category: it.segment,
         name: { 
@@ -479,8 +485,11 @@ const Itineraries = () => {
   }, [allProducts]);
 
   const durations = getDurations();
-  const currentItineraries = getItinerariesByDuration(selectedDuration, mergedItineraries)
-    .sort((a, b) => (a.category === "classico" ? -1 : 1));
+  const groupItineraries = mergedItineraries.filter((it: any) => it.audience === "grupo");
+  const currentItineraries = audience === "grupo"
+    ? groupItineraries
+    : getItinerariesByDuration(selectedDuration, mergedItineraries.filter((it: any) => it.audience !== "grupo"))
+      .sort((a, b) => (a.category === "classico" ? -1 : 1));
     
   const l = pageLabels[language as keyof typeof pageLabels] || pageLabels.pt;
 
@@ -539,6 +548,18 @@ const Itineraries = () => {
         <section className="sticky top-0 z-40 bg-white/80 backdrop-blur-2xl border-b border-[#1A261B]/5 py-4 md:py-8">
           <div className="container px-4">
             <div className="max-w-3xl mx-auto text-center space-y-4 md:space-y-8">
+              <div className="flex justify-center gap-2" role="tablist" aria-label={language === "en" ? "Itinerary type" : language === "es" ? "Tipo de itinerario" : "Tipo de roteiro"}>
+                {([
+                  ["turista", { pt: "Para turistas", en: "For travelers", es: "Para turistas" }],
+                  ["grupo", { pt: "Para grupos e empresas", en: "For groups and companies", es: "Para grupos y empresas" }],
+                ] as const).map(([key, label]) => (
+                  <button key={key} role="tab" aria-selected={audience === key} onClick={() => setAudience(key)}
+                    className={`px-6 py-2 rounded-full text-[10px] md:text-xs font-bold uppercase tracking-[0.2em] border transition-colors ${audience === key ? "bg-[#c4a97d] text-white border-[#c4a97d]" : "border-[#1A261B]/15 text-[#1A261B]/60 hover:text-[#1A261B]"}`}>
+                    {label[language as "pt" | "en" | "es"] ?? label.pt}
+                  </button>
+                ))}
+              </div>
+              {audience === "turista" && <>
               <span className="text-[9px] md:text-[10px] uppercase font-bold tracking-[0.4em] text-[#1A261B]/40 block">
                 {l.filterLabel}
               </span>
@@ -564,9 +585,23 @@ const Itineraries = () => {
                   </button>
                 ))}
               </div>
+              </>}
             </div>
           </div>
         </section>
+
+        {audience === "grupo" && groupItineraries.length === 0 && (
+          <section className="py-24 container px-4 text-center space-y-6">
+            <p className="text-[#1A261B]/60 text-lg font-light max-w-xl mx-auto">
+              {language === "en" ? "Group itineraries are coming soon. Tell us about your group and we will design it with you."
+                : language === "es" ? "Los itinerarios para grupos llegan pronto. Cuéntenos sobre su grupo y lo diseñamos juntos."
+                : "Os roteiros para grupos chegam em breve. Conte para a gente sobre o seu grupo e desenhamos juntos."}
+            </p>
+            <button onClick={() => navigate("/grupos-e-imersoes?formulario=1")} className="px-8 py-3 rounded-full bg-[#1A261B] text-white text-xs font-bold uppercase tracking-[0.2em]">
+              {language === "en" ? "Talk to us" : language === "es" ? "Hablar con nosotros" : "Falar com a ATMOS"}
+            </button>
+          </section>
+        )}
 
         {/* Itineraries List (Stacked Rows) */}
         <section className="py-24 space-y-24">

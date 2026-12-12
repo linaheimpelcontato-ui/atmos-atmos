@@ -77,7 +77,7 @@ const Experiences = () => {
           es: staticEntry?.name.es ?? dbProduct.name,
         },
         category: (dbProduct.category || staticEntry?.category || "contemplacao") as ExperienceCategory,
-        priceRange: dbProduct.unit_price > 0 ? `R$ ${dbProduct.unit_price}` : (staticEntry?.priceRange ?? "Sob consulta"),
+        priceRange: (dbProduct.variables as any)?.priceOnRequest === "sim" ? "Sob consulta" : dbProduct.unit_price > 0 ? `R$ ${dbProduct.unit_price}` : (staticEntry?.priceRange ?? "Sob consulta"),
         description: {
           pt: descPt,
           en: descEn,

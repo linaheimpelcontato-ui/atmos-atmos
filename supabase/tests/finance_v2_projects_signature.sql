@@ -122,6 +122,17 @@ DO $$ DECLARE f record;d jsonb;c jsonb;p jsonb;r jsonb;v_acc uuid;BEGIN SELECT *
   'vencimento definido resolve a pendência: '||(SELECT jsonb_agg(jsonb_build_object('code',code,'situation',situation,'tx',transaction_id)) FROM public.finance_pendencies WHERE proposal_id=f.pid)::text);
  PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM public.finance_pendencies d JOIN public.financial_transactions t ON t.id=d.transaction_id
    WHERE d.proposal_id=f.pid AND d.code='SUPPLIER_REQUIRED' AND d.situation='pendente' AND t.due_date='2027-03-11'),'pendência de fornecedor ligada à conta nova');
+ -- Decisão #32: ligar o fornecedor à conta fecha a pendência "Fornecedor a verificar".
+ SELECT jsonb_build_object('id',t.id,'v',t.finance_version) INTO r FROM public.finance_pendencies d JOIN public.financial_transactions t ON t.id=d.transaction_id
+   WHERE d.proposal_id=f.pid AND d.code='SUPPLIER_REQUIRED' AND d.situation='pendente' LIMIT 1;
+ r:=public.finance_command_v1('transaction.supplier',jsonb_build_object('transaction_id',r->>'id','expected_version',(r->>'v')::bigint,
+   'supplier_id',(SELECT id FROM public.suppliers ORDER BY created_at LIMIT 1)),'local-ps-supplier-1');
+ PERFORM pg_temp.check_true((r#>>'{data,pendencies_resolved}')::int=1 AND NOT EXISTS(SELECT 1 FROM public.finance_pendencies WHERE proposal_id=f.pid AND code='SUPPLIER_REQUIRED' AND situation='pendente'),
+  'ligar fornecedor fecha a pendência: '||r::text);
+ PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM public.financial_transactions WHERE id=(r#>>'{data,transaction_id}')::uuid AND supplier_id IS NOT NULL AND counterparty_label IS NOT NULL),'conta ganha o fornecedor');
+ r:=public.finance_command_v1('transaction.supplier',jsonb_build_object('transaction_id',(SELECT id FROM public.financial_transactions WHERE proposal_id=f.pid AND type='receivable' LIMIT 1),
+   'expected_version',(SELECT finance_version FROM public.financial_transactions WHERE proposal_id=f.pid AND type='receivable' LIMIT 1),'supplier_id',(SELECT id FROM public.suppliers LIMIT 1)),'local-ps-supplier-2');
+ PERFORM pg_temp.check_true(r->'data' IS NULL AND r::text LIKE '%INVALID_REQUEST%','fornecedor só em conta a pagar: '||r::text);
  r:=public.finance_query_v1('signed.contracts','{}')->'data';
  PERFORM pg_temp.check_true(NOT r->'rows' @> jsonb_build_array(jsonb_build_object('proposal_id',f.pid)),'lançado sai da lista');
  r:=public.finance_query_v1('project.detail',jsonb_build_object('project_id',f.project_id))->'data';

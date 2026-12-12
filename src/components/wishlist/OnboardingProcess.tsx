@@ -50,16 +50,6 @@ export default function OnboardingProcess({ language, onConfirm, onCancel }: Pro
             </div>
           </div>
 
-          <div className="flex gap-4 p-5 rounded-2xl bg-accent text-accent-foreground border border-accent/20">
-            <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-               <Wallet className="w-5 h-5" />
-            </div>
-            <div>
-              <h4 className="font-semibold mb-1">Compromisso de Curadoria (Sinal)</h4>
-              <p className="text-sm opacity-90">Para iniciarmos o design do seu cronograma e reservar a agenda do guia, solicitamos um sinal de R$ 1.500 (totalmente abatido do valor final do roteiro).</p>
-            </div>
-          </div>
-
           <div className="flex gap-4 p-5 rounded-2xl bg-muted/50 border border-border/50 opacity-60">
             <div className="w-10 h-10 rounded-full bg-background flex items-center justify-center shrink-0 shadow-sm text-muted-foreground">
                <Calendar className="w-5 h-5" />

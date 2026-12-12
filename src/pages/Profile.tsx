@@ -9,6 +9,7 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage, type Language } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
+import MyTrips from "@/components/trips/MyTrips";
 
 const languageOptions: { code: Language; label: string; native: string }[] = [
   { code: "pt", label: "Português", native: "PT" },
@@ -27,6 +28,12 @@ export default function Profile() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Decisão #39: Meus dados ampliado (preenche a ficha da viagem).
+  const [dietary, setDietary] = useState("");
+  const [emergencyName, setEmergencyName] = useState("");
+  const [emergencyPhone, setEmergencyPhone] = useState("");
+  const [notifyBy, setNotifyBy] = useState<"" | "whatsapp" | "email">("");
+  const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(null);
 
   // Redirect if not logged in
   useEffect(() => {
@@ -38,15 +45,18 @@ export default function Profile() {
   // Load profile from DB
   useEffect(() => {
     if (!user) return;
-    supabase
+    (supabase as any)
       .from("profiles")
-      .select("full_name, phone, language")
+      .select("full_name, phone, language, dietary, emergency_name, emergency_phone, notify_by, deletion_requested_at")
       .eq("id", user.id)
       .single()
-      .then(({ data }) => {
+      .then(({ data }: { data: any }) => {
         if (data) {
           setFullName(data.full_name ?? "");
           setPhone(data.phone ?? "");
+          const d = data as any;
+          setDietary(d.dietary ?? ""); setEmergencyName(d.emergency_name ?? ""); setEmergencyPhone(d.emergency_phone ?? "");
+          setNotifyBy(d.notify_by ?? ""); setDeletionRequestedAt(d.deletion_requested_at ?? null);
           if (data.language) {
             setSelectedLanguage(data.language as Language);
           }
@@ -66,7 +76,11 @@ export default function Profile() {
         full_name: fullName.trim(),
         phone,
         language: selectedLanguage,
-      })
+        dietary: dietary.trim() || null,
+        emergency_name: emergencyName.trim() || null,
+        emergency_phone: emergencyPhone.trim() || null,
+        notify_by: notifyBy || null,
+      } as any)
       .eq("id", user.id);
 
     setSaving(false);
@@ -174,6 +188,20 @@ export default function Profile() {
               </div>
             </div>
 
+            {/* Decisão #39: dados que preenchem a ficha da viagem. */}
+            <div className="space-y-3 rounded-xl border border-border p-4">
+              <p className="text-sm font-semibold">Para as suas viagens</p>
+              <div className="space-y-1"><Label htmlFor="pf-diet">Restrições alimentares</Label><Input id="pf-diet" value={dietary} onChange={e => setDietary(e.target.value)} placeholder="Ex.: vegetariano, sem lactose, nenhuma" /></div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1"><Label htmlFor="pf-ename">Contato de emergência</Label><Input id="pf-ename" value={emergencyName} onChange={e => setEmergencyName(e.target.value)} /></div>
+                <div className="space-y-1"><Label htmlFor="pf-ephone">Telefone de emergência</Label><Input id="pf-ephone" type="tel" value={emergencyPhone} onChange={e => setEmergencyPhone(e.target.value)} /></div>
+              </div>
+              <div className="space-y-1"><Label htmlFor="pf-notify">Como prefere ser avisado</Label>
+                <select id="pf-notify" value={notifyBy} onChange={e => setNotifyBy(e.target.value as any)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+                  <option value="">Tanto faz</option><option value="whatsapp">WhatsApp</option><option value="email">E-mail</option>
+                </select></div>
+            </div>
+
             {error && (
               <p className="text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">{error}</p>
             )}
@@ -190,6 +218,21 @@ export default function Profile() {
               {saving ? t("auth.loading") : t("profile.save")}
             </Button>
           </form>
+          {/* LGPD (PDF do Perfil): o usuário pode pedir a exclusão da conta; a ATMOS conclui o pedido. */}
+          <div className="mt-8 text-sm text-muted-foreground">
+            {deletionRequestedAt
+              ? <p>Pedido de exclusão da conta feito em {new Date(deletionRequestedAt).toLocaleDateString("pt-BR")}. A ATMOS vai concluir e avisar você.</p>
+              : <button type="button" className="underline" onClick={async () => {
+                  if (!user || !window.confirm("Pedir a exclusão da sua conta? A ATMOS vai concluir o pedido e avisar você.")) return;
+                  const now = new Date().toISOString();
+                  const { error: e2 } = await supabase.from("profiles").update({ deletion_requested_at: now } as any).eq("id", user.id);
+                  if (!e2) setDeletionRequestedAt(now);
+                }}>Pedir a exclusão da minha conta</button>}
+          </div>
+        </div>
+        {/* Decisão #38: Minhas viagens e "Quem vai com você" (fichas dos participantes). */}
+        <div className="container max-w-2xl pb-16">
+          <MyTrips />
         </div>
       </div>
     </Layout>

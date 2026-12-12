@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import PageSEO from "@/components/seo/PageSEO";
 import Layout from "@/components/layout/Layout";
 import heroImg from "@/assets/imersoes-hero.jpg";
@@ -21,13 +22,22 @@ import {
 } from "lucide-react";
 
 export default function GruposImersoes() {
-  const [showForm, setShowForm] = useState(false);
+  // Decisão #33: link direto para o bot do WhatsApp — /grupos-e-imersoes?formulario=1 abre o formulário B2B.
+  const [searchParams] = useSearchParams();
+  const [showForm, setShowForm] = useState(() => searchParams.has("formulario"));
+  useEffect(() => {
+    if (searchParams.has("formulario")) {
+      setShowForm(true);
+      setTimeout(() => document.getElementById("questionario")?.scrollIntoView({ behavior: "smooth" }), 300);
+    }
+  }, [searchParams]);
 
   return (
     <Layout>
       <PageSEO
-        title="Grupos e Imersões | Área de Parceiros ATMOS"
-        description="Portal exclusivo para parceiros ATMOS: facilitadores, agências e empresas. Planeje sua próxima imersão na Chapada dos Veadeiros com suporte local especializado."
+        title="DMC na Chapada dos Veadeiros | Grupos, Empresas e Imersões | ATMOS"
+        description="A ATMOS é DMC (Destination Management Company) na Chapada dos Veadeiros: roteiros, logística e receptivo para grupos corporativos, agências, facilitadores e imersões."
+        keywords="DMC Chapada dos Veadeiros, receptivo Chapada dos Veadeiros, viagem corporativa, incentivo, imersão, grupos, agência receptiva"
         path="/grupos-e-imersoes"
       />
 
@@ -45,6 +55,17 @@ export default function GruposImersoes() {
           <p className="text-lg md:text-xl text-white/80 max-w-2xl mx-auto font-light">
             O suporte local de alta performance que o seu projeto precisa na Chapada dos Veadeiros.
           </p>
+          {/* Decisão #34: o formulário fica a um clique já no começo da página; termo de mercado (DMC) no texto. */}
+          <p className="text-sm text-white/60 max-w-2xl mx-auto mt-3">DMC e receptivo local para grupos, empresas e imersões.</p>
+          <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
+            <Button onClick={() => { setShowForm(true); setTimeout(() => document.getElementById("questionario")?.scrollIntoView({ behavior: "smooth" }), 100); }}
+              className="rounded-full px-8 py-6 bg-[#A88B4C] hover:bg-[#8f7440] text-white text-xs font-bold uppercase tracking-[0.2em]">
+              Planejar meu grupo
+            </Button>
+            <Button asChild variant="outline" className="rounded-full px-8 py-6 border-white/60 text-white bg-transparent hover:bg-white/10 text-xs font-bold uppercase tracking-[0.2em]">
+              <a href="/roteiros?aba=grupos">Ver roteiros para grupos</a>
+            </Button>
+          </div>
         </div>
       </section>
 

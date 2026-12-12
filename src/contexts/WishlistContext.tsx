@@ -42,7 +42,14 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [pendingItem, setPendingItem] = useState<WishlistItem | null>(null);
+  // Decisão #33: o favorito pedido antes do login sobrevive ao login com Google (que recarrega a página).
+  const [pendingItem, setPendingItemState] = useState<WishlistItem | null>(() => {
+    try { const raw = sessionStorage.getItem("atmos_pending_favorite"); return raw ? JSON.parse(raw) : null; } catch { return null; }
+  });
+  const setPendingItem = useCallback((item: WishlistItem | null) => {
+    try { if (item) sessionStorage.setItem("atmos_pending_favorite", JSON.stringify(item)); else sessionStorage.removeItem("atmos_pending_favorite"); } catch { /* sem sessionStorage */ }
+    setPendingItemState(item);
+  }, []);
   const prevUserRef = useRef<string | null>(null);
 
   // Sync to localStorage immediately on change

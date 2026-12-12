@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -149,8 +151,31 @@ function ItineraryRow({
 export default function ItineraryTab({ products, isLoading, onUpdate, onEdit, onDelete, selectedIds, onToggleRow, onToggleAll }: Props) {
   const filterState = useSmartFilters();
   const sorted = filterState.applyFilters(products, buildExtractors(columnDefs));
+  // Decisão #34: mostrar ou esconder os preços dos roteiros no site inteiro (cada roteiro pode escolher diferente).
+  const qc = useQueryClient();
+  const { data: showPrices = true } = useQuery({
+    queryKey: ["site-settings", "show_itinerary_prices"],
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("site_settings").select("show_itinerary_prices").maybeSingle();
+      return data?.show_itinerary_prices ?? true;
+    },
+  });
+  const [savingPrices, setSavingPrices] = useState(false);
+  const toggleSitePrices = async (v: boolean) => {
+    setSavingPrices(true);
+    const { error } = await (supabase as any).from("site_settings").update({ show_itinerary_prices: v, updated_at: new Date().toISOString() }).eq("singleton", true);
+    setSavingPrices(false);
+    if (!error) qc.setQueryData(["site-settings", "show_itinerary_prices"], v);
+  };
 
   return (
+    <>
+    <div className="flex items-center gap-3 mb-4 px-1">
+      <Switch id="site-show-itinerary-prices" checked={showPrices} disabled={savingPrices} onCheckedChange={toggleSitePrices} />
+      <label htmlFor="site-show-itinerary-prices" className="text-xs text-muted-foreground">
+        Mostrar os preços dos roteiros no site {showPrices ? "(ligado)" : "(desligado: \"valores sob consulta\")"} — cada roteiro pode escolher diferente.
+      </label>
+    </div>
     <ProductTable
       products={sorted}
       columnDefs={columnDefs}
@@ -164,5 +189,6 @@ export default function ItineraryTab({ products, isLoading, onUpdate, onEdit, on
       )}
       isLoading={isLoading}
     />
+    </>
   );
 }

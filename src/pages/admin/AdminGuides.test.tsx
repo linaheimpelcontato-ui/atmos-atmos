@@ -23,6 +23,7 @@ function openForm() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["admin-guides"], []);
   client.setQueryData(["waterfall-products"], []);
+  client.setQueryData(["guide-supplier-options"], [{ id: "sup-1", name: "Thiago (Alma na Mala)" }]);
   render(<QueryClientProvider client={client}><AdminAppearanceProvider><AdminGuides /></AdminAppearanceProvider></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: /novo guia/i }));
 }
@@ -43,6 +44,8 @@ describe("guide form visual and focus structure", () => {
     expect(screen.getByRole("combobox", { name: /sexo biológico/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/whatsapp principal/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^email$/i)).toHaveAttribute("type", "email");
+    // Decisão #30: guia ligado ao cadastro de fornecedor.
+    expect(screen.getByRole("combobox", { name: /fornecedor \(dados fiscais e bancários\)/i })).toHaveTextContent(/sem fornecedor ligado/i);
     const scroller = screen.getByRole("dialog").querySelector("[data-guide-scroll]");
     expect(scroller).toHaveClass("relative", "min-h-0", "overscroll-contain");
     expect(scroller).not.toContainElement(screen.getByRole("button", { name: /efetivar credenciamento/i }));

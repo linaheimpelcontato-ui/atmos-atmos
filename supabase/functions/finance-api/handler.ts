@@ -649,6 +649,7 @@ function route(
     [/^\/recurring-costs\/([^/]+)\/delete$/, "recurring.delete", "id"],
     [/^\/documents\/([^/]+)\/delete$/, "document.delete", "document_id"],
     [/^\/transactions\/([^/]+)\/document-status$/, "transaction.document_status", "transaction_id"],
+    [/^\/transactions\/([^/]+)\/supplier$/, "transaction.supplier", "transaction_id"],
     [/^\/pendencies\/([^/]+)\/resolve$/, "pendency.resolve", "pendency_id"],
     [/^\/pendencies\/([^/]+)\/delete$/, "pendency.delete", "pendency_id"],
     [/^\/projects\/([^/]+)\/close$/, "project.close", "project_id"],
@@ -739,12 +740,14 @@ export function createHandler(
         "A pasta do Drive não foi encontrada ou não está compartilhada com a conta de serviço.",
       DRIVE_UNAVAILABLE: "O Google Drive não respondeu. Tente de novo.",
     };
-    const fail = (code: string, status?: number, retryable = false) => {
+    const fail = (code: string, status?: number, retryable = false, detail?: string | null) => {
       if (code === "RATE_LIMITED") headers.set("Retry-After", "60");
+      const base = messages[code] ?? "Não foi possível concluir a operação.";
+      const said = detail ? describeErrorDetail(detail) : null;
       return respond({
         error: {
           code,
-          message: messages[code] ?? "Não foi possível concluir a operação.",
+          message: said ? `${base.replace(/\.$/, "")}: ${said}.` : base,
           request_id: requestId,
           retryable,
         },
@@ -1045,6 +1048,7 @@ export function createHandler(
           result.error.code,
           undefined,
           result.error.retryable === true,
+          result.error.code === "INVALID_REQUEST" && typeof result.error.detail === "string" ? result.error.detail : null,
         );
       }
       if (selected.action === "accounting.packages" && result?.data) {
@@ -1097,4 +1101,30 @@ export function createHandler(
       return fail(code, undefined, code === "TIMEOUT");
     }
   };
+}
+
+// Decisão #32: o detalhe das nossas mensagens de validação ("supplier name required") vira português
+// para a tela dizer qual campo revisar. Palavra sem tradução fica como veio.
+const ERROR_WORDS: [RegExp, string][] = [
+  [/\bunknown field or invalid object\b/g, "campo desconhecido ou formato inválido"],
+  [/\bsupplier_id\b|\bsupplier\b|\bsuppliers\b/g, "fornecedor"],
+  [/\bbank account\b|\bbank_account_id\b/g, "conta bancária"],
+  [/\bchart account\b|\baccount_id\b|\baccount\b/g, "conta do plano"],
+  [/\bpayment method\b|\bpayment_method_id\b/g, "forma de pagamento"],
+  [/\breason\b/g, "motivo"], [/\bamount\b/g, "valor"], [/\bdue_date\b|\bdue date\b/g, "vencimento"],
+  [/\bcompetence_date\b|\bcompetence\b/g, "competência"], [/\bproject_id\b|\bproject\b/g, "projeto"],
+  [/\bseller commission\b/g, "comissão do vendedor"], [/\bseller\b/g, "vendedor"], [/\bname\b/g, "nome"],
+  [/\bdescription\b/g, "descrição"], [/\bitems\b/g, "itens"], [/\bitem cost\b/g, "custo do item"],
+  [/\bstatus\b/g, "situação"], [/\bsituation\b/g, "situação"], [/\bkind\b/g, "tipo"], [/\btype\b/g, "tipo"],
+  [/\bnotes\b/g, "observação"], [/\bstart_date\b/g, "data de início"], [/\bregime\b/g, "regime"],
+  [/\bgroup_composition\b/g, "composição do grupo"], [/\bconditions\b/g, "condições de pagamento"],
+  [/\bpartner\b/g, "sócia"], [/\btitle\b/g, "conta"], [/\bsettlement\b/g, "baixa"],
+  [/\bfirst day of month\b/g, "use o primeiro dia do mês"], [/\btext too long\b/g, "texto longo demais"],
+  [/\bonly on payables\b/g, "só em conta a pagar"], [/\bduplicate code\b/g, "código repetido"],
+  [/\brequired\b/g, "obrigatório"], [/\bmismatch\b/g, "não confere"], [/\band\b/g, "e"], [/\bor\b/g, "ou"],
+];
+export function describeErrorDetail(detail: string): string {
+  let out = detail.trim().slice(0, 160);
+  for (const [re, pt] of ERROR_WORDS) out = out.replace(re, pt);
+  return out;
 }
