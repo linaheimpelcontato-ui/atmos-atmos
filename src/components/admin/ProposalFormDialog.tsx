@@ -615,7 +615,7 @@ export default function ProposalFormDialog({
   const { data: guides = [] } = useQuery<any[]>({
     queryKey: ["guides-active-full"],
     queryFn: async () => {
-      const { data } = await db.from("guides").select("id, name, daily_rate, has_4x4, vehicle_seats, limit_4x4").eq("is_active", true).order("name");
+      const { data } = await db.from("guides").select("id, name, daily_rate, has_4x4, vehicle_seats, limit_4x4, supplier_id").eq("is_active", true).order("name");
       return data || [];
     },
   });
@@ -1279,7 +1279,8 @@ export default function ProposalFormDialog({
           guideCost = getGuidePrice(gwp, vt, itemQty);
         }
       }
-      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: guide.name, value: salePrice, cost: guideCost });
+      // Decisão #30: a linha do guia leva o fornecedor ligado ao guia (conta a pagar nasce com fornecedor).
+      updateCell(dayNum, cat, itemIdx, { catalog_item_id: catalogId, item_name: guide.name, value: salePrice, cost: guideCost, supplier_id: guide.supplier_id ?? null });
       return;
     }
 

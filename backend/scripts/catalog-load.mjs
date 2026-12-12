@@ -7,6 +7,8 @@
 //   - guarda o código da planilha no produto (variables.catalog_code);
 //   - Parte 2: cria, inativos, os produtos da planilha que não existem (valor que falta = 0, "a verificar")
 //     e as variações que faltam no Astro Turismo.
+//   - Parte 3 (decisão #30): guias da aba Guias, ligados ao fornecedor pelo mesmo ID, e as ligações
+//     guia × cachoeira da aba "Guia x Atrativos" (Atende = Sim) que ainda não existem.
 // Nunca muda preço, descrição ou foto de produto que já existe, nem um campo que já está preenchido:
 // diferenças só vão para o relatório. Campo vazio na planilha fica vazio ("a verificar").
 // Grava pelo mesmo caminho das telas do admin (REST do Supabase com o login de um administrador).
@@ -168,9 +170,18 @@ async function rest(method, path, body) {
   if (!r.ok) throw new Error(`${method} ${path.split("?")[0]} → ${r.status} ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : null;
 }
+// Leitura completa: o Supabase devolve no máximo 1000 linhas por pedido.
+async function restAll(path, order = "id") {
+  const out = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = await rest("GET", `${path}${path.includes("?") ? "&" : "?"}order=${order}&limit=1000&offset=${offset}`);
+    out.push(...page);
+    if (page.length < 1000) return out;
+  }
+}
 
 // ---------- plano ----------
-const report = { target: TARGET, applied: APPLY, suppliers: { create: [], update: [], unchanged: [] }, bank: [], products: { create: [], update: [], unchanged: [], notFound: [], ambiguous: [], skipped: [] }, toVerify: [], differences: [], warnings: [] };
+const report = { target: TARGET, applied: APPLY, suppliers: { create: [], update: [], unchanged: [] }, bank: [], products: { create: [], update: [], unchanged: [], notFound: [], ambiguous: [], skipped: [] }, toVerify: [], guides: { create: [], update: [], unchanged: [] }, guideLinks: { create: 0, kept: 0, notServedKept: 0, missing: [] }, differences: [], warnings: [] };
 
 // Parte 2: produto novo a partir da linha da planilha. Nasce inativo (decisão #28 item 5).
 function newProduct(tabName, r, varRows, supplierId) {
@@ -283,9 +294,9 @@ function findSupplier(list, sheetRow) {
 
 async function main() {
   C = await connect();
-  const suppliers = await rest("GET", "suppliers?select=*");
-  const banks = await rest("GET", "supplier_bank_accounts?select=supplier_id");
-  const products = await rest("GET", "products?select=id,name,type,is_active,supplier_id,unit_price,cost_price,variables");
+  const suppliers = await restAll("suppliers?select=*");
+  const banks = await restAll("supplier_bank_accounts?select=supplier_id", "supplier_id");
+  const products = await restAll("products?select=id,name,type,is_active,supplier_id,unit_price,cost_price,variables");
   const hasBank = new Set(banks.map((b) => b.supplier_id));
 
   // 1. Fornecedores
@@ -417,12 +428,91 @@ async function main() {
     }
   }
 
+  // 3. Guias (Parte 3, decisão #30)
+  const guides = await restAll("guides?select=*");
+  const supplierByCode = new Map(suppliers.filter((x) => sheetCodeOf(x)).map((x) => [sheetCodeOf(x), x.id]));
+  const sheetSupplierCode = new Map(sheetSuppliers.map((x) => [x["ID pessoa/parceiro"], supplierBySheetName.get(norm(x["Nome de exibição"]))]));
+  const guideRows = tab("Guias", "ID guia/parceiro");
+  const guideByCode = new Map();
+  const claimedGuides = new Set();
+  const list = (v) => { const c = clean(v); return c ? c.split(/\s*[,;/]\s*/).filter(Boolean) : null; };
+  for (const g of guideRows) {
+    const code = g["ID guia/parceiro"]; if (!/^PAR-GUI/.test(code)) continue;
+    const name = clean(g["Nome de exibição"]); const label = `${code} ${name}`;
+    const supplier = supplierByCode.get(code) ?? sheetSupplierCode.get(code) ?? null;
+    const has4x4 = tri(col(g, "Tem 4x4 próprio"));
+    const cap = Number(col(g, "Capacidade 4x4")) || null;
+    const model = clean(col(g, "Modelo/configuração"));
+    const obs = [clean(col(g, "Observações")), model && !/n[aã]o se aplica/i.test(model) ? `4x4: ${model}` : null].filter(Boolean).join("\n") || null;
+    const want = {
+      phone: clean(g["WhatsApp"]), instagram: clean(g["Instagram"]), email: clean(g["E-mail"]), residence: clean(col(g, "Localidade base")),
+      languages: list(g["Idiomas"]), specialties: list(g["Especialidades"]), has_4x4: has4x4, limit_4x4: has4x4 ? cap : null,
+      has_cadastur: tri(col(g, "Cadastur")), is_kalunga: tri(col(g, "Kalunga")), is_active: tri(col(g, "Ativo para escala")),
+    };
+    let found = guides.find((x) => x.catalog_code === code)
+      ?? guides.find((x) => !claimedGuides.has(x.id) && !x.catalog_code && normFull(x.name) === normFull(name));
+    if (!found) {
+      const row = { name, catalog_code: code, supplier_id: supplier && !String(supplier).startsWith("novo:") ? supplier : null, notes: [obs, `Planilha Base de Dados: ${code}`].filter(Boolean).join("\n") };
+      for (const [k, v] of Object.entries(want)) if (v !== null) row[k] = v;
+      report.guides.create.push(label);
+      let id = `novo:${code}`;
+      if (APPLY) { if (supplier && String(supplier).startsWith("novo:")) throw new Error("Fornecedor novo sem id: rode com --apply desde o início."); [{ id }] = await rest("POST", "guides", row); guides.push({ ...row, id }); }
+      guideByCode.set(code, id); claimedGuides.add(id);
+      continue;
+    }
+    claimedGuides.add(found.id); guideByCode.set(code, found.id);
+    const patch = {}; const what = [];
+    if (found.catalog_code !== code) { patch.catalog_code = code; what.push("código"); }
+    if (supplier && !found.supplier_id && !String(supplier).startsWith("novo:")) { patch.supplier_id = supplier; what.push("fornecedor"); }
+    else if (supplier && found.supplier_id && found.supplier_id !== supplier) report.differences.push(`Guia ${found.name}: já ligado a outro fornecedor (mantido)`);
+    for (const [k, v] of Object.entries(want)) {
+      if (v === null) continue;
+      const cur = found[k];
+      const empty = cur === null || cur === undefined || cur === "" || (Array.isArray(cur) && !cur.length);
+      // has_4x4, is_kalunga e has_cadastur nascem false no banco: só marcamos "Sim" da planilha.
+      if (typeof v === "boolean" && k !== "is_active") { if (v && cur === false) { patch[k] = true; what.push(k); } else if (!v && cur === true) report.differences.push(`Guia ${found.name}: ${k} em produção Sim, planilha Não (mantido)`); continue; }
+      if (k === "is_active") { if (cur !== v) report.differences.push(`Guia ${found.name}: ativo em produção ${cur ? "Sim" : "Não"}, planilha ${v ? "Sim" : "Não"} (mantido)`); continue; }
+      if (empty) { patch[k] = v; what.push(k); }
+      else if (JSON.stringify(cur) !== JSON.stringify(v)) report.differences.push(`Guia ${found.name}: ${k} em produção "${cur}", planilha "${v}" (mantido)`);
+    }
+    if (!String(found.notes ?? "").includes(`Planilha Base de Dados: ${code}`)) patch.notes = [found.notes, obs, `Planilha Base de Dados: ${code}`].filter(Boolean).join("\n");
+    if (Object.keys(patch).length) { report.guides.update.push(`${label} → ${found.name} (${what.join(", ") || "anotação"})`); if (APPLY) await rest("PATCH", `guides?id=eq.${found.id}`, patch); }
+    else report.guides.unchanged.push(label);
+  }
+  // Guia x Atrativos: só cachoeiras; "Sim" cria a ligação que falta (custo 0, informado na proposta).
+  const links = await restAll("guide_waterfall_prices?select=id,guide_id,product_id,is_active,price_car_1,price_car_2,price_car_3plus,price_4x4_1,price_4x4_2,price_4x4_3plus");
+  const linkKey = new Map(links.map((l) => [`${l.guide_id}__${l.product_id}`, l]));
+  const waterfallByCode = new Map(products.filter((p) => p.type === "waterfall" && p.variables?.catalog_code).map((p) => [p.variables.catalog_code, p.id]));
+  const toInsert = []; const toActivate = [];
+  // A tela de Guias cria sozinha ligações inativas e zeradas ao abrir um guia: essas não são decisão de ninguém.
+  const untouched = (l) => !l.is_active && ["price_car_1", "price_car_2", "price_car_3plus", "price_4x4_1", "price_4x4_2", "price_4x4_3plus"].every((k) => !Number(l[k]));
+  for (const r of tab("Guia x Atrativos", "ID do guia")) {
+    const gCode = r["ID do guia"], cCode = r["ID da cachoeira"];
+    if (!/^PAR-GUI/.test(gCode) || !/^ATM-CAC/.test(cCode)) continue;
+    const gid = guideByCode.get(gCode), pid = waterfallByCode.get(cCode);
+    if (!gid || !pid) { if (!pid) report.guideLinks.missing.push(`${cCode} ${r["Nome da cachoeira"]}`); continue; }
+    const serves = tri(col(r, "Atende"));
+    const cur = linkKey.get(`${gid}__${pid}`);
+    if (serves === true) {
+      if (!cur) { report.guideLinks.create++; toInsert.push({ guide_id: gid, product_id: pid, is_active: true }); }
+      else if (untouched(cur)) { report.guideLinks.create++; toActivate.push(cur.id); }
+      else { report.guideLinks.kept++; if (!cur.is_active) report.differences.push(`Guia ${gCode} × ${r["Nome da cachoeira"]}: inativa em produção com custo, planilha Sim (mantida)`); }
+    } else if (serves === false && cur?.is_active) { report.guideLinks.notServedKept++; report.differences.push(`Guia ${gCode} × ${r["Nome da cachoeira"]}: atende em produção, planilha Não (mantido)`); }
+  }
+  report.guideLinks.missing = [...new Set(report.guideLinks.missing)];
+  if (APPLY && toInsert.length) {
+    if (toInsert.some((x) => String(x.guide_id).startsWith("novo:"))) throw new Error("Guia novo sem id.");
+    for (let i = 0; i < toInsert.length; i += 200) await rest("POST", "guide_waterfall_prices", toInsert.slice(i, i + 200));
+  }
+  if (APPLY) for (let i = 0; i < toActivate.length; i += 100) await rest("PATCH", `guide_waterfall_prices?id=in.(${toActivate.slice(i, i + 100).join(",")})`, { is_active: true });
+
   // ---------- resumo ----------
   const n = (a) => a.length;
   console.log(`\n${APPLY ? "CARGA FEITA" : "ENSAIO (nada foi gravado)"} — ${TARGET}`);
   console.log(`Fornecedores: ${n(report.suppliers.create)} novos, ${n(report.suppliers.update)} completados, ${n(report.suppliers.unchanged)} sem mudança; dados bancários: ${n(report.bank)}`);
   console.log(`Produtos: ${n(report.products.create)} criados (inativos), ${n(report.products.update)} atualizados, ${n(report.products.unchanged)} sem mudança, ${n(report.products.notFound)} sem par, ${n(report.products.ambiguous)} ambíguos, ${n(report.products.skipped)} pulados`);
   console.log(`Produtos novos com valor "a verificar": ${n(report.toVerify)}`);
+  console.log(`Guias: ${n(report.guides.create)} novos, ${n(report.guides.update)} completados, ${n(report.guides.unchanged)} sem mudança; guia × cachoeira: ${report.guideLinks.create} ligações novas, ${report.guideLinks.kept} já existiam${report.guideLinks.missing.length ? `, ${report.guideLinks.missing.length} cachoeiras sem cadastro` : ""}`);
   console.log(`Diferenças mantidas como estão: ${n(report.differences)}; avisos: ${n(report.warnings)}`);
   for (const a of report.products.ambiguous) console.log(`  ambíguo: ${a}`);
   for (const w of report.warnings) console.log(`  aviso: ${w}`);
