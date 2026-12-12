@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import TripForm from "./TripForm";
+import TripPayments from "./TripPayments";
 
 type Slot = { slot: number; status: string; name: string | null; filled_by_organizer: boolean };
 type Trip = {
@@ -70,6 +71,7 @@ export default function MyTrips() {
                 </Button>
               )}
             </div>
+            {trip.is_organizer && <TripPayments proposalId={trip.proposal_id} />}
             {trip.is_organizer && trip.group && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">

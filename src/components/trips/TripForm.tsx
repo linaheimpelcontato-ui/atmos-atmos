@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,13 +32,23 @@ export default function TripForm({ proposalId, slot, byOrganizer = false, onSave
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { user, profile } = useAuth();
 
   useEffect(() => {
     let alive = true;
     (supabase as any).rpc("trip_form_get", { p_proposal: proposalId, p_slot: slot }).then(({ data: row, error: e }: any) => {
       if (!alive) return;
       if (e) setError(e.message);
-      else if (row) setData({ ...empty, ...Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)), terms_accepted: !!row.terms_accepted } as TripFormData);
+      else if (row) {
+        const loaded = { ...empty, ...Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)), terms_accepted: !!row.terms_accepted } as TripFormData;
+        // Decisão #39: ficha nova da própria pessoa vem preenchida com "Meus dados".
+        const p = (profile ?? {}) as any;
+        if (!byOrganizer && !row.full_name) Object.assign(loaded, {
+          full_name: loaded.full_name || p.full_name || "", phone: loaded.phone || p.phone || "", email: loaded.email || user?.email || "",
+          dietary: loaded.dietary || p.dietary || "", emergency_name: loaded.emergency_name || p.emergency_name || "", emergency_phone: loaded.emergency_phone || p.emergency_phone || "",
+        });
+        setData(loaded);
+      }
       setLoading(false);
     });
     return () => { alive = false; };
