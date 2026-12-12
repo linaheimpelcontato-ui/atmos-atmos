@@ -928,3 +928,15 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
   - **Teste no banco** (proposta do ensaio): o organizador vê as 2 parcelas, já pagas; outra pessoa não vê nada.
   - **Testes:** Vitest 89 arquivos / 697 testes; `tsc` limpo.
   - **Não conferido no navegador:** pagamentos e Meus dados pela tela.
+
+- **13/12/2026 — Bloco de 12/12 em produção** (decisões #27–#39), pelo `docs/ROTEIRO-PRODUCAO-12-12.md`, rodado pelo Gustavo:
+  - **Banco:** `supabase db push --dry-run` listou as 11 migrations esperadas; o `db push` aplicou todas sem erro, e um novo push respondeu "Remote database is up to date".
+  - **`finance-api`:** publicada. Conferido, só lendo, que o acesso a partir do site é liberado (204) e que quem não está logado é recusado (401).
+  - **Carga do cadastro, Partes 3–4:**
+    - ensaio: 2 guias novos, 27 completados, 1.482 ligações guia × cachoeira novas, 114 já existentes, 132 produtos com os campos de regra, 16 diferenças mantidas;
+    - `--apply`: os mesmos números;
+    - novo ensaio: 0 mudanças (29 guias, 1.596 ligações, 132 produtos).
+  - **Supabase → Redirect URLs:** incluídos `https://atmos.tur.br/**` e `https://www.atmos.tur.br/**`.
+  - **Site:** um único PR, linaheimpelcontato-ui/atmos-atmos#8 (`feat/perfil-pagamentos-dados` → `main`), com as 6 branches; merge feito pelo Gustavo, e a Vercel publicou.
+  - **Conferido no ar, só lendo:** Termos com o texto novo e sem "sinal de compromisso"; Roteiros com as duas abas.
+  - **Falta conferir:** um pedido de teste pelo WhatsApp (resumo com "Pedido nº ATM-…") e as telas novas do painel.
