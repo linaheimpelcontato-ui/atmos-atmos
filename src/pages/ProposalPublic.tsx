@@ -966,7 +966,11 @@ export default function ProposalPublic() {
   const fmt = (v: number) => v.toLocaleString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR", { style: "currency", currency });
   const atmos = proposal.atmos_service;
   const atmosPPD = atmos?.price_per_person_day || 0;
-  const days = [...new Set(items.map(i => i.day_number))].sort((a, b) => a - b);
+  // Teste em produção (13/12): dia só com itinerário (sem itens) também aparece no dia a dia.
+  const days = [...new Set([
+    ...items.map(i => i.day_number),
+    ...(extras?.edited_days ?? []).filter(d => (extras?.itinerary ?? []).some(l => l.day_number === d)),
+  ])].filter(d => d > 0).sort((a, b) => a - b);
   // Itemized per-line pricing is hidden from clients by default; only staff
   // can flip show_price_breakdown on for a given proposal (admins always see it).
   const showBreakdown = canShowPriceBreakdown(proposal, isAdmin);

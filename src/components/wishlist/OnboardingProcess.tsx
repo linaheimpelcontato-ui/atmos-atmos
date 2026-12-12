@@ -33,9 +33,9 @@ export default function OnboardingProcess({ language, onConfirm, onCancel }: Pro
         <p className="text-lg text-muted-foreground mb-10 leading-relaxed font-light">
           {txt(
             language,
-            "Para garantir a exclusividade e o padrão ATMOS de atendimento, nosso processo de montagem de roteiro personalizado segue 3 etapas fundamentais:",
-            "To ensure ATMOS exclusivity and service standards, our personalized itinerary process follows 3 fundamental steps:",
-            "Para garantizar la exclusividad y el estándar de atención ATMOS, nuestro proceso de armado de itinerario personalizado sigue 3 pasos fundamentales:"
+            "Para garantir a exclusividade e o padrão ATMOS de atendimento, nosso processo de montagem de roteiro personalizado segue 2 etapas fundamentais:",
+            "To ensure ATMOS exclusivity and service standards, our personalized itinerary process follows 2 fundamental steps:",
+            "Para garantizar la exclusividad y el estándar de atención ATMOS, nuestro proceso de armado de itinerario personalizado sigue 2 pasos fundamentales:"
           )}
         </p>
 
