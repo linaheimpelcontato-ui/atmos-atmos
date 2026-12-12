@@ -734,9 +734,9 @@ export default function WishlistReservationForm({ items, language, onClose }: Pr
             <p className="text-sm text-[#2e2019]/60 leading-relaxed font-light">
               {txt(
                 language,
-                "Para garantir a exclusividade e o padrão ATMOS de atendimento, nosso processo de reserva personalizada segue 3 etapas fundamentais:",
-                "To ensure ATMOS exclusivity and service standards, our personalized reservation process follows 3 fundamental steps:",
-                "Para garantizar la exclusividad y el estándar de atención ATMOS, nuestro proceso de reserva personalizado sigue 3 pasos fundamentales:"
+                "Para garantir a exclusividade e o padrão ATMOS de atendimento, nosso processo de reserva personalizada segue 2 etapas fundamentais:",
+                "To ensure ATMOS exclusivity and service standards, our personalized reservation process follows 2 fundamental steps:",
+                "Para garantizar la exclusividad y el estándar de atención ATMOS, nuestro proceso de reserva personalizado sigue 2 pasos fundamentales:"
               )}
             </p>
 

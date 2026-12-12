@@ -3181,7 +3181,9 @@ export default function ProposalFormDialog({
             const linkKey = savedSlug || shareToken;
             const fullLink = `${window.location.origin}/proposta/${linkKey}`;
             const client = prospects.find((p: any) => p.id === prospectId) as any;
-            const clientPhone = String(client?.phone ?? "").replace(/\D/g, "");
+            const rawPhone = String(client?.phone ?? "").replace(/\D/g, "");
+            // Teste em produção (13/12): número brasileiro sem o 55 não abre no wa.me; acrescenta o código do país.
+            const clientPhone = rawPhone.length === 10 || rawPhone.length === 11 ? `55${rawPhone}` : rawPhone;
             const firstName = String(client?.name ?? "").trim().split(/\s+/)[0] || "";
             // Texto provisório (decisão #34); a Lina aprova o final.
             const waText = `Olá${firstName ? `, ${firstName}` : ""}! Sua proposta da ATMOS está pronta: ${fullLink}`;
@@ -3454,7 +3456,7 @@ export default function ProposalFormDialog({
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs">Valor por pessoa/dia (R$) *</Label>
-                <CurrencyInput aria-label="Valor do serviço por pessoa/dia" className="h-8 text-sm tabular-nums" min={0} value={atmosService.price_per_person_day || ""} onValueChange={(value) => setAtmosService((s) => ({ ...s, price_per_person_day: value }))} required />
+                <CurrencyInput aria-label="Valor do serviço por pessoa/dia" className="h-8 text-sm tabular-nums" min={0} value={proposalId ? (atmosService.price_per_person_day ?? "") : (atmosService.price_per_person_day || "")} onValueChange={(value) => setAtmosService((s) => ({ ...s, price_per_person_day: value }))} required />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Receita Serviço</Label>
