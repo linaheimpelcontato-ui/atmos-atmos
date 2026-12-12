@@ -762,5 +762,10 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
   - **Teste no ambiente isolado** (cópia dos 107 produtos de produção, sem dado pessoal): ensaio, carga e repetição. Resultado: 75 fornecedores (novos ou completados, sem duplicar), 44 com dados bancários, 98 produtos com o código da planilha; fornecedor ligado em Canionismo, Rafting, Gota Sat Som, Passeio a Cavalo e nos extras; limite por guia da Veredas; EXT-004 a EXT-007 com os valores da planilha (Seguro Aventura 10/6 por pessoa/dia, ativo). A segunda rodada não mudou nada. Conferido na tela de Fornecedores: alerta de conta de terceiro em "Thiago (Alma na Mala)".
   - **Bug achado no teste e corrigido:** "Thiago" (PAR-GUI-028) era juntado com "Thiago (Alma na Mala)" (PAR-GUI-001) porque o nome era comparado sem o que está entre parênteses. No fornecedor o nome passa a ser comparado inteiro, e um cadastro já ligado a uma linha da planilha não é pego por outra.
   - **Diferença mantida (produção vence):** Veredas está com faixa "Intermediário" em produção e "Complexo" na planilha — conferir com a Lina.
-  - **Falta:** rodar em produção, pelo Gustavo, no próprio terminal: ensaio, `--apply` e novo ensaio. Em 12/12 o Gustavo decidiu não esperar a Lina (ver decisão #27); as duas dúvidas (faixa da Veredas, par da Aldeia Macaco) vão a ela à parte.
+  - **12/12/2026 — rodada em produção** pelo Gustavo, no próprio terminal, sem esperar a Lina (decisão #27); as duas dúvidas (faixa da Veredas, par da Aldeia Macaco) vão a ela à parte.
+    - Ensaio: 74 fornecedores novos e 1 completado (Matusalém), 44 com dados bancários; 98 produtos atualizados, 34 sem par, 1 pulado (Aldeia Macaco); 5 diferenças mantidas como estão em produção.
+    - Carga (`--apply`): os mesmos números, sem erro.
+    - Novo ensaio: 0 novos, 0 completados, 75 sem mudança; 0 produtos atualizados, 98 sem mudança.
+    - **Avisos:** o "Astro Turismo" de produção não tem as variações da planilha da Canopus (2) e do Observatório Bellatrix (1); os dois fornecedores foram cadastrados, mas não ficaram ligados ao produto. Criar as variações entra na Parte 2.
+    - Corrigido junto: a senha no terminal passou a ser lida tecla a tecla, aparecendo como `*` (o jeito anterior movia o cursor e limpava a tela).
   - **Ambiente isolado:** ficou com a cópia do catálogo de produção e os fornecedores da carga.
