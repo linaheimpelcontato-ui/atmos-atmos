@@ -3,6 +3,7 @@ import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCa
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
 import ItineraryLinesEditor, { lineOf, type ItineraryLine } from "@/components/admin/proposals/ItineraryLinesEditor";
 import { useProposalTextDefaults } from "@/components/admin/settings/ProposalTextsCard";
+import IncludedCardsEditor from "@/components/admin/IncludedCardsEditor";
 import TripParticipantsPanel from "@/components/admin/proposals/TripParticipantsPanel";
 import { EMPTY_COMPOSITION, audienceLabels, compositionFilled, compositionFrom, compositionPayload, compositionTotal, missingAudiences, splitByAudience, type GroupComposition } from "@/lib/groupComposition";
 import { dayVehicleLabels, guideCost, guideSale, usesGuide4x4, waterfallGuideLimit, waterfallRequires4x4, type DayVehicle, type GuideTariff } from "@/lib/guideTariffs";
@@ -3281,6 +3282,12 @@ export default function ProposalFormDialog({
               </div>
             </details>
           )}
+
+          {/* Incluso da proposta (decisão #46): cards do bloco "Incluso." da página do cliente. */}
+          <details className="bg-white p-5 rounded-[2rem] shadow-sm border border-black/[0.04]">
+            <summary className="cursor-pointer text-xs font-black text-foreground/80 uppercase tracking-widest">Incluso da proposta (cards)</summary>
+            <div className="mt-4"><IncludedCardsEditor proposalId={proposalId ?? null} /></div>
+          </details>
 
           {/* ── Section 2: Configuração do Roteiro ─────────────── */}
           <div className="space-y-4 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-black/[0.04]">
