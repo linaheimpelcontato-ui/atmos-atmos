@@ -3,6 +3,7 @@ import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCa
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
 import ItineraryLinesEditor, { lineOf, type ItineraryLine } from "@/components/admin/proposals/ItineraryLinesEditor";
 import { useProposalTextDefaults } from "@/components/admin/settings/ProposalTextsCard";
+import TripParticipantsPanel from "@/components/admin/proposals/TripParticipantsPanel";
 import { EMPTY_COMPOSITION, audienceLabels, compositionFilled, compositionFrom, compositionPayload, compositionTotal, missingAudiences, splitByAudience, type GroupComposition } from "@/lib/groupComposition";
 import { dayVehicleLabels, guideCost, guideSale, usesGuide4x4, waterfallGuideLimit, waterfallRequires4x4, type DayVehicle, type GuideTariff } from "@/lib/guideTariffs";
 import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPaymentFees, type FeePayer, type PaymentMethodRates, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
@@ -3234,6 +3235,11 @@ export default function ProposalFormDialog({
               </div>
             );
           })()}
+
+          {/* Decisão #38: participantes da viagem confirmada (fichas). */}
+          {proposalId && loadedLifecycle?.contract === "signed" && (
+            <TripParticipantsPanel proposalId={proposalId} slots={numPeople} startDate={startDate || null} />
+          )}
 
           {/* Textos da proposta (decisão #36): vazio = texto padrão de Configurações; a troca vale só para esta proposta. */}
           {textDefaults.length > 0 && (

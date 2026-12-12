@@ -1,6 +1,7 @@
 import { Settings } from "lucide-react";
 import TeamTab from "@/components/admin/settings/TeamTab";
 import ProposalTextsCard from "@/components/admin/settings/ProposalTextsCard";
+import TripSettingsCard from "@/components/admin/settings/TripSettingsCard";
 
 export default function AdminSettings() {
   return (
@@ -11,6 +12,7 @@ export default function AdminSettings() {
       </div>
       <TeamTab />
       <ProposalTextsCard />
+      <TripSettingsCard />
     </div>
   );
 }

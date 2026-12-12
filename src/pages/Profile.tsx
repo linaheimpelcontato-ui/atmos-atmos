@@ -9,6 +9,7 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage, type Language } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
+import MyTrips from "@/components/trips/MyTrips";
 
 const languageOptions: { code: Language; label: string; native: string }[] = [
   { code: "pt", label: "Português", native: "PT" },
@@ -190,6 +191,10 @@ export default function Profile() {
               {saving ? t("auth.loading") : t("profile.save")}
             </Button>
           </form>
+        </div>
+        {/* Decisão #38: Minhas viagens e "Quem vai com você" (fichas dos participantes). */}
+        <div className="container max-w-2xl pb-16">
+          <MyTrips />
         </div>
       </div>
     </Layout>
