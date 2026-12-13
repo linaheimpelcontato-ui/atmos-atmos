@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Carga do cadastro, Partes 1 e 2 (decisões #27 e #28): lê a planilha "ATMOS_Base_Dados_e_Regras" (v3.3) e
+// Carga do cadastro, Partes 1 e 2 (decisões #27 e #28); unidades de hospedagem (decisão #58): lê a planilha "ATMOS_Base_Dados_e_Regras" (v3.3) e
 //   - cadastra os fornecedores da aba Fornecedores (os que já existem são reconhecidos, sem duplicar);
 //   - liga o fornecedor aos produtos e às variações onde a planilha tem;
 //   - preenche faixa e limite por guia das cachoeiras (aba Tarifas guias);
@@ -140,6 +140,75 @@ const tariffs = (() => {
   for (const r of rows) if (/^ATM-CAC-\d+/.test(String(r[0]).trim())) out[String(r[0]).trim()] = { tier: TIERS[norm(r[2])] ?? null, limit: Number(r[3]) || null };
   return out;
 })();
+
+// ---------- unidades de hospedagem (decisões #57 e #58) ----------
+const OCCUPATIONS = [["single", "single", 1, "Single"], ["duplo", "casal", 2, "Duplo"], ["triplo", "triplo", 3, "Triplo"], ["quadruplo", "quadruplo", 4, null]];
+const intOrNull = (v) => { const s = String(v ?? "").trim(); if (!s || !/^\d+$/.test(s)) return null; return Number(s); };
+const unitKey = (s) => norm(s).split(" ").map((w) => w.replace(/s$/, "").replace(/(.)\1+/g, "$1")).join(" ");
+function unitBeds(v) {
+  const beds = {};
+  for (const [k, c] of [["double", "Camas de casal"], ["single", "Camas de solteiro"], ["sofa", "Sofá-cama"]]) { const n = intOrNull(col(v, c)); if (n !== null) beds[k] = n; }
+  for (const [k, c] of [["splittable", "Casal separável"], ["extra", "Cama extra"]]) { const t = tri(col(v, c)); if (t !== null) beds[k] = t; }
+  const notes = clean(col(v, "Obs. camas")); if (notes) beds.notes = notes;
+  return Object.keys(beds).length ? beds : null;
+}
+/** Uma linha da aba Variações Hospedagens → tipo de unidade no formato de produção (variables.room_modalities). */
+function unitFromSheet(v) {
+  const cap = intOrNull(col(v, "Capacidade máxima por unidade"));
+  const occ = norm(col(v, "Ocupações disponíveis"));
+  const price = (label) => {
+    const sale = money(col(v, `Venda diária – ${label}`)), cost = money(col(v, `Custo diária – ${label}`));
+    return { sale: sale ?? cost, cost: cost ?? sale };
+  };
+  const modalities = []; let missing = false;
+  for (const [token, type, capacity, label] of OCCUPATIONS) {
+    if (!occ.split(" ").includes(token)) continue;
+    const pr = label ? price(label) : { sale: null, cost: null };
+    if (pr.sale === null) missing = true;
+    modalities.push({ type, capacity, cost_price: pr.cost ?? 0, sale_price: pr.sale ?? 0, pricing_type: "per_room" });
+  }
+  if (occ.includes("casa inteira")) {
+    const pr = price("Casa inteira");
+    if (pr.sale === null) missing = true;
+    modalities.push({ type: "casa_inteira", capacity: cap ?? 1, cost_price: pr.cost ?? 0, sale_price: pr.sale ?? 0, pricing_type: "per_room" });
+  }
+  if (!modalities.length) missing = true;
+  const unit = { unit_label: clean(col(v, "Nome da variação")) ?? "", total_units: intOrNull(col(v, "Quantidade de unidades")) ?? 1, max_capacity: cap ?? 0, modalities };
+  const rooms = intOrNull(col(v, "Quartos por unidade")), baths = intOrNull(col(v, "Banheiros por unidade"));
+  if (rooms !== null) unit.rooms_per_unit = rooms;
+  if (baths !== null) unit.bathrooms_per_unit = baths;
+  const beds = unitBeds(v); if (beds) unit.beds = beds;
+  return { unit, missing, noCapacity: cap === null };
+}
+/** Preenche vars.room_modalities pela planilha; devolve o que mudou (vazio = nada). */
+function applyLodgingUnits(label, vars, varRows) {
+  const rows = varRows.filter((v) => !/inativo/i.test(col(v, "Status do cadastro")));
+  if (!rows.length) return [];
+  const current = Array.isArray(vars.room_modalities) ? vars.room_modalities : [];
+  if (!current.length) {
+    const built = rows.map(unitFromSheet);
+    vars.room_modalities = built.map((b) => b.unit);
+    const what = [`${built.length} unidades da planilha`];
+    if (built.some((b) => b.missing)) {
+      const tv = Array.isArray(vars.to_verify) ? vars.to_verify : [];
+      if (!tv.includes("valores das unidades")) vars.to_verify = [...tv, "valores das unidades"];
+      report.toVerify.push(`${label}: valores das unidades (${built.filter((b) => b.missing).map((b) => b.unit.unit_label).join(", ")})`);
+    }
+    for (const b of built) if (b.noCapacity) report.warnings.push(`${label}: unidade "${b.unit.unit_label}" sem capacidade na planilha.`);
+    return what;
+  }
+  const what = [];
+  for (const v of rows) {
+    const { unit } = unitFromSheet(v);
+    const cur = current.find((u) => unitKey(u.unit_label) === unitKey(unit.unit_label));
+    if (!cur) { report.differences.push(`${label}: unidade "${unit.unit_label}" da planilha não existe em produção (mantidas as unidades de produção)`); continue; }
+    for (const k of ["rooms_per_unit", "bathrooms_per_unit", "beds"]) {
+      if (unit[k] !== undefined && (cur[k] === undefined || cur[k] === null)) { cur[k] = unit[k]; what.push(`${k} de ${cur.unit_label}`); }
+    }
+    if (Number(cur.total_units) !== unit.total_units || Number(cur.max_capacity) !== unit.max_capacity) report.differences.push(`${label}: "${cur.unit_label}" em produção ${cur.total_units} un. × ${cur.max_capacity} pessoas, planilha ${unit.total_units} × ${unit.max_capacity} (mantido)`);
+  }
+  return what;
+}
 
 // ---------- conexão ----------
 async function connect() {
@@ -462,6 +531,7 @@ async function main() {
         if (cur === undefined || cur === null || cur === "" || (k === "comissao" && !Number(cur))) { vars[k] = v; what.push(k); }
         else if (String(cur) !== String(v)) report.differences.push(`${label}: ${k} em produção "${cur}", planilha "${v}" (mantido)`);
       }
+      if (p.type === "accommodation") what.push(...applyLodgingUnits(label, vars, variations.filter((x) => String(col(x, "Código Produto Principal")).trim() === code)));
       if (MIN_GROUP[code] && Array.isArray(vars.variations)) {
         for (const v of vars.variations) {
           const m = Object.entries(MIN_GROUP[code]).find(([k]) => norm(v.name).includes(k));
