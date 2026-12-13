@@ -26,6 +26,7 @@ describe("hospedagem por unidade e ocupação (decisão #57, regra 9)", () => {
     expect(s).toEqual({ units: 9, capacity: 30, rooms: 11, bathrooms: 10, modalities: ["Single", "Casal / Duplo", "Casa inteira"] });
     expect(summaryText(s)).toBe("9 un. · 30 pessoas · 11 quartos · 10 banheiros");
     expect(lodgingSummary([{ unit_label: "", total_units: 2, max_capacity: 2, modalities: [] }]).rooms).toBeNull();
+    expect(summaryText(lodgingSummary([{ unit_label: "", total_units: 1, max_capacity: 1, rooms_per_unit: 1, bathrooms_per_unit: 1, modalities: [] }]))).toBe("1 un. · 1 pessoa · 1 quarto · 1 banheiro");
   });
   it("descreve as camas", () => {
     expect(bedsLabel({ double: 1, single: 2, splittable: true, extra: false })).toBe("1 casal · 2 solteiro · casal separável");
