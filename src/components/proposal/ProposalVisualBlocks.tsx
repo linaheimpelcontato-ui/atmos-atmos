@@ -107,6 +107,25 @@ export function IncludedSection({ cards, title, kicker, notIncludedLabel, notInc
   );
 }
 
+/** Título do dia (teste em produção, 12/12; mesma regra da página do roteiro, decisão #33): o título escrito pela ATMOS
+ * vale; se for só "Dia N" (ou vazio), o título são os atrativos do dia (cachoeiras e experiências, até 3). */
+export function proposalDayTitle(label: string | null | undefined, items: { category: string; item_name?: string | null }[], fallback: string): string {
+  const own = (label || "").trim();
+  if (own && !/^(dia|day|d[ií]a)\s*\d+$/i.test(own)) return own;
+  const names = [...new Set(items
+    .filter(i => /cachoeira|experi/i.test(i.category))
+    .map(i => (i.item_name || "").trim())
+    .filter(Boolean))].slice(0, 3);
+  return names.length ? names.join(" · ") : (own || fallback);
+}
+
+/** "1 noite" / "2 noites" (o texto saía "1 noites"). */
+export function nightsLabel(nights: number, lang = "pt"): string {
+  if (lang === "en") return `${nights} ${nights === 1 ? "night" : "nights"}`;
+  if (lang === "es") return `${nights} ${nights === 1 ? "noche" : "noches"}`;
+  return `${nights} ${nights === 1 ? "noite" : "noites"}`;
+}
+
 export type PayStep = { percent: number; label: string; when: string; value: string; method?: string | null };
 
 export function PaymentTimeline({ steps, title }: { steps: PayStep[]; title: string }) {

@@ -26,7 +26,7 @@ import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
 import GalleryLightbox from "@/components/proposal/GalleryLightbox";
-import { IncludedSection, PaymentTimeline, visibleIncludedCards, type IncludedCard } from "@/components/proposal/ProposalVisualBlocks";
+import { IncludedSection, PaymentTimeline, nightsLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard } from "@/components/proposal/ProposalVisualBlocks";
 import { parseMapCoords } from "@/lib/mapCoords";
 import type { MapDay } from "@/components/proposal/ProposalMap";
 // Decisão #47: a biblioteca do mapa só carrega quando a proposta tem pontos com coordenadas.
@@ -1199,7 +1199,7 @@ export default function ProposalPublic() {
     ] : [];
     const date = proposal?.start_date ? (() => { const x = new Date(proposal.start_date + "T12:00:00"); x.setDate(x.getDate() + d - 1); return x.toLocaleDateString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR", { day: "2-digit", month: "short" }); })() : null;
     const highlights = [...new Set(dayItems.filter(i => i.item_name && !/(guia|monitor|servi[cç]o atmos)/i.test(i.category)).map(i => i.item_name as string))].slice(0, 5);
-    return { num: d, label: dayItems.find(i => i.day_label)?.day_label || `${t.day} ${d}`, date, img: getDayGallery(d)[0] || null, stats, highlights, points };
+    return { num: d, label: proposalDayTitle(dayItems.find(i => i.day_label)?.day_label, dayItems, `${t.day} ${d}`), date, img: getDayGallery(d)[0] || null, stats, highlights, points };
   });
   const showMap = mapDays.some(d => d.points.length > 0);
 
@@ -1439,7 +1439,7 @@ export default function ProposalPublic() {
               </div>
             )}
             <div className="flex gap-5 flex-wrap text-[13px] opacity-90">
-              <span>{Math.max(0, (proposal.num_days || 1) - 1)} {lang === "pt" ? "noites" : lang === "es" ? "noches" : "nights"} | {proposal.num_days} {t.days}</span>
+              <span>{nightsLabel(Math.max(0, (proposal.num_days || 1) - 1), lang)} | {proposal.num_days} {t.days}</span>
               <span>{proposal.num_people} {t.people.toLowerCase()}</span>
               {accommodations[0] && <span>{lang === "pt" ? "Base" : "Base"}: {accommodations[0].name}</span>}
               {proposal.prospects?.name && <span>{proposal.prospects.name}</span>}
@@ -1475,7 +1475,7 @@ export default function ProposalPublic() {
           return (
             <div className="flex gap-6 items-start flex-wrap justify-center">
               {tops.map(({ d, w }, i) => {
-                const label = items.find(it => it.day_number === d && it.day_label)?.day_label || `${t.day} ${d}`;
+                const label = proposalDayTitle(items.find(it => it.day_number === d && it.day_label)?.day_label, items.filter(it => it.day_number === d), `${t.day} ${d}`);
                 const img = getDayGallery(d)[0];
                 return (
                   <button key={d} type="button" data-testid="curation-day"
@@ -1529,7 +1529,7 @@ export default function ProposalPublic() {
         const dayItemsSorted = items
           .filter(i => i.day_number === dayNum)
           .sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
-        const dayLabel = dayItemsSorted[0]?.day_label || `${t.day} ${dayNum}`;
+        const dayLabel = proposalDayTitle(dayItemsSorted[0]?.day_label, dayItemsSorted, `${t.day} ${dayNum}`);
         const gallery = getDayGallery(dayNum);
         const isEven = dayIdx % 2 === 0;
         const wInfo = getDayWaterfallInfo(dayNum);
@@ -1937,7 +1937,7 @@ export default function ProposalPublic() {
                 const dayItemsSorted = items
                   .filter(i => i.day_number === dayNum)
                   .sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
-                const dayLabel = dayItemsSorted[0]?.day_label || `${t.day} ${dayNum}`;
+                const dayLabel = proposalDayTitle(dayItemsSorted[0]?.day_label, dayItemsSorted, `${t.day} ${dayNum}`);
                 const isExpanded = expandedDays.includes(dayNum);
                 
                 return (
