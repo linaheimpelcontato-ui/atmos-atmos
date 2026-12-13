@@ -19,6 +19,7 @@ import { Plus, Trash2, Hotel, AlertTriangle, Check, Home, CalendarIcon, ChevronD
 import { differenceInDays, parseISO, isValid, format, parse, eachDayOfInterval } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
+import { MODALITY_LABELS as LODGING_MODALITY_LABELS, bedsLabel, perPersonValue, type UnitBeds } from "@/lib/lodgingUnits";
 import { normalizeRoomConfigs, type RoomConfig } from "@/components/admin/products/RoomModalitiesEditor";
 import { AccommodationCostChecklistButton } from "./AccommodationCostChecklist";
 import AccommodationCostChecklist from "./AccommodationCostChecklist";
@@ -41,6 +42,9 @@ export type ProposalUnit = {
   total_units: number;
   max_capacity: number;
   rooms: ProposalRoom[];
+  /** Decisão #57: da ficha da unidade, para a distribuição de quartos no B2B. */
+  rooms_per_unit?: number;
+  beds?: UnitBeds;
 };
 
 export type ProposalAccommodation = {
@@ -61,14 +65,7 @@ export type ProposalAccommodation = {
   _commission_percent?: number;
 };
 
-const MODALITY_LABELS: Record<string, string> = {
-  single: "Single",
-  casal: "Casal / Duplo",
-  triplo: "Triplo",
-  quadruplo: "Quádruplo",
-  familia: "Família",
-  suite: "Suíte",
-};
+const MODALITY_LABELS = LODGING_MODALITY_LABELS;
 
 // ─── Calculation helpers ────────────────────────────────────────────
 
@@ -267,7 +264,9 @@ export default function ProposalAccommodationsSection({
   numPeople,
   startDate,
   proposalId,
+  segment,
 }: {
+  segment?: string | null;
   accommodations: ProposalAccommodation[];
   onChange: (accs: ProposalAccommodation[]) => void;
   catalogItems: any[];
@@ -335,6 +334,8 @@ export default function ProposalAccommodationsSection({
       total_units: rc.total_units,
       max_capacity: rc.max_capacity,
       rooms: [],
+      ...(rc.rooms_per_unit != null ? { rooms_per_unit: rc.rooms_per_unit } : {}),
+      ...(rc.beds ? { beds: rc.beds } : {}),
     };
 
     const arr = [...accommodations];
@@ -593,6 +594,9 @@ export default function ProposalAccommodationsSection({
                             <span className="text-xs font-medium">
                               {unit.unit_label || `Unidade ${unitIdx + 1}`} · {unit.total_units} unid. · máx {unit.max_capacity} pax/unid.
                             </span>
+                            {segment === "b2b" && bedsLabel(unit.beds || catalogUnit?.beds) && (
+                              <span className="text-[10px] text-muted-foreground">Camas: {bedsLabel(unit.beds || catalogUnit?.beds)}</span>
+                            )}
                           </div>
                           <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-destructive" onClick={() => removeUnit(accIdx, unitIdx)}>
                             <Trash2 className="h-3 w-3" />
@@ -622,7 +626,7 @@ export default function ProposalAccommodationsSection({
                         {unit.rooms.map((room, rIdx) => (
                           <div key={rIdx} className={`flex items-center gap-2 flex-wrap p-2 rounded-md border border-border bg-background ${!room.available ? "opacity-40" : ""}`}>
                             <span className="text-xs font-medium min-w-[80px]">{MODALITY_LABELS[room.type] || room.type}</span>
-                            <span className="text-[10px] text-muted-foreground">{room.capacity} pax</span>
+                            <span className="text-[10px] text-muted-foreground">{room.capacity} pax{room.price > 0 ? ` · ${formatBRL(perPersonValue({ capacity: room.capacity, sale_price: room.price, pricing_type: room.pricing_type }))}/pessoa` : ""}</span>
                             <div className="flex items-center gap-1">
                               <Label className="text-[10px] text-muted-foreground">Unid.</Label>
                               <Input

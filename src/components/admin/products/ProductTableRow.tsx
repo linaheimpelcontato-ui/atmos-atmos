@@ -1,5 +1,7 @@
 import React from "react";
 import { ImageIcon, Pencil, Trash2 } from "lucide-react";
+import { lodgingSummary, summaryText } from "@/lib/lodgingUnits";
+import { normalizeRoomConfigs } from "./RoomModalitiesEditor";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { 
@@ -107,6 +109,18 @@ export function ProductTableRow({
       case "category":
         return <InlineText value={p.category || ""} onSave={(v) => onUpdateField(p.id, "category", v)} placeholder="Geral" />;
       case "variations":
+        // Decisão #57: hospedagem mostra o resumo das unidades (regra 9).
+        if (p.type === "accommodation") {
+          const sum = lodgingSummary(normalizeRoomConfigs((p.variables as any)?.room_modalities));
+          return (
+            <div className="flex flex-col gap-0.5 min-w-[80px]" title={sum.modalities.join(" · ")}>
+              <span className={`text-xs font-bold ${sum.units > 0 ? "text-admin-primary" : "text-muted-foreground/40"}`}>
+                {sum.units > 0 ? summaryText(sum) : "Sem unidades"}
+              </span>
+              {sum.modalities.length > 0 && <span className="text-[10px] text-muted-foreground">{sum.modalities.join(" · ")}</span>}
+            </div>
+          );
+        }
         const count = (p.variables as any)?.variations?.length || 0;
         return (
           <div className="flex flex-col gap-1 min-w-[80px]">

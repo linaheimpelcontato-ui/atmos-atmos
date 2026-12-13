@@ -2,7 +2,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Trash2, Home } from "lucide-react";
+import { Plus, Trash2, Home, Wand2, AlertTriangle } from "lucide-react";
+import { formatBRL } from "@/lib/currency";
+import { bedsLabel, lodgingSummary, missingOccupations, perPersonValue, saleFollowingCost, summaryText, type UnitBeds } from "@/lib/lodgingUnits";
 
 export type RoomModality = {
   type: string;
@@ -17,6 +19,10 @@ export type RoomConfig = {
   total_units: number;
   max_capacity: number;
   modalities: RoomModality[];
+  /** Decisão #57 (regra 9): quartos, banheiros e camas de cada unidade. */
+  rooms_per_unit?: number;
+  bathrooms_per_unit?: number;
+  beds?: UnitBeds;
 };
 
 const MODALITY_TYPES = [
@@ -26,7 +32,13 @@ const MODALITY_TYPES = [
   { value: "quadruplo", label: "Quádruplo", defaultCapacity: 4 },
   { value: "familia", label: "Família", defaultCapacity: 5 },
   { value: "suite", label: "Suíte", defaultCapacity: 2 },
+  { value: "casa_inteira", label: "Casa inteira", defaultCapacity: 0 },
 ];
+
+const optNum = (v: string) => (v === "" ? undefined : Math.max(parseInt(v) || 0, 0));
+const triOptions = [["", "—"], ["sim", "Sim"], ["nao", "Não"]] as const;
+const triValue = (v: boolean | null | undefined) => (v === true ? "sim" : v === false ? "nao" : "");
+const triParse = (v: string) => (v === "sim" ? true : v === "nao" ? false : null);
 
 export function emptyRoomConfig(): RoomConfig {
   return { unit_label: "", total_units: 0, max_capacity: 1, modalities: [] };
@@ -161,14 +173,59 @@ function UnitEditor({
         </div>
       </div>
 
+      {/* Decisão #57: quartos, banheiros e camas da unidade (distribuição de quartos no B2B). */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {([["rooms_per_unit", "Quartos / unid."], ["bathrooms_per_unit", "Banheiros / unid."]] as const).map(([k, label]) => (
+          <div key={k} className="space-y-0.5">
+            <Label className="text-[10px] text-muted-foreground">{label}</Label>
+            <Input className="h-7 text-xs text-center tabular-nums" type="number" min={0} value={config[k] ?? ""}
+              onChange={(e) => updateConfig({ [k]: optNum(e.target.value) } as Partial<RoomConfig>)} />
+          </div>
+        ))}
+        {([["double", "Camas de casal"], ["single", "Camas de solteiro"], ["sofa", "Sofá-cama"]] as const).map(([k, label]) => (
+          <div key={k} className="space-y-0.5">
+            <Label className="text-[10px] text-muted-foreground">{label}</Label>
+            <Input className="h-7 text-xs text-center tabular-nums" type="number" min={0} value={config.beds?.[k] ?? ""}
+              onChange={(e) => updateConfig({ beds: { ...config.beds, [k]: optNum(e.target.value) } })} />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {([["splittable", "Casal separável em 2?"], ["extra", "Cama extra?"]] as const).map(([k, label]) => (
+          <div key={k} className="space-y-0.5">
+            <Label className="text-[10px] text-muted-foreground">{label}</Label>
+            <select aria-label={label} className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs" value={triValue(config.beds?.[k])}
+              onChange={(e) => updateConfig({ beds: { ...config.beds, [k]: triParse(e.target.value) } })}>
+              {triOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+        ))}
+        <div className="space-y-0.5 col-span-2">
+          <Label className="text-[10px] text-muted-foreground">Obs. camas</Label>
+          <Input className="h-7 text-xs" placeholder="Ex.: cama extra só no triplo" value={config.beds?.notes ?? ""}
+            onChange={(e) => updateConfig({ beds: { ...config.beds, notes: e.target.value || undefined } })} />
+        </div>
+      </div>
+      {bedsLabel(config.beds) && <p className="text-[11px] text-muted-foreground">Camas: {bedsLabel(config.beds)}</p>}
+
       {/* Modalities header */}
       <div className="flex items-center justify-between">
         <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
           Modalidades de Ocupação
         </h4>
-        <Button type="button" size="sm" variant="outline" onClick={addModality} className="h-7 text-xs">
-          <Plus className="h-3 w-3 mr-1" /> Modalidade
-        </Button>
+        <div className="flex gap-1.5">
+          {missingOccupations(config.max_capacity, config.modalities.map(m => m.type)).length > 0 && (
+            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => updateConfig({
+              modalities: [...config.modalities, ...missingOccupations(config.max_capacity, config.modalities.map(m => m.type))
+                .map(o => ({ type: o.type, capacity: o.capacity, cost_price: 0, sale_price: 0, pricing_type: "per_room" as const }))],
+            })}>
+              <Wand2 className="h-3 w-3 mr-1" /> Ocupações pela capacidade
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="outline" onClick={addModality} className="h-7 text-xs">
+            <Plus className="h-3 w-3 mr-1" /> Modalidade
+          </Button>
+        </div>
       </div>
 
       {config.modalities.map((m, idx) => (
@@ -176,7 +233,9 @@ function UnitEditor({
           <div className="flex items-center justify-between">
             <Select value={m.type} onValueChange={(v) => {
               const def = MODALITY_TYPES.find((t) => t.value === v);
-              updateModality(idx, { type: v, capacity: def?.defaultCapacity || m.capacity });
+              updateModality(idx, v === "casa_inteira"
+                ? { type: v, capacity: config.max_capacity || m.capacity, pricing_type: "per_room" }
+                : { type: v, capacity: def?.defaultCapacity || m.capacity });
             }}>
               <SelectTrigger className="h-8 text-xs w-[140px]"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -205,7 +264,10 @@ function UnitEditor({
                 className="h-7 text-xs text-right tabular-nums"
                 type="number" step="0.01" min={0}
                 value={m.cost_price || ""}
-                onChange={(e) => updateModality(idx, { cost_price: parseFloat(e.target.value) || 0 })}
+                onChange={(e) => {
+                  const cost = parseFloat(e.target.value) || 0;
+                  updateModality(idx, { cost_price: cost, sale_price: saleFollowingCost(m.cost_price || 0, m.sale_price || 0, cost) });
+                }}
               />
             </div>
             <div className="space-y-0.5">
@@ -227,6 +289,12 @@ function UnitEditor({
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+            {m.sale_price > 0 && <span>Por pessoa: <strong className="text-foreground">{formatBRL(perPersonValue(m))}</strong>{m.pricing_type !== "per_person" ? ` (${m.capacity} ${m.capacity === 1 ? "pessoa" : "pessoas"})` : ""}</span>}
+            {config.max_capacity > 0 && m.capacity > config.max_capacity && (
+              <span className="flex items-center gap-1 text-amber-700"><AlertTriangle className="h-3 w-3" />Acima da capacidade da unidade ({config.max_capacity})</span>
+            )}
           </div>
         </div>
       ))}
@@ -270,8 +338,15 @@ export default function RoomModalitiesEditor({
   const totalUnits = configs.reduce((s, c) => s + c.total_units, 0);
   const totalCapacity = configs.reduce((s, c) => s + c.total_units * c.max_capacity, 0);
 
+  const summary = lodgingSummary(configs);
   return (
     <div className="space-y-4">
+      {summary.units > 0 && (
+        <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs" data-testid="lodging-summary">
+          <p className="font-semibold">Propriedade: {summaryText(summary)}</p>
+          {summary.modalities.length > 0 && <p className="text-muted-foreground">Modalidades: {summary.modalities.join(" · ")}</p>}
+        </div>
+      )}
       {configs.map((config, idx) => (
         <UnitEditor
           key={idx}

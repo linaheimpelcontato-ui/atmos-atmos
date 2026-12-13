@@ -3488,6 +3488,7 @@ export default function ProposalFormDialog({
             numPeople={numPeople}
             startDate={startDate}
             proposalId={proposalId}
+            segment={segment}
           />
 
           {/* ── Section 4: Serviço ATMOS ───────────────────────── */}

@@ -28,6 +28,7 @@ import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog
 import GalleryLightbox from "@/components/proposal/GalleryLightbox";
 import { IncludedSection, PaymentTimeline, applyPhotoPrefs, nightsLabel, paymentMethodLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard, type PhotoPref } from "@/components/proposal/ProposalVisualBlocks";
 import { PhotoPrefsStrip } from "@/components/proposal/PhotoPrefsStrip";
+import StayUnits, { type StayLine } from "@/components/proposal/StayUnits";
 import { parseMapCoords } from "@/lib/mapCoords";
 import type { MapDay } from "@/components/proposal/ProposalMap";
 // Decisão #47: a biblioteca do mapa só carrega quando a proposta tem pontos com coordenadas.
@@ -321,7 +322,7 @@ export default function ProposalPublic() {
   const [dayObservations, setDayObservations] = useState<Record<number, string>>({});
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
   // Decisão #36: itinerário editável por dia e textos padrão da proposta.
-  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[]; photos?: Record<string, PhotoPref>; installment_methods?: { name: string | null; card_installments: string | null }[] } | null>(null);
+  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[]; photos?: Record<string, PhotoPref>; installment_methods?: { name: string | null; card_installments: string | null }[]; segment?: string | null; stay?: StayLine[] } | null>(null);
   const [savingPhotos, setSavingPhotos] = useState<string | null>(null);
   // Decisão #46: dias abertos no "Dia a dia" (lista que abre e fecha). null = ainda não mexeu: abre o primeiro.
   const [openDays, setOpenDays] = useState<Set<number> | null>(null);
@@ -1145,9 +1146,9 @@ export default function ProposalPublic() {
     return fallbackUrls;
   };
 
-  const getAccommodations = (): { name: string; sourceId: string; images: string[] }[] => {
+  const getAccommodations = (): { name: string; sourceId: string; images: string[]; productId?: string }[] => {
     const seen = new Set<string>();
-    const accs: { name: string; sourceId: string; images: string[] }[] = [];
+    const accs: { name: string; sourceId: string; images: string[]; productId?: string }[] = [];
     
     // First, add from dedicated proposal_accommodations
     if (proposal?.proposal_accommodations) {
@@ -1160,7 +1161,7 @@ export default function ProposalPublic() {
         if (seen.has(key)) continue;
         seen.add(key);
         const images = sourceId ? (dynamicAccImages[sourceId] || []) : [];
-        accs.push({ name, sourceId: sourceId || "", images });
+        accs.push({ name, sourceId: sourceId || "", images, productId: acc.product_id });
       }
     }
 
@@ -1908,6 +1909,7 @@ export default function ProposalPublic() {
                           : "A haven of peace and sophistication, handpicked to ensure your rest is as extraordinary as your adventures in Chapada."}
                       </p>
                     </div>
+                    {acc.productId && <StayUnits lines={(extras?.stay ?? []).filter(l => l.product_id === acc.productId)} segment={extras?.segment} lang={lang} />}
                   </div>
                 ))}
               </div>
