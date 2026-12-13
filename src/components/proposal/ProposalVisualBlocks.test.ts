@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoIncludedDetail, visibleIncludedCards, type IncludedCard } from "./ProposalVisualBlocks";
+import { autoIncludedDetail, nightsLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard } from "./ProposalVisualBlocks";
 
 const items = [
   { category: "Guia ATMOS", item_name: "Henrique" },
@@ -27,5 +27,28 @@ describe("Incluso (decisão #46)", () => {
     const out = visibleIncludedCards(cards, items);
     expect(out.map(c => c.key)).toEqual(["guias", "atend"]);
     expect(out[0].detail).toBe("Henrique · Marília");
+  });
+});
+
+describe("proposalDayTitle e nightsLabel (teste em produção, 12/12)", () => {
+  const items = [
+    { category: "Experiências", item_name: "Yoga e Meditação" },
+    { category: "Cachoeira/Ingressos", item_name: "Macacão" },
+    { category: "Cachoeira/Ingressos", item_name: "Macacão" },
+    { category: "Serviços", item_name: "Transfer" },
+  ];
+  it("troca o 'Dia N' pelos atrativos do dia", () => {
+    expect(proposalDayTitle("Dia 1", items, "Dia 1")).toBe("Yoga e Meditação · Macacão");
+    expect(proposalDayTitle("", items, "Dia 1")).toBe("Yoga e Meditação · Macacão");
+  });
+  it("mantém o título escrito pela ATMOS e o 'Dia N' quando não há atrativo", () => {
+    expect(proposalDayTitle("Chegada e cachoeiras", items, "Dia 1")).toBe("Chegada e cachoeiras");
+    expect(proposalDayTitle("Dia 2", [{ category: "Serviços", item_name: "Transfer" }], "Dia 2")).toBe("Dia 2");
+  });
+  it("singular e plural das noites", () => {
+    expect(nightsLabel(1)).toBe("1 noite");
+    expect(nightsLabel(2)).toBe("2 noites");
+    expect(nightsLabel(1, "en")).toBe("1 night");
+    expect(nightsLabel(3, "es")).toBe("3 noches");
   });
 });
