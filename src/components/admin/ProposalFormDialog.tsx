@@ -1453,8 +1453,9 @@ export default function ProposalFormDialog({
     const newGrid: DayItem[] = [];
     days.forEach((day: any, i: number) => {
       const d = Number(day?.day ?? day?.dayNumber) || i + 1;
-      const counters: Record<string, number> = {};
-      const next = (cat: string) => { counters[cat] = (counters[cat] ?? -1) + 1; return counters[cat]; };
+      // A posição do item é única no dia (não por categoria): o servidor recusa duas linhas na mesma posição.
+      let position = -1;
+      const next = (_cat: string) => { position += 1; return position; };
       let hasWaterfall = false;
       (Array.isArray(day?.items) ? day.items : []).forEach((it: any) => {
         const pid = it?.catalog_item_id || it?.product_id;
