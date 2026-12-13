@@ -96,8 +96,9 @@ export function lodgingSummary(units: LodgingUnitInfo[]) {
 
 export function summaryText(s: ReturnType<typeof lodgingSummary>): string {
   if (!s.units) return "";
-  const parts = [`${s.units} un.`, `${s.capacity} pessoas`];
-  if (s.rooms != null) parts.push(`${s.rooms} quartos`);
-  if (s.bathrooms != null) parts.push(`${s.bathrooms} banheiros`);
+  const n = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many}`;
+  const parts = [`${s.units} un.`, n(s.capacity, "pessoa", "pessoas")];
+  if (s.rooms != null) parts.push(n(s.rooms, "quarto", "quartos"));
+  if (s.bathrooms != null) parts.push(n(s.bathrooms, "banheiro", "banheiros"));
   return parts.join(" · ");
 }
