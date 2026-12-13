@@ -1,3 +1,4 @@
+import { publicVariations } from "@/lib/publicVariations";
 import { CatalogStatus } from "@/components/CatalogStatus";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -396,7 +397,7 @@ export default function MonteSeuRoteiro() {
           en: staticEntry?.description.en || getLangVal(db.description || "", 'en') || "", 
           es: staticEntry?.description.es || getLangVal(db.description || "", 'es') || "" 
         },
-        variations: vars.variations,
+        variations: publicVariations(vars.variations),
         type: "service",
         variables: vars,
         name: getLangVal(db.name, 'pt'),

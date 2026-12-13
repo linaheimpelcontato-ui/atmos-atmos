@@ -82,6 +82,10 @@ export type ProductVariation = {
   audience?: "adult" | "child_6_12" | "senior_60" | null;
   /** Grupo mínimo para oferecer a opção (regra 27; ex.: wraps só acima de 10 pessoas = 11). Vazio = sem mínimo. */
   minGroup?: number | null;
+  /** Status do cadastro (regra 25): "to_verify" com is_active=false = A verificar. */
+  status?: "to_verify" | null;
+  /** Campos próprios da categoria da opção, copiados do produto ao criar (regra 3). */
+  fields?: Record<string, unknown> | null;
 };
 
 export type Product = {

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Plus, Trash2, Image as ImageIcon, Check, Loader2, Store, Upload, Star, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
@@ -12,9 +11,10 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useRef } from "react";
 import { r2 } from "@/lib/r2";
+import { applyVariationStatus, CATALOG_STATUS_LABELS, differingFields, inheritableFields, inheritedValues, variationStatus, type CatalogStatus } from "./catalogRules";
 
 interface ProductVariationsTabProps {
-  product: Partial<Product> & { id?: string; name: string; type: string; unit_price?: number; cost_price?: number; variables?: any; tempId?: string };
+  product: Partial<Product> & { id?: string; name: string; type: string; unit_price?: number; cost_price?: number; variables?: any; tempId?: string; category?: string | null; supplier_id?: string | null };
   value: ProductVariation[];
   onChange: (variations: ProductVariation[]) => void;
   favorites?: string[];
@@ -63,6 +63,8 @@ export function ProductVariationsTab({
     enabled: !!(product.id || product.tempId) && !!info
   });
 
+  const fieldDefs = inheritableFields(product.type, product.category);
+
   const addVariation = () => {
     const newVar: ProductVariation = {
       id: crypto.randomUUID(),
@@ -72,7 +74,9 @@ export function ProductVariationsTab({
       description: "",
       is_active: true,
       media: [],
-      supplier_id: null
+      // Regra 3: a opção nasce com o fornecedor e os campos da categoria do produto; depois guarda os seus.
+      supplier_id: product.supplier_id || null,
+      fields: inheritedValues(product),
     };
     onChange([...variations, newVar]);
   };
@@ -427,10 +431,14 @@ export function ProductVariationsTab({
 
                   {/* Ações Rápidas */}
                   <div className="flex items-center gap-3 pt-6">
-                    <Switch 
-                      checked={v.is_active}
-                      onCheckedChange={(val) => updateVariation(v.id, { is_active: val })}
-                    />
+                    <select
+                      aria-label="Status da opção"
+                      value={variationStatus(v)}
+                      onChange={(e) => updateVariation(v.id, applyVariationStatus(v, e.target.value as CatalogStatus))}
+                      className="h-8 rounded-md border border-input bg-white px-1.5 text-[11px] font-semibold"
+                    >
+                      {(Object.keys(CATALOG_STATUS_LABELS) as CatalogStatus[]).map(k => <option key={k} value={k}>{CATALOG_STATUS_LABELS[k]}</option>)}
+                    </select>
                     <Button 
                       type="button"
                       variant="ghost"
@@ -442,6 +450,44 @@ export function ProductVariationsTab({
                     </Button>
                   </div>
                 </div>
+
+                {/* Campos da categoria desta opção (regra 3) */}
+                {fieldDefs.length > 0 && (
+                  <details className="mt-4 pt-3 border-t" open={!!v.fields && Object.keys(v.fields).length > 0}>
+                    <summary className="cursor-pointer text-[10px] font-bold uppercase tracking-tighter text-muted-foreground">
+                      Detalhes desta opção
+                      {differingFields(product, v.fields).length > 0 && <span className="ml-2 text-amber-700 normal-case font-semibold">{differingFields(product, v.fields).length} diferente(s) do produto</span>}
+                    </summary>
+                    <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2">
+                      {fieldDefs.map(f => {
+                        const value = (v.fields || {})[f.key];
+                        const differs = differingFields(product, v.fields).includes(f.key);
+                        const set = (raw: string) => {
+                          const next = { ...(v.fields || {}) };
+                          if (raw === "") delete next[f.key];
+                          else next[f.key] = f.type === "number" || f.type === "percent" ? (parseFloat(raw) || 0) : raw;
+                          updateVariation(v.id, { fields: next });
+                        };
+                        return (
+                          <label key={f.key} className="flex flex-col gap-0.5 text-[10px] text-muted-foreground">
+                            <span className={differs ? "text-amber-700 font-semibold" : ""}>{f.label}{differs ? " · diferente" : ""}</span>
+                            {f.type === "select" ? (
+                              <select aria-label={`${f.label} da opção`} value={value == null ? "" : String(value)} onChange={(e) => set(e.target.value)}
+                                className={cn("h-7 rounded border bg-transparent px-1 text-[11px]", differs ? "border-amber-400" : "border-input")}>
+                                <option value="">—</option>
+                                {Object.entries(f.options || {}).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                              </select>
+                            ) : (
+                              <input aria-label={`${f.label} da opção`} type={f.type === "text" ? "text" : "number"} value={value == null ? "" : String(value)}
+                                onChange={(e) => set(e.target.value)}
+                                className={cn("h-7 rounded border bg-transparent px-1 text-[11px]", differs ? "border-amber-400" : "border-input")} />
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
 
                 {/* Fornecedor */}
                 <div className="mt-4 pt-4 border-t flex items-center gap-3">

@@ -1,68 +1,42 @@
 import * as XLSX from 'xlsx';
 import { type Product } from '@/components/admin/products/shared';
+import { buildCatalogSheets, PRODUCTS_SHEET, VARIATIONS_SHEET } from '@/lib/catalogExcel';
+
+type Supplier = { id: string; name: string };
 
 /**
- * Exports products to an Excel file (.xlsx)
+ * Exporta o catálogo completo (regra 22): abas Produtos e Variações, com IDs, status, fornecedor e campos da categoria.
  */
-export function exportProductsToExcel(products: Product[], filename = 'produtos-atmos.xlsx') {
-  // Map data to a flat structure for Excel
-  const data = products.map(p => ({
-    'ID': p.id,
-    'Nome': p.name,
-    'Tipo': p.type,
-    'Categoria': p.category || '',
-    'Valor Venda': p.unit_price,
-    'Preço de Custo': p.cost_price || 0,
-    'Status': p.is_active ? 'Ativo' : 'Inativo',
-    'Descrição': p.description || '',
-    'Fornecedor ID': p.supplier_id || ''
-  }));
-
-  const worksheet = XLSX.utils.json_to_sheet(data);
+export function exportProductsToExcel(products: Product[], suppliers: Supplier[] = [], filename = 'produtos-atmos.xlsx') {
+  const sheets = buildCatalogSheets(products, suppliers);
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Produtos');
-
-  // Generate and download
+  for (const name of [PRODUCTS_SHEET, VARIATIONS_SHEET]) {
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(sheets[name]), name);
+  }
   XLSX.writeFile(workbook, filename);
 }
 
 /**
- * Imports products from an Excel file
+ * Lê as abas Produtos e Variações do arquivo. Só lê: o que gravar é decidido em planCatalogImport e confirmado na tela.
  */
-export async function importProductsFromExcel(file: File): Promise<Partial<Product>[]> {
-  return new Promise((resolve, reject) => {
+export async function readCatalogWorkbook(file: File): Promise<Record<string, Record<string, unknown>[]>> {
+  const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
     const reader = new FileReader();
-
-    reader.onload = (e) => {
-      try {
-        const data = new Uint8Array(e.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: 'array' });
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
-        
-        // Convert to JSON
-        const jsonData = XLSX.utils.sheet_to_json(worksheet) as any[];
-
-        // Map back to Product structure
-        const products: Partial<Product>[] = jsonData.map(row => ({
-          id: row['ID'] || undefined,
-          name: String(row['Nome'] || ''),
-          type: String(row['Tipo'] || 'other'),
-          category: row['Categoria'] ? String(row['Categoria']) : null,
-          unit_price: Number(row['Valor Venda'] || 0),
-          cost_price: Number(row['Preço de Custo'] || 0),
-          is_active: String(row['Status']).toLowerCase() === 'ativo',
-          description: row['Descrição'] ? String(row['Descrição']) : null,
-          supplier_id: row['Fornecedor ID'] ? String(row['Fornecedor ID']) : null,
-        }));
-
-        resolve(products);
-      } catch (err) {
-        reject(new Error('Erro ao processar arquivo Excel. Verifique o formato das colunas.'));
-      }
-    };
-
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
     reader.onerror = () => reject(new Error('Erro ao ler o arquivo.'));
     reader.readAsArrayBuffer(file);
   });
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
+  } catch {
+    throw new Error('Erro ao processar arquivo Excel. Verifique o formato.');
+  }
+  const out: Record<string, Record<string, unknown>[]> = {};
+  // Arquivo antigo (uma aba só) é lido como a aba Produtos.
+  const productsSheet = workbook.Sheets[PRODUCTS_SHEET] ?? workbook.Sheets[workbook.SheetNames[0]];
+  out[PRODUCTS_SHEET] = productsSheet ? (XLSX.utils.sheet_to_json(productsSheet, { defval: '' }) as Record<string, unknown>[]) : [];
+  const variationsSheet = workbook.Sheets[VARIATIONS_SHEET];
+  out[VARIATIONS_SHEET] = variationsSheet ? (XLSX.utils.sheet_to_json(variationsSheet, { defval: '' }) as Record<string, unknown>[]) : [];
+  return out;
 }
