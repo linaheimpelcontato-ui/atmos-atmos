@@ -126,6 +126,27 @@ export function nightsLabel(nights: number, lang = "pt"): string {
   return `${nights} ${nights === 1 ? "noite" : "noites"}`;
 }
 
+export type PhotoPref = { order?: string[] | null; hidden?: string[] | null };
+
+/** Decisão #53: ordem escolhida pela ATMOS primeiro, foto nova do catálogo no fim; escondidas saem (showHidden mantém para a edição). */
+export function applyPhotoPrefs(images: string[], pref?: PhotoPref | null, showHidden = false): string[] {
+  if (!pref) return images;
+  const order = (pref.order || []).filter(u => images.includes(u));
+  const rest = images.filter(u => !order.includes(u));
+  const all = [...order, ...rest];
+  if (showHidden) return all;
+  const hidden = new Set(pref.hidden || []);
+  return all.filter(u => !hidden.has(u));
+}
+
+/** Rótulo da forma de pagamento da parcela no "Como pagar" (ex.: "Crédito PagBank em 6x"). */
+export function paymentMethodLabel(name: string | null | undefined, cardInstallments?: number | null, lang = "pt"): string | null {
+  if (!name) return null;
+  const n = Number(cardInstallments) || 0;
+  if (n > 1) return `${name} ${lang === "en" ? "in" : "em"} ${n}x`;
+  return name;
+}
+
 export type PayStep = { percent: number; label: string; when: string; value: string; method?: string | null };
 
 export function PaymentTimeline({ steps, title }: { steps: PayStep[]; title: string }) {

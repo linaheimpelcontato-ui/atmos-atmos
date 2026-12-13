@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { autoIncludedDetail, nightsLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard } from "./ProposalVisualBlocks";
+import { applyPhotoPrefs, paymentMethodLabel } from "./ProposalVisualBlocks";
 
 const items = [
   { category: "Guia ATMOS", item_name: "Henrique" },
@@ -50,5 +51,18 @@ describe("proposalDayTitle e nightsLabel (teste em produção, 12/12)", () => {
     expect(nightsLabel(2)).toBe("2 noites");
     expect(nightsLabel(1, "en")).toBe("1 night");
     expect(nightsLabel(3, "es")).toBe("3 noches");
+  });
+});
+
+describe("fotos por proposta e forma de pagamento (decisão #53)", () => {
+  it("aplica a ordem, põe fotos novas no fim e tira as escondidas", () => {
+    expect(applyPhotoPrefs(["a", "b", "c", "d"], { order: ["c", "x", "a"], hidden: ["b"] })).toEqual(["c", "a", "d"]);
+    expect(applyPhotoPrefs(["a", "b"], { order: ["b"], hidden: ["b"] }, true)).toEqual(["b", "a"]);
+    expect(applyPhotoPrefs(["a", "b"], null)).toEqual(["a", "b"]);
+  });
+  it("mostra a forma com o nº de parcelas do cartão", () => {
+    expect(paymentMethodLabel("Crédito PagBank", 6)).toBe("Crédito PagBank em 6x");
+    expect(paymentMethodLabel("Pix Nubank PJ", 1)).toBe("Pix Nubank PJ");
+    expect(paymentMethodLabel(null, 3)).toBeNull();
   });
 });
