@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage, type Language } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import MyTrips from "@/components/trips/MyTrips";
+import AfterTrip from "@/components/trips/AfterTrip";
 
 const languageOptions: { code: Language; label: string; native: string }[] = [
   { code: "pt", label: "Português", native: "PT" },
@@ -233,6 +234,7 @@ export default function Profile() {
         {/* Decisão #38: Minhas viagens e "Quem vai com você" (fichas dos participantes). */}
         <div className="container max-w-2xl pb-16">
           <MyTrips />
+          <div className="mt-10"><AfterTrip /></div>
         </div>
       </div>
     </Layout>

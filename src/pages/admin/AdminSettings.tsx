@@ -3,6 +3,7 @@ import TeamTab from "@/components/admin/settings/TeamTab";
 import ProposalTextsCard from "@/components/admin/settings/ProposalTextsCard";
 import IncludedDefaultsCard from "@/components/admin/settings/IncludedDefaultsCard";
 import TripSettingsCard from "@/components/admin/settings/TripSettingsCard";
+import ReferralsCard from "@/components/admin/settings/ReferralsCard";
 import ChecklistDefaultsCard from "@/components/admin/settings/ChecklistDefaultsCard";
 
 export default function AdminSettings() {
@@ -17,6 +18,7 @@ export default function AdminSettings() {
       <IncludedDefaultsCard />
       <TripSettingsCard />
       <ChecklistDefaultsCard />
+      <ReferralsCard />
     </div>
   );
 }
