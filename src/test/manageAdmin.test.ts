@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createManageAdminHandler } from "../../supabase/functions/manage-admin/index";
+import { createManageAdminHandler } from "../../supabase/functions/manage-admin/handler";
 
 const callerId = "00000000-0000-4000-8000-000000000001";
 const targetId = "00000000-0000-4000-8000-000000000002";
