@@ -155,7 +155,7 @@ describe("proposal editor scrolling and exit", () => {
       { id: "e1", name: "Experiência B", type: "experience", is_active: true, unit_price: 200, cost_price: 120, supplier_id: null, variables: { pricingType: "per_person" } },
       { id: "h1", name: "Pousada C", type: "accommodation", is_active: true, unit_price: 500, cost_price: 400, supplier_id: null, variables: {} },
       { id: "it1", name: "Roteiro Pronto X", type: "itinerary", is_active: true, unit_price: 0, cost_price: 0, supplier_id: null,
-        variables: { duration: 2, days: [{ day: 1, items: [{ catalog_item_id: "w1" }, { catalog_item_id: "h1" }] }, { day: 2, items: [{ catalog_item_id: "e1" }] }] } },
+        variables: { duration: 2, days: [{ day: 1, items: [{ catalog_item_id: "e1" }, { catalog_item_id: "w1" }, { catalog_item_id: "h1" }] }, { day: 2, items: [{ catalog_item_id: "e1" }] }] } },
     ];
     mount("it1");
     await waitFor(() => expect(titleInput()).toHaveValue("Roteiro Pronto X"));
@@ -170,6 +170,10 @@ describe("proposal editor scrolling and exit", () => {
     expect(ids).toContain("1:w1");
     expect(ids).toContain("2:e1");
     expect(ids.some((x: string) => x.endsWith(":h1"))).toBe(false);
+    // Teste em produção (12/12): itens de categorias diferentes no mesmo dia não podem repetir a posição.
+    const day1 = items.filter((i: { day_number: number }) => i.day_number === 1).map((i: { item_index: number }) => i.item_index);
+    expect(day1.length).toBeGreaterThan(1);
+    expect(new Set(day1).size).toBe(day1.length);
     expect(items.find((i: { catalog_item_id?: string }) => i.catalog_item_id === "e1")).toMatchObject({ value: 200, cost_price: 120 });
   });
 
