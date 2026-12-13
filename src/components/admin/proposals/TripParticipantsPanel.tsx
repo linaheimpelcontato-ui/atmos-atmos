@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
+import TripAfterAdmin from "./TripAfterAdmin";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,6 +103,7 @@ export default function TripParticipantsPanel({ proposalId, slots, startDate }: 
         </div>
       )}
       {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+      <TripAfterAdmin proposalId={proposalId} />
     </section>
   );
 }
