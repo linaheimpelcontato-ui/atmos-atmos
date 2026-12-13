@@ -26,7 +26,8 @@ import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
 import GalleryLightbox from "@/components/proposal/GalleryLightbox";
-import { IncludedSection, PaymentTimeline, nightsLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard } from "@/components/proposal/ProposalVisualBlocks";
+import { IncludedSection, PaymentTimeline, applyPhotoPrefs, nightsLabel, paymentMethodLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard, type PhotoPref } from "@/components/proposal/ProposalVisualBlocks";
+import { PhotoPrefsStrip } from "@/components/proposal/PhotoPrefsStrip";
 import { parseMapCoords } from "@/lib/mapCoords";
 import type { MapDay } from "@/components/proposal/ProposalMap";
 // Decisão #47: a biblioteca do mapa só carrega quando a proposta tem pontos com coordenadas.
@@ -320,7 +321,8 @@ export default function ProposalPublic() {
   const [dayObservations, setDayObservations] = useState<Record<number, string>>({});
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
   // Decisão #36: itinerário editável por dia e textos padrão da proposta.
-  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[] } | null>(null);
+  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[]; photos?: Record<string, PhotoPref>; installment_methods?: { name: string | null; card_installments: string | null }[] } | null>(null);
+  const [savingPhotos, setSavingPhotos] = useState<string | null>(null);
   // Decisão #46: dias abertos no "Dia a dia" (lista que abre e fecha). null = ainda não mexeu: abre o primeiro.
   const [openDays, setOpenDays] = useState<Set<number> | null>(null);
   // Decisão #48: galerias em que nenhuma foto carregou (a área da foto some).
@@ -1091,7 +1093,22 @@ export default function ProposalPublic() {
 
 
 
-  const getDayGallery = (dayNum: number): string[] => {
+  // Decisão #53: grava a ordem e as fotos escondidas da galeria nesta proposta (só a ATMOS).
+  const savePhotoPrefs = async (scope: string, next: { order: string[]; hidden: string[] }) => {
+    if (!proposal?.id) return;
+    setExtras(prev => prev ? { ...prev, photos: { ...(prev.photos || {}), [scope]: next } } : prev);
+    setSavingPhotos(scope);
+    const { error } = await (supabase as any).from("proposal_photo_prefs")
+      .upsert({ proposal_id: proposal.id, scope, photo_order: next.order, hidden: next.hidden, updated_at: new Date().toISOString() }, { onConflict: "proposal_id,scope" });
+    setSavingPhotos(null);
+    if (error) toast({ title: "Não foi possível gravar as fotos", description: error.message, variant: "destructive" });
+  };
+  const photoPref = (scope: string) => extras?.photos?.[scope] ?? null;
+
+  const getDayGallery = (dayNum: number, showHidden = false): string[] =>
+    applyPhotoPrefs(getDayGalleryRaw(dayNum), photoPref(`day:${dayNum}`), showHidden);
+
+  const getDayGalleryRaw = (dayNum: number): string[] => {
     const dynamic = dynamicDayGalleries[dayNum];
     if (dynamic && dynamic.length > 0) return dynamic;
 
@@ -1611,6 +1628,10 @@ export default function ProposalPublic() {
 
                 {/* RIGHT — content with generous padding */}
                 <div className="flex-1 min-w-0 px-8 md:px-14 lg:px-16 py-10 md:py-12 flex flex-col justify-center">
+                  {editMode && isAdmin && (
+                    <PhotoPrefsStrip images={getDayGallery(dayNum, true)} pref={photoPref(`day:${dayNum}`)}
+                      saving={savingPhotos === `day:${dayNum}`} onChange={(next) => savePhotoPrefs(`day:${dayNum}`, next)} />
+                  )}
                   
                   <div className="mb-8">
                 {/* ── Badges: difficulty, distances, vehicle ── */}
@@ -1862,9 +1883,13 @@ export default function ProposalPublic() {
               <div className="flex gap-8 px-6 md:px-24">
                 {accommodations.map((acc, idx) => (
                   <div key={acc.sourceId || acc.name} className="flex-shrink-0 w-[85vw] md:w-[800px] group">
-                    {acc.images.length > 0 && !brokenGalleries.has(`acc-${acc.sourceId || acc.name}`) && (
+                    {(() => { const scope = `stay:${acc.sourceId || acc.name}`; return editMode && isAdmin && acc.images.length > 0 ? (
+                      <div className="mb-4"><PhotoPrefsStrip images={applyPhotoPrefs(acc.images, photoPref(scope), true)} pref={photoPref(scope)}
+                        saving={savingPhotos === scope} onChange={(next) => savePhotoPrefs(scope, next)} /></div>
+                    ) : null; })()}
+                    {acc.images.length > 0 && !brokenGalleries.has(`acc-${acc.sourceId || acc.name}`) && applyPhotoPrefs(acc.images, photoPref(`stay:${acc.sourceId || acc.name}`)).length > 0 && (
                     <div className="relative aspect-[16/10] md:aspect-[16/9] overflow-hidden rounded-2xl shadow-2xl mb-8">
-                      <ImageCarousel images={acc.images} alt={acc.name} lang={lang} onAllFailed={() => markBroken(`acc-${acc.sourceId || acc.name}`)} />
+                      <ImageCarousel images={applyPhotoPrefs(acc.images, photoPref(`stay:${acc.sourceId || acc.name}`))} alt={acc.name} lang={lang} onAllFailed={() => markBroken(`acc-${acc.sourceId || acc.name}`)} />
                       <div className="absolute top-6 left-6 z-20">
                         <span className="px-4 py-2 bg-white/90 backdrop-blur-md text-[10px] font-black uppercase tracking-widest text-[#2e2019]">
                           Opção {idx + 1}
@@ -2108,11 +2133,12 @@ export default function ProposalPublic() {
               return (
                 <PaymentTimeline
                   title={lang === "pt" ? "Como pagar" : lang === "es" ? "Cómo pagar" : "How to pay"}
-                  steps={proposal.payment_terms!.installments!.map(inst => ({
+                  steps={proposal.payment_terms!.installments!.map((inst, idx) => ({
                     percent: inst.percent,
                     label: inst.label,
                     when: dueLabels[inst.due_rule]?.[lang] || inst.due_rule,
                     value: fmt(grandTotal * (inst.percent / 100)),
+                    method: paymentMethodLabel(extras?.installment_methods?.[idx]?.name, Number(extras?.installment_methods?.[idx]?.card_installments) || null, lang),
                   }))}
                 />
               );
