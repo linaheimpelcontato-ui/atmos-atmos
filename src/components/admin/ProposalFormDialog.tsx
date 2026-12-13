@@ -44,6 +44,7 @@ import { ptBR } from "date-fns/locale";
 import ProposalAccommodationsSection, { calcAccommodationTotals, getAccommodationVariants, type ProposalAccommodation, type ProposalRoom } from "@/components/admin/proposals/ProposalAccommodationsSection";
 import { normalizeRoomConfigs } from "@/components/admin/products/RoomModalitiesEditor";
 import { pricingTypeLabels } from "@/components/admin/products/shared";
+import { productStatus, variationStatus } from "@/components/admin/products/catalogRules";
 import SignatureReviewDialog from "@/components/admin/finance/SignatureReviewDialog";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -1697,6 +1698,13 @@ export default function ProposalFormDialog({
   };
   const priceOnRequestLines = filledLines.filter(c => lineProduct(c)?.variables?.priceOnRequest === "sim" && !(c.value > 0));
   const minGroupLines = filledLines.filter(c => { const min = Number(lineVariation(c)?.minGroup) || 0; return min > 0 && numPeople < min; });
+  // Regra 25 (decisão #51): item que usa produto ou opção com o cadastro "A verificar".
+  const toVerifyLines = filledLines.filter(c => {
+    const product = lineProduct(c);
+    if (!product) return false;
+    const variation = lineVariation(c);
+    return productStatus(product) === "to_verify" || (!!variation && variationStatus(variation) === "to_verify");
+  });
   const approvingWithPending = (pendingValidation.length > 0 || priceOnRequestLines.length > 0) && (
     (status === "approved" && loadedLifecycle?.status !== "approved")
     || (!!contractStatus && ["sent", "signed"].includes(contractStatus) && contractStatus !== loadedLifecycle?.contract));
@@ -2774,6 +2782,17 @@ export default function ProposalFormDialog({
                         </div>
                         <ul className="list-disc list-inside pl-1 space-y-0.5">
                           {priceOnRequestLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {toVerifyLines.length > 0 && (
+                      <div className="mt-1.5 p-2 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-1">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{toVerifyLines.length} {toVerifyLines.length === 1 ? "item usa" : "itens usam"} cadastro "A verificar" (incompleto) — confira valores e fornecedor:</span>
+                        </div>
+                        <ul className="list-disc list-inside pl-1 space-y-0.5">
+                          {toVerifyLines.map((c) => <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category}{lineVariation(c) ? ` (${lineVariation(c)?.name})` : ""}</li>)}
                         </ul>
                       </div>
                     )}

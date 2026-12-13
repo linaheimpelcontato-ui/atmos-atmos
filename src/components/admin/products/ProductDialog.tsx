@@ -13,6 +13,7 @@ import {
   productTypeLabels, regionLabels, type Product, slugify
 } from "./shared";
 import { ProductMediaTab } from "./ProductMediaTab";
+import { applyProductStatus, CATALOG_STATUS_LABELS, productStatus, type CatalogStatus } from "./catalogRules";
 import { ProductVariationsTab } from "./ProductVariationsTab";
 import RoomModalitiesEditor, { normalizeRoomConfigs, type RoomConfig } from "./RoomModalitiesEditor";
 import { toast } from "sonner";
@@ -57,7 +58,7 @@ export function ProductDialog({
   const [formPrice, setFormPrice] = useState("");
   const [formCostPrice, setFormCostPrice] = useState("");
   const [formDescription, setFormDescription] = useState("");
-  const [formIsActive, setFormIsActive] = useState(true);
+  const [formStatus, setFormStatus] = useState<CatalogStatus>("active");
   const [formCategory, setFormCategory] = useState("");
   const [formRegion, setFormRegion] = useState("");
   const [formSubcategory, setFormSubcategory] = useState("");
@@ -118,7 +119,7 @@ export function ProductDialog({
         setFormPrice(editingProduct.unit_price.toString());
         setFormCostPrice(editingProduct.cost_price.toString());
         setFormDescription(editingProduct.description || "");
-        setFormIsActive(editingProduct.is_active);
+        setFormStatus(productStatus(editingProduct));
         setFormVariations((varsData.variations as any[]) || []);
         setFormTempId("");
         setFormVars(varsData);
@@ -131,7 +132,7 @@ export function ProductDialog({
         setFormPrice("");
         setFormCostPrice("");
         setFormDescription("");
-        setFormIsActive(true);
+        setFormStatus("active");
         setFormCategory("");
         setFormRegion("");
         setFormSubcategory("");
@@ -176,6 +177,11 @@ export function ProductDialog({
   const handleSave = () => {
     const coordsError = mapCoordsError(formVars.mapCoords);
     if (coordsError) { toast.error(coordsError); return; }
+    // Regra 28: "Tem variações? = Não" só com as opções inativas ou apagadas.
+    if (formVars.hasVariations === "nao" && formVariations.some(v => v.is_active !== false)) {
+      toast.error("Para marcar \"Tem variações? = Não\", inative ou apague antes as opções ativas na aba Variações.");
+      return;
+    }
     const varsObj: Record<string, unknown> = {};
     const fields = [
       ...getDialogFields(formType, formCategory),
@@ -204,9 +210,7 @@ export function ProductDialog({
       unit_price: parseFloat(formPrice) || 0,
       cost_price: parseFloat(formCostPrice) || 0,
       description: formDescription || null,
-      is_active: formIsActive,
-      supplier_id: formSupplierId || null,
-      variables: {
+      ...applyProductStatus({
         ...formVars,
         ...varsObj,
         subcategory: formSubcategory,
@@ -215,7 +219,8 @@ export function ProductDialog({
         variations: formVariations,
         room_modalities: formType === "accommodation" ? formRoomModalities : undefined,
         storage_id: formTempId || formVars.storage_id,
-      }
+      }, formStatus),
+      supplier_id: formVars.supplier_atmos ? null : (formSupplierId || null),
     };
 
     onSave(payload);
@@ -252,7 +257,7 @@ export function ProductDialog({
           <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col h-full">
             <div className="px-8 bg-white border-b border-admin-border/50">
               <TabsList className="bg-transparent h-14 w-full justify-start gap-8 rounded-none p-0">
-                {["geral", "variations", "images", "details", "fiscal"].map((t) => (
+                {["geral", "variations", "images", "details", "fiscal"].filter(t => t !== "variations" || formVars.hasVariations !== "nao").map((t) => (
                   <TabsTrigger 
                     key={t} 
                     ref={t === "images" ? galleryTabRef : undefined}
@@ -308,12 +313,27 @@ export function ProductDialog({
                       
                       <div className="space-y-2">
                         <Label className="text-sm font-bold text-admin-primary uppercase tracking-wider">Status</Label>
-                        <div className="flex items-center gap-3 h-12 px-4 bg-white rounded-xl border border-admin-border shadow-sm">
-                          <Switch checked={formIsActive} onCheckedChange={setFormIsActive} />
-                          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-                            {formIsActive ? "Publicado" : "Rascunho"}
-                          </span>
-                        </div>
+                        <Select value={formStatus} onValueChange={(v) => setFormStatus(v as CatalogStatus)}>
+                          <SelectTrigger aria-label="Status do cadastro" className="h-12 bg-white border-admin-border rounded-xl shadow-sm font-semibold"><SelectValue /></SelectTrigger>
+                          <SelectContent className="rounded-xl border-admin-border shadow-2xl">
+                            {(Object.keys(CATALOG_STATUS_LABELS) as CatalogStatus[]).map(k => (
+                              <SelectItem key={k} value={k} className="text-sm font-medium">{CATALOG_STATUS_LABELS[k]}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-[10px] text-muted-foreground">
+                          {formStatus === "active" ? "Aparece no site." : formStatus === "inactive" ? "Só a equipe vê (uso interno); continua disponível na proposta." : "Cadastro incompleto: fora do site; a proposta avisa ao usar."}
+                        </p>
+                        <Label className="text-sm font-bold text-admin-primary uppercase tracking-wider pt-2 block">Tem variações?</Label>
+                        <Select value={(formVars.hasVariations as string) || (formVariations.length > 0 ? "sim" : "nao_definido")}
+                          onValueChange={(v) => setFormVars(prev => ({ ...prev, hasVariations: v === "nao_definido" ? undefined : v }))}>
+                          <SelectTrigger aria-label="Tem variações?" className="h-12 bg-white border-admin-border rounded-xl shadow-sm font-semibold"><SelectValue /></SelectTrigger>
+                          <SelectContent className="rounded-xl border-admin-border shadow-2xl">
+                            <SelectItem value="sim">Sim (cadastrar opções)</SelectItem>
+                            <SelectItem value="nao">Não (sem opções)</SelectItem>
+                            {formVariations.length === 0 && <SelectItem value="nao_definido">Não definido</SelectItem>}
+                          </SelectContent>
+                        </Select>
                       </div>
                     </div>
 
@@ -524,7 +544,12 @@ export function ProductDialog({
 
                     <div className="space-y-2">
                       <Label className="text-sm font-bold text-admin-primary uppercase tracking-wider">Parceiro / Fornecedor</Label>
-                      <SupplierCombobox
+                      <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                        <input type="checkbox" checked={!!formVars.supplier_atmos}
+                          onChange={(e) => setFormVars(prev => ({ ...prev, supplier_atmos: e.target.checked || undefined }))} />
+                        A própria ATMOS (sem fornecedor de fora)
+                      </label>
+                      {!formVars.supplier_atmos && <SupplierCombobox
                         supplierId={formSupplierId}
                         productId={editingProduct?.id}
                         onSelect={(s) => {
@@ -538,7 +563,7 @@ export function ProductDialog({
                             }));
                           }
                         }}
-                      />
+                      />}
                     </div>
 
                     <Button 
@@ -583,6 +608,8 @@ export function ProductDialog({
                     type: formType,
                     unit_price: parseFloat(formPrice) || 0,
                     cost_price: parseFloat(formCostPrice) || 0,
+                    category: formCategory || null,
+                    supplier_id: formVars.supplier_atmos ? null : formSupplierId,
                     variables: formVars
                   }}
                   favorites={formVars.favorites || []}

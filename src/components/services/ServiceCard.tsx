@@ -1,3 +1,4 @@
+import { publicVariations } from "@/lib/publicVariations";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useWishlist } from "@/contexts/WishlistContext";
 import { motion } from "framer-motion";
@@ -15,7 +16,8 @@ export default function ServiceCard({ service, onClick }: ServiceCardProps) {
   const { language } = useLanguage();
   const { addItem, removeItem, isInWishlist } = useWishlist();
 
-  const variations = (service.variations || (service as any).variables?.variations || []) as any[];
+  // Regra 25: só opções ativas aparecem no site.
+  const variations = publicVariations((service.variations || (service as any).variables?.variations || []) as any[]);
   const dbImage = variations?.[0]?.media?.[0];
 
   const inWishlist = isInWishlist(service.id);

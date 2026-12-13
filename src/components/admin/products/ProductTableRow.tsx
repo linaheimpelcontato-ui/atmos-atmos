@@ -9,6 +9,7 @@ import {
 } from "./shared";
 import { type Product, type ColumnKey, type UpdatePayload } from "./shared";
 import { priceTierLabels } from "@/lib/guideTariffs";
+import { CATALOG_STATUS_LABELS, hasNoSupplier, productStatus, type CatalogStatus } from "./catalogRules";
 
 interface ProductTableRowProps {
   product: Product;
@@ -18,6 +19,8 @@ interface ProductTableRowProps {
   onClick: (product: Product) => void;
   onUpdateField: (id: string, field: keyof UpdatePayload, value: any) => void;
   onUpdateVariables: (id: string, vars: Record<string, any>) => void;
+  /** Status do cadastro (regra 25): Ativo, Inativo, A verificar. */
+  onSetStatus?: (product: Product, status: CatalogStatus) => void;
   onToggleActive: (id: string, active: boolean) => void;
   onDelete: (id: string) => void;
   getTypeLabel: (type: string) => string;
@@ -33,9 +36,11 @@ export function ProductTableRow({
   onUpdateVariables,
   onToggleActive,
   onDelete,
-  getTypeLabel
+  getTypeLabel,
+  onSetStatus,
 }: ProductTableRowProps) {
   const vars = (p.variables || {}) as Record<string, any>;
+  const status = productStatus(p);
 
   const renderCell = (key: ColumnKey) => {
     switch (key) {
@@ -64,6 +69,9 @@ export function ProductTableRow({
                 <span className="text-[9px] text-muted-foreground font-bold uppercase tracking-wider opacity-60 truncate">
                   {getProductSubcategory(p) || "Sem subcategoria"}
                 </span>
+                {hasNoSupplier(p) && (
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 rounded px-1" title="Ligue um fornecedor ou marque 'A própria ATMOS' (regra 2)">Sem fornecedor</span>
+                )}
               </div>
             </div>
           </div>
@@ -82,14 +90,16 @@ export function ProductTableRow({
         );
       case "status":
         return (
-          <div className="flex items-center gap-2 min-w-[80px]">
-            <div className={`h-1.5 w-1.5 rounded-full ${p.is_active ? "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]" : "bg-red-400"}`} />
-            <button
-              onClick={(e) => { e.stopPropagation(); onUpdateField(p.id, "is_active", !p.is_active); }}
-              className={`text-[10px] font-black uppercase tracking-widest transition-all hover:scale-105 ${p.is_active ? "text-green-600" : "text-red-400"}`}
+          <div className="flex items-center gap-2 min-w-[100px]" onClick={(e) => e.stopPropagation()}>
+            <div className={`h-1.5 w-1.5 rounded-full ${status === "active" ? "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]" : status === "to_verify" ? "bg-amber-500" : "bg-red-400"}`} />
+            <select
+              aria-label={`Status de ${p.name}`}
+              value={status}
+              onChange={(e) => onSetStatus ? onSetStatus(p, e.target.value as CatalogStatus) : onUpdateField(p.id, "is_active", e.target.value === "active")}
+              className={`bg-transparent text-[10px] font-black uppercase tracking-widest cursor-pointer ${status === "active" ? "text-green-600" : status === "to_verify" ? "text-amber-700" : "text-red-400"}`}
             >
-              {p.is_active ? "Ativo" : "Inativo"}
-            </button>
+              {(Object.keys(CATALOG_STATUS_LABELS) as CatalogStatus[]).map(k => <option key={k} value={k}>{CATALOG_STATUS_LABELS[k]}</option>)}
+            </select>
           </div>
         );
       case "type":

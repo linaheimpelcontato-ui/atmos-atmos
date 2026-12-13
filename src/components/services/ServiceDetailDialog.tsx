@@ -1,3 +1,4 @@
+import { publicVariations } from "@/lib/publicVariations";
 import { ItinerariesWithProduct } from "@/components/favorites/ItinerariesWithProduct";
 import { useEffect, useState, useMemo } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -83,7 +84,7 @@ export default function ServiceDetailDialog({
 
   // Sync selected variation when service changes
   useEffect(() => {
-    const variations = (service?.variations || (service as any)?.variables?.variations || []) as any[];
+    const variations = publicVariations((service?.variations || (service as any)?.variables?.variations || []) as any[]);
     if (variations.length > 0 && selectedVarIds.length === 0) {
       setSelectedVarIds([variations[0].id]);
     } else if (variations.length === 0) {
@@ -108,7 +109,7 @@ export default function ServiceDetailDialog({
     return () => { document.body.style.overflow = ""; };
   }, [open]);
 
-  const variations = (service?.variations || (service as any)?.variables?.variations || []) as any[];
+  const variations = publicVariations((service?.variations || (service as any)?.variables?.variations || []) as any[]);
   const selectedVar = useMemo(() => 
     variations.find(v => v.id === selectedVarIds[selectedVarIds.length - 1]) || (variations.length > 0 ? variations[0] : null)
   , [variations, selectedVarIds]);

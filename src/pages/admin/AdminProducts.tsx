@@ -20,14 +20,19 @@ import {
   getProductRegion, regionLabels
 } from "@/components/admin/products/shared";
 import { ProductTableRow } from "@/components/admin/products/ProductTableRow";
+import { applyProductStatus, hasNoSupplier, productStatus, type CatalogStatus } from "@/components/admin/products/catalogRules";
 import { priceTierLabels } from "@/lib/guideTariffs";
 import { GuideTariffsCard } from "@/components/admin/products/GuideTariffsCard";
 import { useRowSelection } from "@/hooks/useRowSelection";
 
-import { exportProductsToExcel, importProductsFromExcel } from "@/lib/excelUtils";
+import { exportProductsToExcel, readCatalogWorkbook } from "@/lib/excelUtils";
+import { planCatalogImport, type CatalogImportPlan } from "@/lib/catalogExcel";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 export default function AdminProducts() {
   const [search, setSearch] = useState("");
+  // Regras 2 e 25 (decisão #51): filtros de cadastro.
+  const [catalogFilter, setCatalogFilter] = useState<"all" | "no_supplier" | "to_verify">("all");
   const [activeTab, setActiveTab] = useState("experience");
   const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>(getVisibleColumns(activeTab));
   
@@ -134,16 +139,29 @@ export default function AdminProducts() {
     }
   });
 
+  // Regra 22 (decisão #51): a importação mostra antes o que muda e só grava depois da confirmação.
+  const [importPlan, setImportPlan] = useState<CatalogImportPlan | null>(null);
+  const fetchAllSuppliers = async () => {
+    const { data, error } = await supabase.from("suppliers").select("id, name");
+    if (error) throw error;
+    return (data || []) as { id: string; name: string }[];
+  };
+
   const importMutation = useMutation({
-    mutationFn: async (data: Partial<Product>[]) => {
-      // Supabase upsert will update if ID exists, or insert if not
-      // Using any[] cast because name is required for inserts but optional for updates in TS definition
-      const { error } = await supabase.from("products").upsert(data as any[], { onConflict: 'id' });
-      if (error) throw error;
+    mutationFn: async (plan: CatalogImportPlan) => {
+      if (plan.creates.length) {
+        const { error } = await supabase.from("products").insert(plan.creates as any[]);
+        if (error) throw error;
+      }
+      for (const u of plan.updates) {
+        const { error } = await supabase.from("products").update(u.patch as any).eq("id", u.id);
+        if (error) throw new Error(`${u.id}: ${error.message}`);
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-products"] });
-      toast({ title: "Produtos sincronizados com sucesso via Excel" });
+      setImportPlan(null);
+      toast({ title: "Catálogo importado" });
     },
     onError: (err: Error) => {
       toast({ title: "Erro na importação", description: err.message, variant: "destructive" });
@@ -152,14 +170,36 @@ export default function AdminProducts() {
 
   const handleImport = async (file: File) => {
     try {
-      const data = await importProductsFromExcel(file);
-      if (data.length > 0) {
-        importMutation.mutate(data);
-      } else {
-        toast({ title: "Planilha vazia", description: "Não encontramos produtos para importar.", variant: "default" });
+      const sheets = await readCatalogWorkbook(file);
+      const plan = planCatalogImport(products, await fetchAllSuppliers(), sheets);
+      if (!plan.creates.length && !plan.updates.length) {
+        toast({ title: "Nada para importar", description: plan.warnings[0] || "Não encontramos produtos ou opções no arquivo.", variant: "default" });
+        return;
       }
+      setImportPlan(plan);
     } catch (err: any) {
       toast({ title: "Erro no arquivo", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // Status grava is_active e a marca "A verificar" juntos (troca o variables inteiro, para poder tirar a marca).
+  const statusMutation = useMutation({
+    mutationFn: async ({ product, status }: { product: Product; status: CatalogStatus }) => {
+      const { data: current, error: readError } = await supabase.from("products").select("variables").eq("id", product.id).single();
+      if (readError) throw readError;
+      const next = applyProductStatus((current?.variables as Record<string, unknown>) || {}, status);
+      const { error } = await supabase.from("products").update(next as any).eq("id", product.id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-products"] }),
+    onError: (err: Error) => toast({ title: "Erro ao mudar o status", description: err.message, variant: "destructive" }),
+  });
+
+  const handleExport = async () => {
+    try {
+      exportProductsToExcel(products, await fetchAllSuppliers());
+    } catch (err: any) {
+      toast({ title: "Erro ao exportar", description: err.message, variant: "destructive" });
     }
   };
 
@@ -291,6 +331,8 @@ export default function AdminProducts() {
 
   const filteredProducts = useMemo(() => {
     let result = products.filter(p => p.type === activeTab);
+    if (catalogFilter === "no_supplier") result = result.filter(p => hasNoSupplier(p));
+    if (catalogFilter === "to_verify") result = result.filter(p => productStatus(p) === "to_verify");
     if (search) {
       const s = search.toLowerCase();
       result = result.filter(p => {
@@ -302,7 +344,12 @@ export default function AdminProducts() {
       });
     }
     return filterState.applyFilters(result);
-  }, [products, activeTab, search, filterState]);
+  }, [products, activeTab, search, filterState, catalogFilter]);
+
+  const tabCatalogCounts = useMemo(() => {
+    const inTab = products.filter(p => p.type === activeTab);
+    return { noSupplier: inTab.filter(p => hasNoSupplier(p)).length, toVerify: inTab.filter(p => productStatus(p) === "to_verify").length };
+  }, [products, activeTab]);
 
   const counts = useMemo(() => {
     return allTypes.reduce((acc, t) => {
@@ -360,11 +407,27 @@ export default function AdminProducts() {
             onNewCategory={() => setCatDialogOpen(true)}
             onSync={() => syncMutation.mutate()}
             isSyncing={syncMutation.isPending}
-            onExport={() => exportProductsToExcel(products)}
+            onExport={handleExport}
             onImport={handleImport}
             visibleColumns={visibleColumns}
             onVisibleColumnsChange={handleVisibleColumnsChange}
           />
+
+          <div className="flex flex-wrap items-center gap-2 pt-4 text-xs">
+            {([
+              ["all", "Todos"],
+              ["no_supplier", `Sem fornecedor (${tabCatalogCounts.noSupplier})`],
+              ["to_verify", `A verificar (${tabCatalogCounts.toVerify})`],
+            ] as const).map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setCatalogFilter(k)}
+                className={`rounded-full border px-3 py-1 font-semibold ${catalogFilter === k ? "bg-admin-primary text-white border-admin-primary" : "border-admin-border text-muted-foreground hover:bg-admin-muted"}`}>
+                {label}
+              </button>
+            ))}
+            {tabCatalogCounts.noSupplier > 0 && catalogFilter !== "no_supplier" && (
+              <span className="text-amber-700">{tabCatalogCounts.noSupplier} produto(s) sem fornecedor nesta aba.</span>
+            )}
+          </div>
 
           <div className="flex-1 py-6">
             {activeTab === "waterfall" && <GuideTariffsCard />}
@@ -391,6 +454,7 @@ export default function AdminProducts() {
                   onUpdateField={(id, field, value) => updateMutation.mutate({ id, [field]: value })}
                   onUpdateVariables={(id, vars) => updateMutation.mutate({ id, variables: vars })}
                   onToggleActive={(id, active) => updateMutation.mutate({ id, is_active: active })}
+                  onSetStatus={(prod, st) => statusMutation.mutate({ product: prod, status: st })}
                   onDelete={(id) => {
                     setItemToDelete(id);
                     setDeleteDialogOpen(true);
@@ -424,6 +488,34 @@ export default function AdminProducts() {
           toast({ title: `Categoria "${name}" criada` });
         }}
       />
+
+      <AlertDialog open={!!importPlan} onOpenChange={(o) => { if (!o && !importMutation.isPending) setImportPlan(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Importar catálogo</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                {importPlan && <>
+                  <p>Produtos: {importPlan.productsCreated} novo(s), {importPlan.productsUpdated} alterado(s).</p>
+                  <p>Opções: {importPlan.variationsCreated} nova(s), {importPlan.variationsUpdated} alterada(s).</p>
+                  <p className="text-xs text-muted-foreground">Coluna ausente ou célula vazia não apaga nada. Produto novo sem status entra como Inativo.</p>
+                  {importPlan.warnings.length > 0 && (
+                    <ul className="max-h-40 overflow-y-auto list-disc pl-5 text-xs text-amber-800">
+                      {importPlan.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                    </ul>
+                  )}
+                </>}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={importMutation.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction disabled={importMutation.isPending} onClick={(e) => { e.preventDefault(); if (importPlan) importMutation.mutate(importPlan); }}>
+              {importMutation.isPending ? "Gravando…" : "Confirmar e gravar"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <DeleteConfirmationDialog
         open={deleteDialogOpen}
