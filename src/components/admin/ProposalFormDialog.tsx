@@ -45,6 +45,7 @@ import ProposalAccommodationsSection, { calcAccommodationTotals, getAccommodatio
 import { normalizeRoomConfigs } from "@/components/admin/products/RoomModalitiesEditor";
 import { pricingTypeLabels } from "@/components/admin/products/shared";
 import { productStatus, variationStatus } from "@/components/admin/products/catalogRules";
+import ClientFavorites, { proposalRefs } from "@/components/admin/ClientFavorites";
 import SignatureReviewDialog from "@/components/admin/finance/SignatureReviewDialog";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -3764,6 +3765,16 @@ export default function ProposalFormDialog({
             </SheetTitle>
           </SheetHeader>
           <div className="mt-4 space-y-6">
+            {/* Decisão #56: favoritos atuais da conta do cliente, marcando os que já estão na proposta. */}
+            {prospectId && (
+              <div className="rounded-xl border border-border">
+                <p className="px-4 pt-3 text-xs font-bold uppercase tracking-widest">Favoritos no site</p>
+                <ClientFavorites prospectId={prospectId} refs={proposalRefs(
+                  (catalogItems as any[]).filter(p => grid.some(c => c.catalog_item_id === p.id) || proposalAccommodations.some((a: any) => a.product_id === p.id)),
+                  grid.map(c => c.item_name),
+                )} />
+              </div>
+            )}
             {wishlistLoading ? (
               <p className="text-sm text-muted-foreground">Carregando...</p>
             ) : !wishlistData ? (

@@ -1,3 +1,4 @@
+import ClientFavorites from "@/components/admin/ClientFavorites";
 import { isApprovedProposalStatus } from "@/lib/proposalStatus";
 import { useState, useEffect, useCallback } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,7 +15,7 @@ import ProspectTabContacts from "./prospect-tabs/ProspectTabContacts";
 import ProspectTabHistory from "./prospect-tabs/ProspectTabHistory";
 import ProspectTabIntelligence from "./prospect-tabs/ProspectTabIntelligence";
 import ProspectTabDocuments from "./prospect-tabs/ProspectTabDocuments";
-import { User, Users, Brain, History, FileText, Globe, ShoppingBag, Star, RotateCcw, Trash2, Building2 } from "lucide-react";
+import { User, Users, Brain, History, FileText, Globe, ShoppingBag, Star, RotateCcw, Trash2, Building2, Heart } from "lucide-react";
 import { format } from "date-fns";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -305,6 +306,7 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
                 <TabsTrigger value="intelligence" className="gap-2 px-6 rounded-xl data-[state=active]:bg-admin-primary data-[state=active]:text-white font-black text-[10px] uppercase tracking-widest"><Brain className="h-3.5 w-3.5" />Inteligência</TabsTrigger>
                 <TabsTrigger value="history" className="gap-2 px-6 rounded-xl data-[state=active]:bg-admin-primary data-[state=active]:text-white font-black text-[10px] uppercase tracking-widest"><History className="h-3.5 w-3.5" />Histórico</TabsTrigger>
                 <TabsTrigger value="documents" className="gap-2 px-6 rounded-xl data-[state=active]:bg-admin-primary data-[state=active]:text-white font-black text-[10px] uppercase tracking-widest"><FileText className="h-3.5 w-3.5" />Docs</TabsTrigger>
+                <TabsTrigger value="favorites" className="gap-2 px-6 rounded-xl data-[state=active]:bg-admin-primary data-[state=active]:text-white font-black text-[10px] uppercase tracking-widest"><Heart className="h-3.5 w-3.5" />Favoritos</TabsTrigger>
               </TabsList>
 
               <TabsContent value="general" className="bg-white">
@@ -318,6 +320,9 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
               </TabsContent>
               <TabsContent value="history" className="bg-white">
                 <ProspectTabHistory interactions={interactions} onAdd={handleAddInteraction} />
+              </TabsContent>
+              <TabsContent value="favorites" className="bg-white">
+                <ClientFavorites prospectId={prospect.id} />
               </TabsContent>
               <TabsContent value="documents" className="bg-white">
                 <ProspectTabDocuments prospectId={prospect.id} />
