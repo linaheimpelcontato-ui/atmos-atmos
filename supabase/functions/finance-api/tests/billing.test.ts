@@ -66,6 +66,7 @@ Deno.test("Rotina diária: segredo errado é recusado; certo envia pelo Resend c
       assert((init?.headers as Record<string, string>).Authorization === "Bearer service-fixture");
       const body = JSON.parse(String(init?.body));
       if (body.p_action === "claim") return Response.json({ data: claims++ === 0 ? claimed : { ...claimed, messages: [] } });
+      if (body.p_action === "mc_claim") return Response.json({ data: { items: [] } });
       marked = body.p_payload.results;
       return Response.json({ data: { updated: 2 } });
     },
@@ -107,4 +108,44 @@ Deno.test("rotas do registro e da configuração da cobrança", async () => {
   );
   assert(g.status === 200 && p.status === 200);
   assert(seen.join(",") === "billing.messages,billing.settings.save", seen.join(","));
+});
+
+Deno.test("ManyChat: sem chave fica simulado; com chave procura pelo telefone e põe a etiqueta", async () => {
+  const run = async (manychatApiKey?: string) => {
+    const calls: string[] = [];
+    let marked: Record<string, unknown>[] = [];
+    let claims = 0;
+    const handler = createHandler({
+      ...options, cronSecret: "c", serviceRoleKey: "s", manychatApiKey,
+      fetch: async (input, init) => {
+        const u = String(input);
+        if (u.startsWith("https://api.manychat.com/fb/")) {
+          calls.push(`${init?.method} ${u.replace("https://api.manychat.com/fb", "")} ${init?.body ?? ""}`);
+          assert((init?.headers as Record<string, string>).Authorization === "Bearer mc_fixture");
+          if (u.includes("findBySystemField")) return Response.json({ status: "success", data: { id: 123 } });
+          return Response.json({ status: "success" });
+        }
+        const body = JSON.parse(String(init?.body));
+        if (body.p_action === "claim") return Response.json({ data: { ...claimed, messages: [] } });
+        if (body.p_action === "mc_claim") {
+          return Response.json({ data: { items: claims++ === 0 ? [
+            { id: "x1", contact_id: null, phone: "5561988880001", action: "add_tag", name: "B2C_LOGIN_FEITO", value: null },
+            { id: "x2", contact_id: "77", phone: null, action: "set_field", name: "link_proposta", value: "https://a/p" },
+          ] : [] } });
+        }
+        marked = body.p_payload.results;
+        return Response.json({ data: { updated: 2 } });
+      },
+    });
+    const r = await handler(new Request(url("/billing/send"), { method: "POST", headers: { "x-finance-cron-secret": "c" } }));
+    return { json: await r.json(), calls, marked };
+  };
+  const off = await run(undefined);
+  assert(off.calls.length === 0 && off.json.data.manychat.simulated === 2, JSON.stringify(off));
+  const on = await run("mc_fixture");
+  assert(on.json.data.manychat.sent === 2, JSON.stringify(on.json));
+  assert(on.calls[0].startsWith("GET /subscriber/findBySystemField?phone=%2B5561988880001"), on.calls[0]);
+  assert(on.calls[1] === 'POST /subscriber/addTagByName {"subscriber_id":123,"tag_name":"B2C_LOGIN_FEITO"}', on.calls[1]);
+  assert(on.calls[2] === 'POST /subscriber/setCustomFieldByName {"subscriber_id":77,"field_name":"link_proposta","field_value":"https://a/p"}', on.calls[2]);
+  assert(on.marked[0].contact_id === "123", JSON.stringify(on.marked));
 });

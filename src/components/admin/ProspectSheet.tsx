@@ -11,6 +11,7 @@ import { Calendar, MessageSquare, Phone, Mail, ArrowRightLeft, Users, Clock, Plu
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import AttendancePanel from "@/components/admin/pipeline/AttendancePanel";
 
 interface Interaction {
   id: string;
@@ -34,6 +35,10 @@ interface Prospect {
   next_followup_at: string | null;
   stage_id: string | null;
   created_at: string;
+  human_attendance?: boolean | null;
+  assigned_at?: string | null;
+  suggested_dates?: string | null;
+  lost_reason?: string | null;
 }
 
 interface ProspectSheetProps {
@@ -44,6 +49,9 @@ interface ProspectSheetProps {
   stages: Stage[];
   onAddInteraction: (prospectId: string, type: string, content: string) => void;
   onUpdateFollowup: (prospectId: string, date: string) => void;
+  /** Decisão #59: quem atende (nome) e recarregar depois de Assumir/Perdido/reunião. */
+  assignedName?: string | null;
+  onChanged?: () => void;
 }
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
@@ -79,7 +87,7 @@ const SOURCE_LABELS: Record<string, string> = {
   import: "Importação",
 };
 
-export default function ProspectSheet({ open, onOpenChange, prospect, interactions, stages, onAddInteraction, onUpdateFollowup }: ProspectSheetProps) {
+export default function ProspectSheet({ open, onOpenChange, prospect, interactions, stages, onAddInteraction, onUpdateFollowup, assignedName, onChanged }: ProspectSheetProps) {
   const [newType, setNewType] = useState("note");
   const [newContent, setNewContent] = useState("");
   const [followupDate, setFollowupDate] = useState("");
@@ -140,6 +148,10 @@ export default function ProspectSheet({ open, onOpenChange, prospect, interactio
             ))}
           </div>
         </SheetHeader>
+
+        <div className="mt-3">
+          <AttendancePanel prospect={prospect} assignedName={assignedName} onChanged={onChanged} />
+        </div>
 
         {/* Proposal buttons */}
         <div className="mt-3 mb-1 space-y-2">

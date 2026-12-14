@@ -5,6 +5,8 @@ import IncludedDefaultsCard from "@/components/admin/settings/IncludedDefaultsCa
 import TripSettingsCard from "@/components/admin/settings/TripSettingsCard";
 import ReferralsCard from "@/components/admin/settings/ReferralsCard";
 import ChecklistDefaultsCard from "@/components/admin/settings/ChecklistDefaultsCard";
+import NotifyTemplatesCard from "@/components/admin/settings/NotifyTemplatesCard";
+import ContractTemplateCard from "@/components/admin/settings/ContractTemplateCard";
 
 export default function AdminSettings() {
   return (
@@ -19,6 +21,8 @@ export default function AdminSettings() {
       <TripSettingsCard />
       <ChecklistDefaultsCard />
       <ReferralsCard />
+      <NotifyTemplatesCard />
+      <ContractTemplateCard />
     </div>
   );
 }

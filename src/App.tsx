@@ -1,4 +1,5 @@
 import ReferralCapture from "@/components/trips/ReferralCapture";
+import PipelineLoginSync from "@/components/trips/PipelineLoginSync";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -117,6 +118,7 @@ const App = () => (
               <TooltipProvider>
               <CookieConsent />
               <ReferralCapture />
+              <PipelineLoginSync />
               <RouteTracker />
               <Toaster />
               <Sonner />

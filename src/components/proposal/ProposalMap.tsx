@@ -131,24 +131,24 @@ export default function ProposalMap({ base, days, lang, onOpenDay }: Props) {
   if (!cur) return null;
   return (
     <section id="b-mapa" data-testid="proposal-map" style={{ background: "#E9E0D1" }}>
-      <div className="px-6 md:px-[5vw] py-20 md:py-28 flex flex-col gap-7 max-w-[1360px] mx-auto">
+      <div className="px-6 prop:px-[5vw] py-20 prop:py-28 flex flex-col gap-7 max-w-[1360px] mx-auto">
         <div className="flex justify-between items-end flex-wrap gap-4">
-          <h2 className="m-0 font-extrabold text-5xl md:text-8xl tracking-tighter leading-[0.9]" style={{ color: "#2E1F1A" }}>{T(lang, "Mapa.", "Map.", "Mapa.")}</h2>
+          <h2 className="m-0 font-extrabold text-5xl prop:text-8xl tracking-tighter leading-[0.9]" style={{ color: "#2E1F1A" }}>{T(lang, "Mapa.", "Map.", "Mapa.")}</h2>
           <span className="text-[13px]" style={{ color: "#7A6555" }}>{T(lang, "Toque em um dia ou num ponto", "Tap a day or a point", "Toca un día o un punto")}</span>
         </div>
         <div className="flex flex-wrap gap-5 items-stretch">
-          <div className="relative min-w-0 min-h-[420px] md:min-h-[520px]" style={{ flex: "999 1 640px", background: "#F6F1E8", border: "1px solid #D9CCBA" }}>
+          <div className="relative min-w-0 min-h-[420px] prop:min-h-[520px]" style={{ flex: "999 1 640px", background: "#F6F1E8", border: "1px solid #D9CCBA" }}>
             {/* posição inline: o CSS do MapLibre põe "position: relative" no contêiner e zeraria a altura */}
             <div ref={box} style={{ position: "absolute", inset: 0 }} />
             {failed && <p className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: "#7A6555" }}>{T(lang, "Não foi possível carregar o mapa.", "The map could not be loaded.", "No se pudo cargar el mapa.")}</p>}
           </div>
           <div className="min-w-0 flex flex-col" style={{ flex: "1 1 360px", background: "#F6F1E8", border: "1px solid #D9CCBA" }} data-testid="map-day-card">
-            <div className="relative h-[260px] md:h-[300px]" style={{ background: "#DDD2C0" }}>
+            <div className="relative h-[260px] prop:h-[300px]" style={{ background: "#DDD2C0" }}>
               {cur.img && <img key={cur.img} src={cur.img} alt={cur.label} className="absolute inset-0 w-full h-full object-cover" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
               <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(30,20,16,0) 40%, rgba(30,20,16,0.8) 100%)" }} />
               <div className="absolute left-[22px] right-[22px] bottom-[18px] flex flex-col gap-1 text-[#F3EFE8]">
                 <span className="text-[13px] opacity-85">{T(lang, "Dia", "Day", "Día")} {cur.num}{cur.date ? ` · ${cur.date}` : ""}</span>
-                <span className="font-extrabold text-3xl md:text-[38px] tracking-tight leading-none">{cur.label}</span>
+                <span className="font-extrabold text-3xl prop:text-[38px] tracking-tight leading-none">{cur.label}</span>
               </div>
             </div>
             <div className="p-5 flex flex-col gap-4 flex-1">

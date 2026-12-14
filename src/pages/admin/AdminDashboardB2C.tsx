@@ -1,4 +1,5 @@
 import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { boardStages, isAwaitingStage, isClosedStage, type PipelineStage } from "@/lib/pipelineStages";
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -7,6 +8,7 @@ import { ptBR } from "date-fns/locale";
 import { Instagram, Globe, MessageCircle, UserPlus, Users, RotateCcw, BarChart3, Filter, AlertCircle, TrendingUp, DollarSign, Target, Clock, ArrowRight, CalendarIcon as CalIcon } from "lucide-react";
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
+import FavoritesRankingCard from "@/components/admin/dashboard/FavoritesRankingCard";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -117,14 +119,11 @@ export default function AdminDashboardB2C() {
   // KPIs
   const kpis = useMemo(() => {
     const total = filteredProspects.length;
-    const awaitingStage = stages.find((s: Stage) => (s.name as string)?.toLowerCase().includes("aguardando"));
-    const awaiting = awaitingStage ? filteredProspects.filter(p => p.stage_id === awaitingStage.id).length : 0;
-
-    const closedStage = stages.find((s: Stage) => {
-      const n = (s.name as string)?.toLowerCase() ?? "";
-      return n.includes("fechado") || n.includes("confirmad");
-    });
-    const closed = closedStage ? filteredProspects.filter(p => p.stage_id === closedStage.id).length : 0;
+    // Decisão #59: pelas chaves das etapas (aguardando atendente; do contrato assinado em diante).
+    const awaitingIds = new Set(stages.filter((s: Stage) => isAwaitingStage(s as unknown as PipelineStage)).map((s: Stage) => s.id));
+    const awaiting = filteredProspects.filter(p => awaitingIds.has(p.stage_id)).length;
+    const closedIds = new Set(stages.filter((s: Stage) => isClosedStage(s as unknown as PipelineStage)).map((s: Stage) => s.id));
+    const closed = filteredProspects.filter(p => closedIds.has(p.stage_id)).length;
     const convRate = total > 0 ? Math.round((closed / total) * 100) : 0;
 
     const acceptedProposals = filteredProposals.filter(p => isApprovedProposalStatus(p.status));
@@ -179,7 +178,7 @@ export default function AdminDashboardB2C() {
 
   // Pipeline funnel
   const pipelineData = useMemo(() => {
-    return stages.map((s: Stage) => ({
+    return boardStages(stages as unknown as PipelineStage[]).map((s) => ({
       name: s.name as string,
       count: filteredProspects.filter(p => p.stage_id === s.id).length,
       color: s.color as string,
@@ -671,6 +670,9 @@ export default function AdminDashboardB2C() {
           </Link>
         ))}
       </div>
+
+      {/* Decisão #62: relatório dos mais favoritados. */}
+      <FavoritesRankingCard />
     </motion.div>
   );
 }

@@ -163,6 +163,18 @@ describe("Contas a pagar e receber", () => {
     expect(screen.queryByText(/Pago pela sócia/)).not.toBeInTheDocument();
   });
 
+  it("does not book the fee as expense when the client paid the surcharge", async () => {
+    rows = [row({ id: "r-1", type: "receivable", description: "Parcela 1/2", counterparty: "Cliente", amount: "2000.00", balance: "2000.00" })];
+    state.command.mockResolvedValue({ settlement_id: "s-1", fee_status: "none" });
+    renderPage("receivable");
+    fireEvent.click(within(await screen.findByTestId("row-r-1")).getByRole("button", { name: /Receber/ }));
+    fireEvent.click(await screen.findByRole("combobox", { name: "Forma" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Crédito PagBank" }));
+    fireEvent.click(await screen.findByLabelText(/O cliente pagou a taxa/));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar baixa" }));
+    await waitFor(() => expect(state.command).toHaveBeenCalledWith("/transactions/r-1/settlements", expect.objectContaining({ fee_amount: 0, payment_method_id: "pm-1" })));
+  });
+
   it("shows the document status column and filters by it", async () => {
     rows = [row({ document_status: "pendente", document_status_label: "Pendente", open_pendencies: 1, paid_amount: "1000.00", balance: "0", display_status: "pago" })];
     renderPage();

@@ -83,9 +83,14 @@
 
   <!-- Support Pages -->
   <url>
-    <loc>https://atmos.tur.br/faq</loc>
-    <lastmod>2024-05-22</lastmod>
+    <loc>https://atmos.tur.br/duvidas</loc>
+    <lastmod>2026-12-14</lastmod>
     <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://atmos.tur.br/grupos-e-imersoes</loc>
+    <lastmod>2026-12-14</lastmod>
+    <priority>0.7</priority>
   </url>
   <url>
     <loc>https://atmos.tur.br/privacidade</loc>

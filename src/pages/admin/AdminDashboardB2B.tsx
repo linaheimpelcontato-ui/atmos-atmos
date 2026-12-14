@@ -1,4 +1,5 @@
 import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { boardStages, isAwaitingStage, isClosedStage, type PipelineStage } from "@/lib/pipelineStages";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -137,14 +138,11 @@ export default function AdminDashboardB2B() {
   // KPIs
   const kpis = useMemo(() => {
     const total = filteredProspects.length;
-    const awaitingStage = stages.find((s: Stage) => (s.name as string)?.toLowerCase().includes("aguardando"));
-    const awaiting = awaitingStage ? filteredProspects.filter(p => p.stage_id === awaitingStage.id).length : 0;
-
-    const closedStage = stages.find((s: Stage) => {
-      const n = (s.name as string)?.toLowerCase() ?? "";
-      return n.includes("fechado") || n.includes("confirmad");
-    });
-    const closed = closedStage ? filteredProspects.filter(p => p.stage_id === closedStage.id).length : 0;
+    // Decisão #59: pelas chaves das etapas (aguardando atendente; do contrato assinado em diante).
+    const awaitingIds = new Set(stages.filter((s: Stage) => isAwaitingStage(s as unknown as PipelineStage)).map((s: Stage) => s.id));
+    const awaiting = filteredProspects.filter(p => awaitingIds.has(p.stage_id)).length;
+    const closedIds = new Set(stages.filter((s: Stage) => isClosedStage(s as unknown as PipelineStage)).map((s: Stage) => s.id));
+    const closed = filteredProspects.filter(p => closedIds.has(p.stage_id)).length;
     const convRate = total > 0 ? Math.round((closed / total) * 100) : 0;
 
     const acceptedProposals = filteredProposals.filter(p => isApprovedProposalStatus(p.status));
@@ -199,7 +197,7 @@ export default function AdminDashboardB2B() {
 
   // Pipeline funnel
   const pipelineData = useMemo(() => {
-    return stages.map((s: Stage) => ({
+    return boardStages(stages as unknown as PipelineStage[]).map((s) => ({
       name: s.name as string,
       count: filteredProspects.filter(p => p.stage_id === s.id).length,
       color: s.color as string,

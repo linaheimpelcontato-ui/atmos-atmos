@@ -25,6 +25,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
+import ContractorDialog from "@/components/proposal/ContractorDialog";
 import GalleryLightbox from "@/components/proposal/GalleryLightbox";
 import { IncludedSection, PaymentTimeline, applyPhotoPrefs, nightsLabel, paymentMethodLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard, type PhotoPref } from "@/components/proposal/ProposalVisualBlocks";
 import { PhotoPrefsStrip } from "@/components/proposal/PhotoPrefsStrip";
@@ -195,7 +196,7 @@ const DIFFICULTY_CONFIG: Record<string, { pt: string; en: string; es: string; co
 /* ───── DayBanner (with dynamic background) ───── */
 function DayBanner({ children, bgImage }: { children: React.ReactNode; bgImage?: string }) {
   return (
-    <div className="relative w-full px-6 md:px-12 py-20 md:py-32 overflow-hidden bg-[#2e2019]">
+    <div className="relative w-full px-6 prop:px-12 py-20 prop:py-32 overflow-hidden bg-[#2e2019]">
       {/* Base layer: the leaf pattern pattern */}
       <div 
         className={`absolute inset-0 z-0 transition-opacity duration-1000 ${bgImage ? 'opacity-20 mix-blend-overlay' : 'opacity-100'}`}
@@ -700,6 +701,10 @@ export default function ProposalPublic() {
       if (context.isCurrent()) setSavingContract(false);
     }
   };
+
+  // Decisão #61: aprovar pede antes os dados do contratante.
+  const [contractorOpen, setContractorOpen] = useState(false);
+  const askContractor = () => { if (proposal && !approving) setContractorOpen(true); };
 
   const handleApprove = async () => {
     if (!proposal || approving) return;
@@ -1233,13 +1238,13 @@ export default function ProposalPublic() {
 
       {/* ══════════════════════ STICKY HEADER — client only ══════════════════════ */}
       {proposal.published_at && !isAdmin && (
-        <header ref={headerRef} className="proposal-public-header fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 md:px-10 py-2"
+        <header ref={headerRef} className="proposal-public-header fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 prop:px-10 py-2"
           style={{ background: "rgba(0,0,0,0.08)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)" }}>
-          <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-16 md:h-20 brightness-0 invert drop-shadow-xl" />
+          <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-16 prop:h-20 brightness-0 invert drop-shadow-xl" />
           <div className="min-w-0 flex flex-wrap items-center justify-end gap-2">
             {["sent", "negotiating"].includes(proposal.status) && !proposalExpired && (
               <button
-                onClick={handleApprove}
+                onClick={askContractor}
                 disabled={approving}
                 className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest transition-all hover:scale-105 shadow-lg"
                 style={{ background: "#16a34a", color: "#fff", boxShadow: "0 4px 20px rgba(22,163,74,0.3)" }}
@@ -1302,9 +1307,9 @@ export default function ProposalPublic() {
 
       {/* ══════════════════════ ADMIN EDIT BAR ══════════════════════ */}
       {isAdmin && (
-        <header ref={headerRef} className="proposal-public-header fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 md:px-10 py-2"
+        <header ref={headerRef} className="proposal-public-header fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 prop:px-10 py-2"
           style={{ background: "rgba(255,255,255,0.9)", borderBottom: "1px solid #e4dbcc", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", isolation: "isolate" }}>
-          <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-12 md:h-16 shrink-0" />
+          <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-12 prop:h-16 shrink-0" />
           <div className="min-w-0 flex flex-wrap justify-end gap-1">
             <button
               onClick={() => { if (window.history.length > 1) navigate(-1); else navigate("/admin"); }}
@@ -1437,7 +1442,7 @@ export default function ProposalPublic() {
         />
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(46,31,26,0.35) 0%, rgba(46,31,26,0) 28%, rgba(46,31,26,0.55) 70%, #2E1F1A 100%)" }} />
         <div className="absolute top-24 left-[5vw] right-[5vw] flex justify-between items-center gap-5 flex-wrap text-[13px] text-[#F3EFE8] z-10">
-          <nav className="hidden md:flex gap-6 opacity-90">
+          <nav className="hidden prop:flex gap-6 opacity-90">
             {showMap && <a href="#b-mapa" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "en" ? "Map" : "Mapa"}</a>}
             <a href="#b-dias" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Dia a dia" : lang === "es" ? "Día a día" : "Day by day"}</a>
             {accommodations.length > 0 && <a href="#b-estadia" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Estadia" : lang === "es" ? "Estadía" : "Stay"}</a>}
@@ -1445,15 +1450,15 @@ export default function ProposalPublic() {
           </nav>
           <span className="border border-[#F3EFE8]/60 rounded-full px-4 py-2 max-w-[60vw] truncate">{proposal.title}</span>
         </div>
-        <div className="relative w-full px-[5vw] pb-10 md:pb-14 text-[#F3EFE8]">
-          <h1 className="text-center font-extrabold leading-none m-0 mb-10 md:mb-16" style={{ fontSize: "clamp(72px, 15vw, 210px)", letterSpacing: "-0.05em" }}>
+        <div className="relative w-full px-[5vw] pb-10 prop:pb-14 text-[#F3EFE8]">
+          <h1 className="text-center font-extrabold leading-none m-0 mb-10 prop:mb-16" style={{ fontSize: "clamp(72px, 15vw, 210px)", letterSpacing: "-0.05em" }}>
             {(lang === "pt" && tx.opening_title) || "Chapada."}
           </h1>
-          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+          <div className="flex flex-col prop:flex-row prop:items-end prop:justify-between gap-4">
             {proposal.start_date && (
-              <div className="text-3xl md:text-4xl">
+              <div className="text-3xl prop:text-4xl">
                 {formatDate(proposal.start_date).split(" ")[0]}
-                <span className="text-lg md:text-xl opacity-75">{" "}— {formatDateFull(proposal.end_date || proposal.start_date)}</span>
+                <span className="text-lg prop:text-xl opacity-75">{" "}— {formatDateFull(proposal.end_date || proposal.start_date)}</span>
               </div>
             )}
             <div className="flex gap-5 flex-wrap text-[13px] opacity-90">
@@ -1463,14 +1468,14 @@ export default function ProposalPublic() {
               {proposal.prospects?.name && <span>{proposal.prospects.name}</span>}
             </div>
           </div>
-          <p className="text-center mt-8 md:mt-12 mb-0 text-lg md:text-[22px] italic font-light opacity-90" style={{ fontFamily: "Fraunces, Georgia, serif" }}>
+          <p className="text-center mt-8 prop:mt-12 mb-0 text-lg prop:text-[22px] italic font-light opacity-90" style={{ fontFamily: "Fraunces, Georgia, serif" }}>
             “{t.inspirational}”
           </p>
         </div>
       </section>
 
       {/* ══════════════════════ 2. CURADORIA (decisão #46) ══════════════════════ */}
-      <section className="px-[5vw] pt-16 pb-24 md:pb-28 flex flex-col items-center gap-16 md:gap-20 text-center" style={{ background: "#2E1F1A", color: "#F3EFE8" }} data-testid="curation">
+      <section className="px-[5vw] pt-16 pb-24 prop:pb-28 flex flex-col items-center gap-16 prop:gap-20 text-center" style={{ background: "#2E1F1A", color: "#F3EFE8" }} data-testid="curation">
         <div className="max-w-[980px] flex flex-col items-center gap-6">
           <span className="text-[13px] tracking-[3px] uppercase" style={{ color: "#E8B98A" }}>{t.brandTitle}</span>
           {(() => {
@@ -1480,12 +1485,12 @@ export default function ProposalPublic() {
             const head = cut > 0 ? main.slice(0, cut + " de forma ".length) : main;
             const tail = cut > 0 ? main.slice(cut + " de forma ".length) : "";
             return (
-              <p className="m-0 font-bold text-3xl md:text-5xl leading-[1.08] tracking-tight">
+              <p className="m-0 font-bold text-3xl prop:text-5xl leading-[1.08] tracking-tight">
                 {head}{tail && <span className="italic font-normal" style={{ fontFamily: "Fraunces, Georgia, serif" }}>{tail}</span>}
               </p>
             );
           })()}
-          <p className="m-0 text-base md:text-lg leading-relaxed" style={{ color: "#D8C6B6" }}>{t.brandText2}</p>
+          <p className="m-0 text-base prop:text-lg leading-relaxed" style={{ color: "#D8C6B6" }}>{t.brandText2}</p>
         </div>
         {(() => {
           const tops = days.map(d => ({ d, w: getDayWaterfallInfo(d) })).filter(x => x.w).slice(0, 5);
@@ -1501,10 +1506,10 @@ export default function ProposalPublic() {
                     className="group flex flex-col items-center gap-2 bg-transparent border-0 cursor-pointer text-[#F3EFE8]"
                     style={{ marginTop: [40, 0, 70, 20, 55][i] }}>
                     {img
-                      ? <img src={img} alt={label} loading="lazy" onError={(e) => { const el = e.currentTarget; el.onerror = null; el.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; }} className="w-[150px] h-[240px] md:w-[200px] md:h-[330px] object-cover block transition-transform duration-300 group-hover:-translate-y-1.5" style={{ background: "linear-gradient(160deg, #6B3F2A, #3A2A22)" }} />
-                      : <span aria-hidden="true" className="w-[150px] h-[240px] md:w-[200px] md:h-[330px] block" style={{ background: "linear-gradient(160deg, #6B3F2A, #3A2A22)" }} />}
+                      ? <img src={img} alt={label} loading="lazy" onError={(e) => { const el = e.currentTarget; el.onerror = null; el.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; }} className="w-[150px] h-[240px] prop:w-[200px] prop:h-[330px] object-cover block transition-transform duration-300 group-hover:-translate-y-1.5" style={{ background: "linear-gradient(160deg, #6B3F2A, #3A2A22)" }} />
+                      : <span aria-hidden="true" className="w-[150px] h-[240px] prop:w-[200px] prop:h-[330px] block" style={{ background: "linear-gradient(160deg, #6B3F2A, #3A2A22)" }} />}
                     <span className="text-xs tracking-[2px] uppercase mt-1.5" style={{ color: "#E8B98A" }}>{t.day} {String(d).padStart(2, "0")}</span>
-                    <span className="font-extrabold text-2xl md:text-[28px] tracking-tight leading-tight max-w-[200px]">{label}</span>
+                    <span className="font-extrabold text-2xl prop:text-[28px] tracking-tight leading-tight max-w-[200px]">{label}</span>
                     <span className="text-[13px]" style={{ color: "#B9A594" }}>
                       {[w!.difficulty && DIFFICULTY_CONFIG[w!.difficulty] ? (DIFFICULTY_CONFIG[w!.difficulty][lang] || w!.difficulty) : null, w!.distanceKm ? `${w!.distanceKm} km` : null].filter(Boolean).join(" · ")}
                     </span>
@@ -1514,7 +1519,7 @@ export default function ProposalPublic() {
             </div>
           );
         })()}
-        <div className="italic font-light text-3xl md:text-[40px]" style={{ fontFamily: "Fraunces, Georgia, serif", color: "#E8B98A" }}>
+        <div className="italic font-light text-3xl prop:text-[40px]" style={{ fontFamily: "Fraunces, Georgia, serif", color: "#E8B98A" }}>
           {(lang === "pt" && tx.curation_closing) || "Embarque nessa atmosfera."}
         </div>
       </section>
@@ -1527,9 +1532,9 @@ export default function ProposalPublic() {
       )}
 
       {/* ══════════════════════ DAY SECTIONS ══════════════════════ */}
-      <div id="b-dias" style={{ background: "#F3EDE3" }} className="pt-16 md:pt-24 pb-16">
-      <div className="px-6 md:px-[5vw] pb-8 flex justify-between items-end flex-wrap gap-4">
-        <h2 className="m-0 font-extrabold text-5xl md:text-8xl tracking-tighter leading-[0.9]" style={{ color: "#2E1F1A" }}>
+      <div id="b-dias" style={{ background: "#F3EDE3" }} className="pt-16 prop:pt-24 pb-16">
+      <div className="px-6 prop:px-[5vw] pb-8 flex justify-between items-end flex-wrap gap-4">
+        <h2 className="m-0 font-extrabold text-5xl prop:text-8xl tracking-tighter leading-[0.9]" style={{ color: "#2E1F1A" }}>
           {lang === "pt" ? "Dia a dia." : lang === "es" ? "Día a día." : "Day by day."}
         </h2>
         {!editMode && days.length > 1 && (
@@ -1581,20 +1586,20 @@ export default function ProposalPublic() {
             {/* ══════ LINHA DO DIA (abre e fecha, decisão #46) ══════ */}
             <button type="button" id={`day-${dayNum}`} data-testid="day-row" aria-expanded={isOpen}
               onClick={() => { if (editMode) return; setOpenDays(prev => { const n = new Set(prev ?? (days[0] != null ? [days[0]] : [])); if (n.has(dayNum)) n.delete(dayNum); else n.add(dayNum); return n; }); }}
-              className="w-full grid items-center gap-4 md:gap-7 px-6 md:px-[5vw] py-6 bg-transparent border-0 cursor-pointer text-left hover:bg-[#ECE4D7] transition-colors grid-cols-[90px_minmax(0,1fr)_30px] md:grid-cols-[150px_minmax(0,1fr)_auto_30px]"
+              className="w-full grid items-center gap-4 prop:gap-7 px-6 prop:px-[5vw] py-6 bg-transparent border-0 cursor-pointer text-left hover:bg-[#ECE4D7] transition-colors grid-cols-[90px_minmax(0,1fr)_30px] prop:grid-cols-[150px_minmax(0,1fr)_auto_30px]"
               style={{ borderTop: "1px solid #D9CCBA", color: "#2B1D17", scrollMarginTop: 80 }}>
               <span className="flex flex-col gap-0.5">
                 <span className="text-[11px] tracking-[2.5px] uppercase font-semibold" style={{ color: "#B4531E" }}>{t.day} {String(dayNum).padStart(2, "0")}</span>
                 {dayDate && (
                   <span className="flex items-baseline gap-1.5">
-                    <span className="font-extrabold text-3xl md:text-[46px] tracking-tight leading-none" style={{ color: "#2E1F1A" }}>{String(dayDate.getDate()).padStart(2, "0")}</span>
+                    <span className="font-extrabold text-3xl prop:text-[46px] tracking-tight leading-none" style={{ color: "#2E1F1A" }}>{String(dayDate.getDate()).padStart(2, "0")}</span>
                     <span className="text-[15px] font-semibold lowercase" style={{ color: "#6B3F2A" }}>{dayDate.toLocaleDateString(locale, { month: "short" }).replace(".", "")}</span>
                   </span>
                 )}
                 {dayDate && <span className="text-xs capitalize" style={{ color: "#9A8574" }}>{dayDate.toLocaleDateString(locale, { weekday: "long" })}</span>}
               </span>
-              <span className="font-extrabold text-2xl md:text-[44px] tracking-tight leading-none" style={{ color: "#2E1F1A" }}>{dayLabel}</span>
-              <span className="hidden md:flex gap-2.5 items-center flex-wrap justify-end">
+              <span className="font-extrabold text-2xl prop:text-[44px] tracking-tight leading-none" style={{ color: "#2E1F1A" }}>{dayLabel}</span>
+              <span className="hidden prop:flex gap-2.5 items-center flex-wrap justify-end">
                 {facts.map((f, fi) => (
                   <span key={fi} className="flex flex-col leading-tight min-h-[44px] justify-center px-3 py-1.5 rounded-xl" style={f.bg ? { background: f.bg, color: f.fg } : { border: "1px solid #D9CCBA" }}>
                     <span className="text-[10px] tracking-[1.5px] uppercase opacity-70">{f.k}</span>
@@ -1608,7 +1613,7 @@ export default function ProposalPublic() {
 
             {/* ══════ DAY BODY: image bleeds left, content right ══════ */}
             {isOpen && (
-            <div style={{ background: isEven ? "#fff" : "#fcfaf7" }} className="py-8 md:py-12 border-b border-[#e4dbcc] overflow-hidden" data-testid="day-body">
+            <div style={{ background: isEven ? "#fff" : "#fcfaf7" }} className="py-8 prop:py-12 border-b border-[#e4dbcc] overflow-hidden" data-testid="day-body">
               <div className="flex flex-col lg:flex-row lg:items-stretch min-h-[420px]">
 
                 {/* LEFT — image bleeds to screen edge (no left padding/margin) */}
@@ -1619,7 +1624,7 @@ export default function ProposalPublic() {
                       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
                       <div className="absolute bottom-8 left-8 right-8 pointer-events-none">
                         <p className="text-white/50 text-[10px] uppercase tracking-widest font-bold mb-1">{t.day} {dayNum}</p>
-                        <h4 className="text-white font-black text-2xl md:text-3xl uppercase font-outfit tracking-tighter leading-none">
+                        <h4 className="text-white font-black text-2xl prop:text-3xl uppercase font-outfit tracking-tighter leading-none">
                           {dayLabel}
                         </h4>
                       </div>
@@ -1628,7 +1633,7 @@ export default function ProposalPublic() {
                 )}
 
                 {/* RIGHT — content with generous padding */}
-                <div className="flex-1 min-w-0 px-8 md:px-14 lg:px-16 py-10 md:py-12 flex flex-col justify-center">
+                <div className="flex-1 min-w-0 px-8 prop:px-14 lg:px-16 py-10 prop:py-12 flex flex-col justify-center">
                   {editMode && isAdmin && (
                     <PhotoPrefsStrip images={getDayGallery(dayNum, true)} pref={photoPref(`day:${dayNum}`)}
                       saving={savingPhotos === `day:${dayNum}`} onChange={(next) => savePhotoPrefs(`day:${dayNum}`, next)} />
@@ -1721,7 +1726,7 @@ export default function ProposalPublic() {
                   {/* Day description */}
                   {dayDescriptions[dayNum] && (
                     <div className="mb-10">
-                      <p className="text-lg md:text-xl font-light leading-relaxed text-[#5c4a32] italic border-l-4 border-[#c4a97d] pl-6 py-1">
+                      <p className="text-lg prop:text-xl font-light leading-relaxed text-[#5c4a32] italic border-l-4 border-[#c4a97d] pl-6 py-1">
                         {dayDescriptions[dayNum]}
                       </p>
                     </div>
@@ -1734,8 +1739,8 @@ export default function ProposalPublic() {
                     return (
                       <ol className="mb-10 space-y-3" data-day-itinerary={dayNum}>
                         {lines.map((l, i) => (
-                          <li key={i} className="flex flex-col md:flex-row md:gap-6 border-b border-[#e4dbcc]/60 pb-3">
-                            <span className="md:w-20 shrink-0 text-[10px] md:text-sm font-black md:font-bold tracking-widest md:tracking-normal text-[#c4a97d] tabular-nums">{l.time || ""}</span>
+                          <li key={i} className="flex flex-col prop:flex-row prop:gap-6 border-b border-[#e4dbcc]/60 pb-3">
+                            <span className="prop:w-20 shrink-0 text-[10px] prop:text-sm font-black prop:font-bold tracking-widest prop:tracking-normal text-[#c4a97d] tabular-nums">{l.time || ""}</span>
                             <span className="text-[#2e2019] text-base font-light">{l.text}</span>
                           </li>
                         ))}
@@ -1868,28 +1873,28 @@ export default function ProposalPublic() {
           viewport={{ once: true }}
           transition={{ duration: 1 }}
           id="b-estadia"
-          className="bg-[#fcfaf7] py-24 md:py-32 overflow-hidden"
+          className="bg-[#fcfaf7] py-24 prop:py-32 overflow-hidden"
         >
           <div className="max-w-7xl mx-auto px-6 mb-16">
             <p className="text-[12px] uppercase tracking-[0.5em] font-bold mb-4" style={{ color: "#c4a97d" }}>
               {lang === "pt" ? "Sua Estadia" : lang === "es" ? "Tu Estadía" : "Your Stay"}
             </p>
-            <h2 className="text-4xl md:text-7xl font-black font-outfit uppercase tracking-tighter leading-none" style={{ color: "#2e2019" }}>
+            <h2 className="text-4xl prop:text-7xl font-black font-outfit uppercase tracking-tighter leading-none" style={{ color: "#2e2019" }}>
               {t.yourAccommodation}
             </h2>
           </div>
 
           <div className="relative">
             <ScrollArea className="w-full pb-12">
-              <div className="flex gap-8 px-6 md:px-24">
+              <div className="flex gap-8 px-6 prop:px-24">
                 {accommodations.map((acc, idx) => (
-                  <div key={acc.sourceId || acc.name} className="flex-shrink-0 w-[85vw] md:w-[800px] group">
+                  <div key={acc.sourceId || acc.name} className="flex-shrink-0 w-[85vw] prop:w-[800px] group">
                     {(() => { const scope = `stay:${acc.sourceId || acc.name}`; return editMode && isAdmin && acc.images.length > 0 ? (
                       <div className="mb-4"><PhotoPrefsStrip images={applyPhotoPrefs(acc.images, photoPref(scope), true)} pref={photoPref(scope)}
                         saving={savingPhotos === scope} onChange={(next) => savePhotoPrefs(scope, next)} /></div>
                     ) : null; })()}
                     {acc.images.length > 0 && !brokenGalleries.has(`acc-${acc.sourceId || acc.name}`) && applyPhotoPrefs(acc.images, photoPref(`stay:${acc.sourceId || acc.name}`)).length > 0 && (
-                    <div className="relative aspect-[16/10] md:aspect-[16/9] overflow-hidden rounded-2xl shadow-2xl mb-8">
+                    <div className="relative aspect-[16/10] prop:aspect-[16/9] overflow-hidden rounded-2xl shadow-2xl mb-8">
                       <ImageCarousel images={applyPhotoPrefs(acc.images, photoPref(`stay:${acc.sourceId || acc.name}`))} alt={acc.name} lang={lang} onAllFailed={() => markBroken(`acc-${acc.sourceId || acc.name}`)} />
                       <div className="absolute top-6 left-6 z-20">
                         <span className="px-4 py-2 bg-white/90 backdrop-blur-md text-[10px] font-black uppercase tracking-widest text-[#2e2019]">
@@ -1899,7 +1904,7 @@ export default function ProposalPublic() {
                     </div>
                     )}
                     <div className="max-w-2xl">
-                      <h3 className="text-3xl md:text-5xl font-black font-outfit uppercase tracking-tight mb-6" style={{ color: "#2e2019" }}>
+                      <h3 className="text-3xl prop:text-5xl font-black font-outfit uppercase tracking-tight mb-6" style={{ color: "#2e2019" }}>
                         {acc.name}
                       </h3>
                       <div className="w-12 h-[2px] bg-[#c4a97d] mb-8 group-hover:w-24 transition-all duration-500" />
@@ -1938,7 +1943,7 @@ export default function ProposalPublic() {
         whileInView={{ opacity: 1 }}
         viewport={{ once: true }}
         transition={{ duration: 1 }}
-        className="py-24 md:py-32 px-6" 
+        className="py-24 prop:py-32 px-6" 
         style={{ background: "#2e2019" }}
       >
         <div className="max-w-5xl mx-auto">
@@ -1946,10 +1951,10 @@ export default function ProposalPublic() {
             <p className="text-[12px] uppercase tracking-[0.5em] font-bold mb-4" style={{ color: "#c4a97d" }}>
               {t.packagesValues}
             </p>
-            <h2 className="text-4xl sm:text-5xl md:text-8xl font-black text-white font-outfit uppercase tracking-tighter leading-none break-words">{t.investmentTitle}</h2>
+            <h2 className="text-4xl sm:text-5xl prop:text-8xl font-black text-white font-outfit uppercase tracking-tighter leading-none break-words">{t.investmentTitle}</h2>
           </div>
 
-          <div className="border border-white/10 p-8 md:p-16 text-left bg-[#1a130f]">
+          <div className="border border-white/10 p-8 prop:p-16 text-left bg-[#1a130f]">
             {/* Day-by-day breakdown — more impact, less 'webby'. Hidden entirely
                 (not just the itemized list) when showBreakdown is off: the
                 per-day rolled-up total itself is computed client-side from raw
@@ -1973,7 +1978,7 @@ export default function ProposalPublic() {
                       onClick={() => setExpandedDays(prev =>
                         prev.includes(dayNum) ? prev.filter(d => d !== dayNum) : [...prev, dayNum]
                       )}
-                      className="w-full flex flex-col md:flex-row md:items-center justify-between py-8 gap-4 hover:bg-white/5 transition-all text-left group"
+                      className="w-full flex flex-col prop:flex-row prop:items-center justify-between py-8 gap-4 hover:bg-white/5 transition-all text-left group"
                     >
                       <div className="flex items-baseline gap-6">
                         <span className="text-xl font-black font-outfit text-[#c4a97d] w-12 group-hover:scale-110 transition-transform">{String(dayNum).padStart(2, "0")}</span>
@@ -2082,7 +2087,7 @@ export default function ProposalPublic() {
 
             {/* ── FINAL PRICE ── */}
             <div className="mt-12 pt-10 border-t-4 border-[#c4a97d]">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+              <div className="flex flex-col prop:flex-row prop:items-end justify-between gap-6">
                 <div>
                   <span className="text-white/40 text-xs uppercase tracking-[0.4em] font-black mb-4 block">
                     {/* Average, not an exact per-person price: with heterogeneous
@@ -2091,7 +2096,7 @@ export default function ProposalPublic() {
                         mixed modalities is explicitly not solved here. */}
                     {lang === "pt" ? "Valor Médio por Pagante" : lang === "es" ? "Valor Medio por Pagante" : "Average per Paying Guest"}
                   </span>
-                  <span className="text-6xl md:text-8xl font-black text-[#c4a97d] font-outfit tabular-nums leading-none tracking-tighter">
+                  <span className="text-6xl prop:text-8xl font-black text-[#c4a97d] font-outfit tabular-nums leading-none tracking-tighter">
                     {/* null (not a fabricated 0/free) when there's no valid
                         paying headcount -- e.g. courtesies >= num_people. */}
                     {netPerPerson === null
@@ -2099,8 +2104,8 @@ export default function ProposalPublic() {
                       : fmt(netPerPerson)}
                   </span>
                 </div>
-                  <div className="text-left md:text-right">
-                    <div className="flex flex-col md:items-end gap-1 mb-4">
+                  <div className="text-left prop:text-right">
+                    <div className="flex flex-col prop:items-end gap-1 mb-4">
                       <span className="text-white/30 text-[10px] uppercase tracking-widest font-black">
                         {lang === "pt" ? "Participantes" : lang === "es" ? "Participantes" : "Participants"}
                       </span>
@@ -2159,10 +2164,10 @@ export default function ProposalPublic() {
 
 
       {/* ══════════════════════ CONTRACT (always visible) ══════════════════════ */}
-      <section id="contract-section" className="py-24 md:py-32 px-6 bg-white">
+      <section id="contract-section" className="py-24 prop:py-32 px-6 bg-white">
         <div className="max-w-2xl mx-auto text-center">
           <FileSignature className="w-12 h-12 mx-auto mb-6" style={{ color: "#c4a97d" }} />
-          <h3 className="text-3xl md:text-5xl font-black font-outfit uppercase tracking-tighter mb-6" style={{ color: "#2e2019" }}>{t.contractTitle}</h3>
+          <h3 className="text-3xl prop:text-5xl font-black font-outfit uppercase tracking-tighter mb-6" style={{ color: "#2e2019" }}>{t.contractTitle}</h3>
           <p className="text-base leading-relaxed mb-12" style={{ color: "#8d7b63" }}>{t.contractText}</p>
 
           {/* Clicksign embedded widget */}
@@ -2213,7 +2218,7 @@ export default function ProposalPublic() {
 
       {/* ══════════════════════ NOTES ══════════════════════ */}
       {proposal.notes && (
-        <section className="py-20 md:py-24 px-6 bg-white">
+        <section className="py-20 prop:py-24 px-6 bg-white">
           <div className="max-w-4xl mx-auto">
             <div className="p-10 border border-[#e4dbcc]" style={{ background: "#fcfaf7" }}>
               <h3 className="text-[12px] uppercase tracking-[0.5em] font-black mb-6" style={{ color: "#2e2019" }}>{t.notes}</h3>
@@ -2224,9 +2229,9 @@ export default function ProposalPublic() {
       )}
 
       {/* ══════════════════════ FOOTER ══════════════════════ */}
-      <footer className="py-24 md:py-48 px-6 text-center border-t border-white/5" style={{ background: "#1a130f" }}>
+      <footer className="py-24 prop:py-48 px-6 text-center border-t border-white/5" style={{ background: "#1a130f" }}>
         <div className="max-w-xl mx-auto">
-          <p className="italic text-2xl md:text-4xl font-light mb-16 leading-tight" style={{ color: "rgba(255,255,255,0.7)" }}>
+          <p className="italic text-2xl prop:text-4xl font-light mb-16 leading-tight" style={{ color: "rgba(255,255,255,0.7)" }}>
             "{t.inspirational}"
           </p>
           <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-12 mx-auto mb-8 brightness-0 invert opacity-40" />
@@ -2244,6 +2249,13 @@ export default function ProposalPublic() {
         proposalId={proposal.id}
         shareToken={proposal.share_token}
         lang={lang}
+      />
+      <ContractorDialog
+        open={contractorOpen}
+        onOpenChange={setContractorOpen}
+        token={String(proposal.share_token ?? "")}
+        lang={lang}
+        onConfirmed={handleApprove}
       />
       {/* ══════════════════════ VERSION MARKER ══════════════════════ */}
       <div className="py-4 text-center text-[8px] text-gray-500 opacity-20">

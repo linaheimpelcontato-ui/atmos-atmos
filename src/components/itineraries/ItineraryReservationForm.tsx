@@ -463,8 +463,10 @@ export default function ItineraryReservationForm({ itinerary, language, onClose 
               <span className="text-[10px] uppercase tracking-widest text-[#2e2019]/40 font-bold">
                 {currentStep + 1} / {visibleQuestions.length}
               </span>
-              <span className="text-[10px] uppercase tracking-widest text-[#c4a97d] font-bold">
-                {itinerary.name.pt}
+              {/* Decisão #59 (Fluxo 3): o roteiro escolhido no topo de cada passo, no idioma da pessoa, com a duração. */}
+              <span className="text-[10px] uppercase tracking-widest text-[#c4a97d] font-bold text-right" data-testid="reservation-itinerary">
+                {itinerary.name[language as keyof typeof itinerary.name] || itinerary.name.pt}
+                {itinerary.duration ? ` · ${itinerary.duration} ${txt(language, "dias", "days", "días")}` : ""}
               </span>
             </div>
             <div className="w-full bg-[#2e2019]/5 rounded-full h-1.5">
