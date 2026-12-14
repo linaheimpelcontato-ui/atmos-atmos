@@ -1,6 +1,20 @@
-import { Clock, GripVertical, MessageSquare, Star } from "lucide-react";
+import { Clock, GripVertical, MessageSquare, Star, Eye, Heart, Hash, CalendarClock, Headset } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
+
+/** Decisão #59: o que o card mostra além do cadastro (admin_pipeline_card_extras). */
+export interface CardExtras {
+  order_code?: string;
+  opens?: number;
+  last_open?: string;
+  favorites?: number;
+  assigned_name?: string;
+  next_meeting?: string;
+}
+
+/** Etiquetas de atendimento que aparecem no card (as outras continuam no filtro). */
+export const CARD_TAGS = (tags: string[] = []) =>
+  tags.filter((t) => t === "Wishlist iniciada" || t === "Pediu alteração" || t === "Lembrete enviado" || t.startsWith("Roteiro pronto:"));
 
 interface KanbanCardProps {
   prospect: {
@@ -19,7 +33,11 @@ interface KanbanCardProps {
     last_interaction?: string | null;
     logo_url?: string | null;
     seller_name?: string | null;
+    human_attendance?: boolean | null;
+    suggested_dates?: string | null;
+    lost_reason?: string | null;
   };
+  extras?: CardExtras;
   onClick: () => void;
   onDragStart: (e: React.DragEvent) => void;
   feedbackCount?: number;
@@ -53,7 +71,7 @@ function MiniStars({ priority }: { priority: string | null | undefined }) {
   );
 }
 
-export default function KanbanCard({ prospect, onClick, onDragStart, feedbackCount = 0, onFeedbackClick }: KanbanCardProps) {
+export default function KanbanCard({ prospect, onClick, onDragStart, feedbackCount = 0, onFeedbackClick, extras }: KanbanCardProps) {
   const daysAgo = prospect.last_interaction
     ? differenceInDays(new Date(), new Date(prospect.last_interaction))
     : null;
@@ -96,6 +114,41 @@ export default function KanbanCard({ prospect, onClick, onDragStart, feedbackCou
             )}
             <MiniStars priority={prospect.priority} />
           </div>
+
+          {CARD_TAGS(prospect.tags).length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {CARD_TAGS(prospect.tags).map((t) => (
+                <span key={t} className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-admin-primary/5 text-admin-primary/80 border border-admin-primary/10 truncate max-w-full">{t}</span>
+              ))}
+            </div>
+          )}
+
+          {(extras?.order_code || extras?.opens || extras?.favorites || extras?.next_meeting) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1.5 text-[10px] text-muted-foreground">
+              {extras?.order_code && <span className="flex items-center gap-0.5"><Hash className="h-3 w-3" />{extras.order_code}</span>}
+              {extras?.opens ? (
+                <span className="flex items-center gap-0.5" title="Aberturas da proposta pelo cliente">
+                  <Eye className="h-3 w-3" />{extras.opens}×{extras.last_open ? ` · ${differenceInDays(new Date(), new Date(extras.last_open))}d` : ""}
+                </span>
+              ) : null}
+              {extras?.favorites ? <span className="flex items-center gap-0.5"><Heart className="h-3 w-3" />{extras.favorites}</span> : null}
+              {extras?.next_meeting && (
+                <span className="flex items-center gap-0.5"><CalendarClock className="h-3 w-3" />{format(new Date(extras.next_meeting), "dd/MM HH:mm", { locale: ptBR })}</span>
+              )}
+            </div>
+          )}
+
+          {prospect.suggested_dates && (
+            <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">Datas: {prospect.suggested_dates}</p>
+          )}
+          {prospect.lost_reason && (
+            <p className="text-[10px] text-destructive mt-1 truncate">Perdido: {prospect.lost_reason}</p>
+          )}
+          {prospect.human_attendance && (
+            <p className="text-[10px] text-emerald-700 font-medium mt-1 flex items-center gap-1 truncate">
+              <Headset className="h-3 w-3" /> com {extras?.assigned_name ?? "a equipe"}
+            </p>
+          )}
 
           {prospect.seller_name && (
             <p className="text-[10px] text-primary/80 font-medium mt-1 truncate">🧑‍💼 {prospect.seller_name}</p>

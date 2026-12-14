@@ -1,5 +1,5 @@
 import { useState } from "react";
-import KanbanCard from "./KanbanCard";
+import KanbanCard, { type CardExtras } from "./KanbanCard";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Info } from "lucide-react";
 
@@ -30,9 +30,10 @@ interface KanbanBoardProps {
   onCardClick: (prospect: Prospect) => void;
   feedbackCounts?: Record<string, number>;
   onFeedbackClick?: (prospectId: string) => void;
+  extras?: Record<string, CardExtras>;
 }
 
-export default function KanbanBoard({ stages, prospects, onMoveProspect, onCardClick, feedbackCounts, onFeedbackClick }: KanbanBoardProps) {
+export default function KanbanBoard({ stages, prospects, onMoveProspect, onCardClick, feedbackCounts, onFeedbackClick, extras }: KanbanBoardProps) {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [overStageId, setOverStageId] = useState<string | null>(null);
 
@@ -100,6 +101,7 @@ export default function KanbanBoard({ stages, prospects, onMoveProspect, onCardC
                     e.dataTransfer.effectAllowed = "move";
                   }}
                   feedbackCount={feedbackCounts?.[p.id] ?? 0}
+                  extras={extras?.[p.id]}
                   onFeedbackClick={() => onFeedbackClick?.(p.id)}
                 />
               ))}

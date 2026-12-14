@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Search, X, Globe, UserCheck, Gauge, Tags, RotateCcw } from "lucide-react";
 import PopoverFilter from "@/components/shared/PopoverFilter";
+import { boardStages, exitStages, isLostStage, needsBackwardConfirm, stageKeyIs, type PipelineStage } from "@/lib/pipelineStages";
+import type { CardExtras } from "@/components/admin/KanbanCard";
 
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -29,6 +31,8 @@ export default function AdminPipeline({ segment }: AdminPipelineProps) {
   const [selectedProspect, setSelectedProspect] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [feedbackCounts, setFeedbackCounts] = useState<Record<string, number>>({});
+  const [extras, setExtras] = useState<Record<string, CardExtras>>({});
+  const [showExits, setShowExits] = useState(false);
 
   /* ── filters ── */
   const [search, setSearch] = useState("");
@@ -47,7 +51,10 @@ export default function AdminPipeline({ segment }: AdminPipelineProps) {
     const { data } = await db.from("prospects").select("*, sellers(name)").eq("segment", segment);
     const mapped = (data ?? []).map((p: any) => ({ ...p, seller_name: p.sellers?.name ?? null }));
     setProspects(mapped);
+    setSelectedProspect((cur: any) => cur ? mapped.find((p: any) => p.id === cur.id) ?? cur : cur);
     setLoading(false);
+    const { data: ex } = await db.rpc("admin_pipeline_card_extras", { p_segment: segment });
+    setExtras(ex ?? {});
   }, [segment]);
 
   const fetchInteractions = useCallback(async (prospectId: string) => {
@@ -131,9 +138,24 @@ export default function AdminPipeline({ segment }: AdminPipelineProps) {
   const handleMoveProspect = async (prospectId: string, newStageId: string) => {
     const oldStage = stages.find(s => s.id === prospects.find(p => p.id === prospectId)?.stage_id);
     const newStage = stages.find(s => s.id === newStageId);
+    if (!newStage) return;
+
+    // Decisão #59: perder pede motivo; voltar para etapa automática anterior pede confirmação.
+    if (isLostStage(newStage)) {
+      const reason = window.prompt("Motivo da perda (preço, data, desistiu, escolheu outro ou outro):") ?? "";
+      if (reason.trim().length < 2) { toast({ title: "Motivo obrigatório para marcar como perdido." }); return; }
+      const { error } = await db.rpc("pipeline_mark_lost", { p_prospect: prospectId, p_reason: reason.trim() });
+      if (error) toast({ title: "Erro ao mover", description: error.message, variant: "destructive" });
+      fetchProspects();
+      return;
+    }
+    if (needsBackwardConfirm(oldStage as PipelineStage | undefined, newStage as PipelineStage)
+        && !window.confirm(`"${newStage.name}" é uma etapa automática anterior. O próximo evento do site ou do financeiro pode mover o card de novo. Mover mesmo assim?`)) {
+      return;
+    }
 
     // Block move to "Proposta Enviada" if no published proposal exists
-    if (newStage?.name?.toLowerCase().includes("proposta enviada")) {
+    if (stageKeyIs(newStage as PipelineStage, "proposta") || newStage?.name?.toLowerCase().includes("proposta enviada")) {
       const { count } = await db.from("proposals")
         .select("id", { count: "exact", head: true })
         .eq("prospect_id", prospectId)
@@ -247,6 +269,17 @@ export default function AdminPipeline({ segment }: AdminPipelineProps) {
             />
           )}
 
+          {exitStages(stages).length > 0 && (
+            <Button
+              variant={showExits ? "default" : "outline"}
+              size="sm"
+              onClick={() => setShowExits(v => !v)}
+              className="h-10 rounded-xl text-xs font-bold"
+            >
+              Saídas ({prospects.filter(p => exitStages(stages).some(s => s.id === p.stage_id)).length})
+            </Button>
+          )}
+
           {hasActiveFilters && (
             <Button 
               variant="ghost" 
@@ -268,8 +301,9 @@ export default function AdminPipeline({ segment }: AdminPipelineProps) {
       ) : (
         <div className="flex-1 min-w-0 overflow-x-auto pb-4">
           <KanbanBoard
-            stages={stages}
+            stages={showExits ? [...boardStages(stages), ...exitStages(stages)] : boardStages(stages)}
             prospects={filteredProspects}
+            extras={extras}
             onMoveProspect={handleMoveProspect}
             onCardClick={setSelectedProspect}
             feedbackCounts={feedbackCounts}
@@ -290,6 +324,8 @@ export default function AdminPipeline({ segment }: AdminPipelineProps) {
         stages={stages}
         onAddInteraction={handleAddInteraction}
         onUpdateFollowup={handleUpdateFollowup}
+        assignedName={selectedProspect ? extras[selectedProspect.id]?.assigned_name ?? null : null}
+        onChanged={() => { fetchProspects(); if (selectedProspect) fetchInteractions(selectedProspect.id); }}
       />
 
       <ProposalFormDialog

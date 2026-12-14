@@ -19,8 +19,9 @@ BEGIN
   ASSERT NOT has_function_privilege('authenticated', 'public.transition_clicksign_notification(uuid,uuid,text)', 'EXECUTE');
   ASSERT NOT has_table_privilege('authenticated', 'public.clicksign_notification_outbox', 'SELECT');
   ASSERT has_function_privilege('service_role', 'public.complete_clicksign_document(text,text)', 'EXECUTE');
-  INSERT INTO public.pipeline_stages(id,name,segment,position) VALUES
-    (target_stage_id, 'Contrato Assinado test', 'b2c', -10000), (wrong_stage, 'Contrato Assinado test', 'b2b', -10001);
+  -- Decisão #59: o card vai para a etapa "Contrato assinado" de chave fixa (e o recálculo pela situação não o tira dali).
+  target_stage_id := (SELECT id FROM public.pipeline_stages WHERE key = 'b2c_contrato');
+  INSERT INTO public.pipeline_stages(id,name,segment,position) VALUES (wrong_stage, 'Contrato Assinado test', 'b2b', -10001);
   INSERT INTO public.prospects(id,name,segment,phone,notes) VALUES (lead_id,'Clicksign test','b2c','000000000','preserve me');
   INSERT INTO public.proposals(id,title,prospect_id,segment,contract_status,clicksign_document_key,clicksign_request_signature_key)
     VALUES(p_id,'Clicksign test',lead_id,'b2c','sent','test-document','test-request');
