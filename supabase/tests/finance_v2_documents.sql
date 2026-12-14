@@ -99,6 +99,7 @@ DO $$ DECLARE f record;c jsonb;d jsonb;r jsonb;BEGIN SELECT * INTO f FROM doc_fi
   'effective_date',f.today,'bank_account_id',f.bank_id,'payment_method','Pix','close',true,'difference_reason','Pedágio'),'local-doc-22'),'pagar a mais');
  PERFORM pg_temp.check_true(pg_temp.pend('DOC_AMOUNT',(c->>'id')::uuid)='pendente','pendência de valor diferente');
  PERFORM pg_temp.check_true((pg_temp.psource('doc_amount:'||(d->>'id'))->>'amount')::numeric=60.72,'diferença 60,72');
+ PERFORM pg_temp.check_true((pg_temp.psource('doc_amount:'||(d->>'id'))->>'item') ~ ' · nota R\$ [0-9.]+,[0-9]{2} · pago R\$ [0-9.]+,[0-9]{2}$','texto da pendência em reais');
  PERFORM pg_temp.check_true(pg_temp.pend('DOC_MISSING',(c->>'id')::uuid)='pendente','documento recebido mas não conferido mantém a pendência');
  r:=public.finance_command_v1('transaction.document_status',jsonb_build_object('transaction_id',c->>'id','expected_version',pg_temp.ver((c->>'id')::uuid),'status','conferido'),'local-doc-23');
  PERFORM pg_temp.check_true(r#>>'{error,code}'='ADJUSTMENT_REQUIRED','conferido bloqueado: '||r::text);

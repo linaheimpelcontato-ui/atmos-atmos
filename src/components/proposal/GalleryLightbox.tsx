@@ -49,11 +49,11 @@ export default function GalleryLightbox({ images, start, alt, onClose, lang }: P
       {n > 1 && (
         <>
           <button type="button" onClick={prev} aria-label={T(lang, "Foto anterior", "Previous photo", "Foto anterior")}
-            className="absolute left-2 md:left-6 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-full text-[#F3EDE3] bg-black/30 hover:bg-black/50">
+            className="absolute left-2 prop:left-6 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-full text-[#F3EDE3] bg-black/30 hover:bg-black/50">
             <ChevronLeft className="w-7 h-7" />
           </button>
           <button type="button" onClick={next} aria-label={T(lang, "Próxima foto", "Next photo", "Foto siguiente")}
-            className="absolute right-2 md:right-6 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-full text-[#F3EDE3] bg-black/30 hover:bg-black/50">
+            className="absolute right-2 prop:right-6 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-full text-[#F3EDE3] bg-black/30 hover:bg-black/50">
             <ChevronRight className="w-7 h-7" />
           </button>
         </>

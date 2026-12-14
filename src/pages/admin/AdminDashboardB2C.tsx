@@ -8,6 +8,7 @@ import { ptBR } from "date-fns/locale";
 import { Instagram, Globe, MessageCircle, UserPlus, Users, RotateCcw, BarChart3, Filter, AlertCircle, TrendingUp, DollarSign, Target, Clock, ArrowRight, CalendarIcon as CalIcon } from "lucide-react";
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
+import FavoritesRankingCard from "@/components/admin/dashboard/FavoritesRankingCard";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -669,6 +670,9 @@ export default function AdminDashboardB2C() {
           </Link>
         ))}
       </div>
+
+      {/* Decisão #62: relatório dos mais favoritados. */}
+      <FavoritesRankingCard />
     </motion.div>
   );
 }

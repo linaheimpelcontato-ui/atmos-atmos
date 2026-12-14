@@ -81,11 +81,11 @@ export function IncludedSection({ cards, title, kicker, notIncludedLabel, notInc
   cards: IncludedCard[]; title: string; kicker: string; notIncludedLabel: string; notIncludedText: string;
 }) {
   return (
-    <section id="b-incluso" data-testid="included-section" className="px-6 md:px-[5vw] py-20 md:py-28" style={{ background: "#F3EDE3" }}>
+    <section id="b-incluso" data-testid="included-section" className="px-6 prop:px-[5vw] py-20 prop:py-28" style={{ background: "#F3EDE3" }}>
       <div className="max-w-[1280px] mx-auto flex flex-col gap-10">
         <div className="flex flex-col gap-2">
           <span className="text-[13px] tracking-[3px] uppercase" style={{ color: "#B4531E" }}>{kicker}</span>
-          <h2 className="m-0 font-extrabold text-5xl md:text-8xl tracking-tighter leading-[0.9]" style={{ color: "#2E1F1A" }}>{title}</h2>
+          <h2 className="m-0 font-extrabold text-5xl prop:text-8xl tracking-tighter leading-[0.9]" style={{ color: "#2E1F1A" }}>{title}</h2>
         </div>
         {cards.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -155,7 +155,7 @@ export function PaymentTimeline({ steps, title }: { steps: PayStep[]; title: str
     <div className="mt-16 pt-10 border-t border-white/10 flex flex-col gap-8" data-testid="payment-timeline">
       <span className="text-xs tracking-[2.5px] uppercase text-white/60">{title}</span>
       <div className="relative grid gap-8" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(200px, 1fr))` }}>
-        <div aria-hidden="true" className="hidden md:block absolute left-[22px] right-[22px] top-[22px] h-px" style={{ background: "#6A574C" }} />
+        <div aria-hidden="true" className="hidden prop:block absolute left-[22px] right-[22px] top-[22px] h-px" style={{ background: "#6A574C" }} />
         {steps.map((s, i) => (
           <div key={i} className="relative flex flex-col gap-2">
             <span className="w-11 h-11 rounded-full flex items-center justify-center font-extrabold text-sm"

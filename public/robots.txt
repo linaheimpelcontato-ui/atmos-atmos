@@ -2,5 +2,10 @@ User-agent: *
 Allow: /
 Disallow: /admin
 Disallow: /api
+Disallow: /guia
+Disallow: /perfil
+Disallow: /proposta/
+Disallow: /viagem/
+Disallow: /wishlist
 
 Sitemap: https://atmos.tur.br/sitemap.xml

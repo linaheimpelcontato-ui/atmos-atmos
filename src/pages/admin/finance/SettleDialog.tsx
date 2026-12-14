@@ -44,6 +44,8 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
   const [methodText, setMethodText] = useState("");
   const [installments, setInstallments] = useState("1");
   const [fee, setFee] = useState("");
+  // Decisão #62 (F9): o cliente pagou a taxa como acréscimo na maquininha → não vira despesa da ATMOS.
+  const [clientPaidFee, setClientPaidFee] = useState(false);
   const [feeTouched, setFeeTouched] = useState(false);
   const [mode, setMode] = useState<"partial" | "close">("partial");
   const [reason, setReason] = useState("");
@@ -113,7 +115,7 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
     if (single && (parsed === null || value <= 0)) { toast({ title: "Valor inválido", description: "Use um valor como 1.234,56.", variant: "destructive" }); return; }
     if (isCredit && value > creditBalance) { toast({ title: "Crédito insuficiente", description: `O cliente tem ${money(creditBalance)} de crédito.`, variant: "destructive" }); return; }
     if (closing && !reason.trim()) { toast({ title: "Explique a diferença", description: "Quitar com valor diferente do previsto pede o motivo.", variant: "destructive" }); return; }
-    const feeValue = showFee && feeTouched ? parseMoney(fee || "0") : undefined;
+    const feeValue = showFee && clientPaidFee ? 0 : showFee && feeTouched ? parseMoney(fee || "0") : undefined;
     if (feeValue === null) { toast({ title: "Taxa inválida", variant: "destructive" }); return; }
     if (file) { const problem = fileProblem(file); if (problem) { toast({ title: "Arquivo recusado", description: problem, variant: "destructive" }); return; } }
     const common: Record<string, unknown> = { effective_date: date };
@@ -215,7 +217,11 @@ export default function SettleDialog({ tab, rows, banks, partners, methods, open
           {showFee && (
             <div className="space-y-1">
               <Label htmlFor="st-fee" className={LABEL}>Taxa da forma (vira despesa)</Label>
-              <Input id="st-fee" inputMode="decimal" className="font-mono" placeholder="A verificar" value={fee} onChange={e => { setFee(e.target.value); setFeeTouched(true); }} />
+              <Input id="st-fee" inputMode="decimal" className="font-mono" placeholder="A verificar" disabled={clientPaidFee} value={clientPaidFee ? "0,00" : fee} onChange={e => { setFee(e.target.value); setFeeTouched(true); }} />
+              <label className="flex items-center gap-2 text-[11px]">
+                <input type="checkbox" checked={clientPaidFee} onChange={e => setClientPaidFee(e.target.checked)} />
+                O cliente pagou a taxa (acréscimo na maquininha): não lançar como despesa
+              </label>
               <p className="text-[11px] text-muted-foreground">
                 {suggestedFee === null && !feeTouched ? "Taxa em branco no cadastro para este nº de parcelas: fica uma pendência. Preencha aqui se souber." : "Calculada pela forma de pagamento; pode corrigir antes de confirmar."}
               </p>

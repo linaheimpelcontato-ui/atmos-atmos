@@ -10,6 +10,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
     return query;
   },
 } }));
+vi.mock("@/components/admin/dashboard/FavoritesRankingCard", () => ({ default: () => null }));
 vi.mock("framer-motion", () => ({
   AnimatePresence: ({ children }: any) => children,
   motion: { div: ({ children }: any) => <div>{children}</div> },

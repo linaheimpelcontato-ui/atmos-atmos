@@ -10,6 +10,9 @@ export default {
   ],
   prefix: "",
   theme: {
+    // Decisão #62: "prop" (760 px) = troca para o layout de celular da página da proposta (PDF "Proposta visual").
+    // Lista completa para manter a ordem das regras: prop fica entre sm e md.
+    screens: { sm: "640px", prop: "760px", md: "768px", lg: "1024px", xl: "1280px", "2xl": "1536px" },
     container: {
       center: true,
       padding: "2rem",
