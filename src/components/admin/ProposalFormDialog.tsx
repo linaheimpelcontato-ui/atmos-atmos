@@ -5,6 +5,7 @@ import ItineraryLinesEditor, { lineOf, type ItineraryLine } from "@/components/a
 import { useProposalTextDefaults } from "@/components/admin/settings/ProposalTextsCard";
 import IncludedCardsEditor from "@/components/admin/IncludedCardsEditor";
 import TripParticipantsPanel from "@/components/admin/proposals/TripParticipantsPanel";
+import ContractPreviewPanel from "@/components/admin/proposals/ContractPreviewPanel";
 import { EMPTY_COMPOSITION, audienceLabels, compositionFilled, compositionFrom, compositionPayload, compositionTotal, missingAudiences, splitByAudience, type GroupComposition } from "@/lib/groupComposition";
 import { dayVehicleLabels, guideCost, guideSale, usesGuide4x4, waterfallGuideLimit, waterfallRequires4x4, type DayVehicle, type GuideTariff } from "@/lib/guideTariffs";
 import { CALC_V1, CALC_V2, type CalculationVersion, lineTotal, money, moneyProduct, moneySum, proposalPaymentFees, type FeePayer, type PaymentMethodRates, proposalPriceTotals, proposalResultV2, supplierCommission, splitGroupTotal, resizeFixedPrice, operatingProfit, recordedCost } from "@/lib/proposalCalcs";
@@ -3279,6 +3280,22 @@ export default function ProposalFormDialog({
               </div>
             );
           })()}
+
+          {/* Decisão #61: dados do contratante e prévia do contrato (modelo provisório). */}
+          {proposalId && (
+            <ContractPreviewPanel
+              proposalId={proposalId}
+              input={{
+                segment, title, startDate, endDate, numPeople, total: totalCharged, perPayer: pricePerPerson, validUntil,
+                days: Array.from(new Set(grid.filter((g) => g.day_number > 0).map((g) => g.day_number))).sort((a, b) => a - b)
+                  .map((d) => ({ day: d, items: grid.filter((g) => g.day_number === d && g.item_name).map((g) => g.item_name) })),
+                lodging: proposalAccommodations.filter((a) => a.is_selected !== false).map((a) => `${a.product_name} (${a.num_nights} ${a.num_nights === 1 ? "noite" : "noites"})`),
+                included: [],
+                notIncluded: proposalTexts.not_included || textDefaults.find((t) => t.key === "not_included")?.text || "",
+                installments: paymentTerms.map((i) => ({ label: i.label, percent: i.percent })),
+              }}
+            />
+          )}
 
           {/* Decisão #38: participantes da viagem confirmada (fichas). */}
           {proposalId && loadedLifecycle?.contract === "signed" && (

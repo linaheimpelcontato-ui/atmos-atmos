@@ -25,6 +25,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
+import ContractorDialog from "@/components/proposal/ContractorDialog";
 import GalleryLightbox from "@/components/proposal/GalleryLightbox";
 import { IncludedSection, PaymentTimeline, applyPhotoPrefs, nightsLabel, paymentMethodLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard, type PhotoPref } from "@/components/proposal/ProposalVisualBlocks";
 import { PhotoPrefsStrip } from "@/components/proposal/PhotoPrefsStrip";
@@ -701,6 +702,10 @@ export default function ProposalPublic() {
     }
   };
 
+  // Decisão #61: aprovar pede antes os dados do contratante.
+  const [contractorOpen, setContractorOpen] = useState(false);
+  const askContractor = () => { if (proposal && !approving) setContractorOpen(true); };
+
   const handleApprove = async () => {
     if (!proposal || approving) return;
     const context = requestGuardRef.current.snapshot();
@@ -1239,7 +1244,7 @@ export default function ProposalPublic() {
           <div className="min-w-0 flex flex-wrap items-center justify-end gap-2">
             {["sent", "negotiating"].includes(proposal.status) && !proposalExpired && (
               <button
-                onClick={handleApprove}
+                onClick={askContractor}
                 disabled={approving}
                 className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest transition-all hover:scale-105 shadow-lg"
                 style={{ background: "#16a34a", color: "#fff", boxShadow: "0 4px 20px rgba(22,163,74,0.3)" }}
@@ -2244,6 +2249,13 @@ export default function ProposalPublic() {
         proposalId={proposal.id}
         shareToken={proposal.share_token}
         lang={lang}
+      />
+      <ContractorDialog
+        open={contractorOpen}
+        onOpenChange={setContractorOpen}
+        token={String(proposal.share_token ?? "")}
+        lang={lang}
+        onConfirmed={handleApprove}
       />
       {/* ══════════════════════ VERSION MARKER ══════════════════════ */}
       <div className="py-4 text-center text-[8px] text-gray-500 opacity-20">

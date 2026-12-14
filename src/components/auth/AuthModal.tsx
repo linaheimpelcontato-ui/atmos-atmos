@@ -120,6 +120,9 @@ export default function AuthModal({ open, onClose, onSuccess, defaultMode = "sig
   const citiesOfState = country && state ? geography?.City.getCitiesOfState(country, state) ?? [] : [];
   const [authMode, setAuthMode] = useState<"login" | "signup">(defaultMode);
   const [showPassword, setShowPassword] = useState(false);
+  // Decisão #61: entrar com um código enviado ao e-mail (sem senha).
+  const [codeMode, setCodeMode] = useState<null | "ask" | "sent">(null);
+  const [otp, setOtp] = useState("");
 
   useEffect(() => {
     if (open) {
@@ -152,6 +155,28 @@ export default function AuthModal({ open, onClose, onSuccess, defaultMode = "sig
       else if (checkedEmail.includes("@gmai.com")) setEmail(checkedEmail.replace("@gmai.com", "@gmail.com"));
       else setEmail(checkedEmail);
 
+      if (authMode === "login" && codeMode) {
+        if (!checkedEmail) { setError("Preencha o e-mail."); return; }
+        setLoading(true);
+        try {
+          if (codeMode === "ask") {
+            const { error: otpError } = await supabase.auth.signInWithOtp({ email: checkedEmail, options: { shouldCreateUser: false } });
+            if (otpError) { setError("Não foi possível enviar o código. Confira o e-mail ou entre com a senha."); return; }
+            setCodeMode("sent");
+          } else {
+            const token = otp.replace(/\D/g, "");
+            if (token.length < 6) { setError("Digite o código que chegou no seu e-mail."); return; }
+            const { error: verifyError } = await supabase.auth.verifyOtp({ email: checkedEmail, token, type: "email" });
+            if (verifyError) { setError("Código inválido ou vencido. Peça um novo."); return; }
+            setStep("success");
+            trackLogin();
+            setTimeout(() => { onSuccess(); onClose(); }, 1000);
+          }
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
       if (authMode === "login") {
         if (!email || !password) { setError("Preencha e-mail e senha."); return; }
         const result = await handleEmailLogin(checkedEmail);
@@ -423,16 +448,28 @@ export default function AuthModal({ open, onClose, onSuccess, defaultMode = "sig
                                   )}
                                 </div>
                               )}
-                              {authMode === "login" && (
+                              {authMode === "login" && !codeMode && (
                                 <div className="relative">
                                   <Input placeholder="Senha" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-16 lg:h-12 rounded-2xl border-black/5 bg-[#FDFCFB] text-lg shadow-sm px-6" />
                                   <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-6 top-1/2 -translate-y-1/2 text-black/20 hover:text-black transition-colors">{showPassword ? "Ocultar" : "Mostrar"}</button>
                                 </div>
                               )}
+                              {authMode === "login" && codeMode === "sent" && (
+                                <div className="space-y-1">
+                                  <Input placeholder="Código do e-mail" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value)} className="h-16 lg:h-12 rounded-2xl border-black/5 bg-[#FDFCFB] text-lg shadow-sm px-6 tracking-[0.3em]" />
+                                  <p className="text-[11px] text-black/40">Enviamos um código para {email}. Ele vale por alguns minutos.</p>
+                                </div>
+                              )}
                               {error && <p className="text-[10px] font-bold text-red-500 uppercase tracking-widest">{error}</p>}
                               <Button type="submit" disabled={loading} className="w-full h-16 lg:h-12 rounded-2xl bg-[#1A261B] text-white hover:bg-black font-bold uppercase tracking-widest text-[11px] flex items-center justify-center gap-3">
-                                {loading ? <span className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" /> : <>{authMode === "signup" ? "Criar conta" : "Acessar portal"} <ChevronRight className="h-4 w-4" /></>}
+                                {loading ? <span className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" /> : <>{authMode === "signup" ? "Criar conta" : codeMode === "ask" ? "Enviar código" : codeMode === "sent" ? "Entrar com o código" : "Acessar portal"} <ChevronRight className="h-4 w-4" /></>}
                               </Button>
+                              {authMode === "login" && (
+                                <button type="button" className="w-full text-[11px] text-black/50 underline-offset-4 hover:underline"
+                                  onClick={() => { setError(null); setOtp(""); setCodeMode(codeMode ? null : "ask"); }}>
+                                  {codeMode ? "Entrar com a senha" : "Entrar com um código no e-mail"}
+                                </button>
+                              )}
                             </form>
                           </div>
                         </div>

@@ -28,6 +28,7 @@ export type Config = {
   resendApiKey?: string;
   cronSecret?: string;
   serviceRoleKey?: string;
+  manychatApiKey?: string;
 };
 const errorStatuses: Record<string, number> = {
   INVALID_REQUEST: 400,
@@ -180,6 +181,62 @@ export async function billingDispatch(
         );
       } catch {
         results.push({ id: m.id, status: "falhou", error: "Provedor de e-mail indisponível." });
+      }
+    }
+    await mark(results);
+    for (const r of results) totals[String(r.status)]++;
+  }
+  return totals;
+}
+
+type McItem = { id: string; contact_id: string | null; phone: string | null; action: string; name: string; value: string | null };
+const MC = "https://api.manychat.com/fb";
+
+// Decisão #60: envia a fila do ManyChat (etiquetas, campos e fluxos por nome). Sem chave = "simulated";
+// contato sem código é procurado pelo telefone; sem achar = "skipped".
+export async function manychatDispatch(
+  config: Config,
+  fetcher: typeof fetch,
+  claim: (limit: number) => Promise<Json>,
+  mark: (results: Json[]) => Promise<Json>,
+): Promise<Json> {
+  const totals: Record<string, number> = { sent: 0, simulated: 0, failed: 0, skipped: 0 };
+  const call = async (path: string, init: RequestInit) => {
+    const r = await fetcher(`${MC}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(15000),
+      headers: { Authorization: `Bearer ${config.manychatApiKey}`, "Content-Type": "application/json", Accept: "application/json" },
+    });
+    const out = await r.json().catch(() => ({}));
+    return { ok: r.ok && out?.status === "success", status: r.status, out };
+  };
+  for (let round = 0; round < 4; round++) {
+    const batch = await claim(50) as unknown as { items: McItem[] };
+    if (!batch.items?.length) break;
+    const results: Json[] = [];
+    for (const it of batch.items) {
+      if (!config.manychatApiKey) { results.push({ id: it.id, status: "simulated" }); continue; }
+      try {
+        let contact = it.contact_id;
+        if (!contact && it.phone) {
+          const phone = "+" + it.phone.replace(/\D/g, "");
+          const found = await call(`/subscriber/findBySystemField?phone=${encodeURIComponent(phone)}`, { method: "GET" });
+          contact = found.ok && found.out?.data?.id ? String(found.out.data.id) : null;
+        }
+        if (!contact) { results.push({ id: it.id, status: "skipped", error: "Contato não encontrado no ManyChat." }); continue; }
+        const subscriber_id = /^\d+$/.test(contact) ? Number(contact) : contact;
+        const r = it.action === "add_tag"
+          ? await call("/subscriber/addTagByName", { method: "POST", body: JSON.stringify({ subscriber_id, tag_name: it.name }) })
+          : it.action === "remove_tag"
+          ? await call("/subscriber/removeTagByName", { method: "POST", body: JSON.stringify({ subscriber_id, tag_name: it.name }) })
+          : it.action === "set_field"
+          ? await call("/subscriber/setCustomFieldByName", { method: "POST", body: JSON.stringify({ subscriber_id, field_name: it.name, field_value: it.value ?? "" }) })
+          : await call("/sending/sendFlow", { method: "POST", body: JSON.stringify({ subscriber_id, flow_ns: it.name }) });
+        results.push(r.ok
+          ? { id: it.id, status: "sent", contact_id: String(contact) }
+          : { id: it.id, status: "failed", error: `ManyChat respondeu ${r.status}${r.out?.message ? `: ${String(r.out.message).slice(0, 200)}` : ""}` });
+      } catch {
+        results.push({ id: it.id, status: "failed", error: "ManyChat indisponível." });
       }
     }
     await mark(results);
@@ -782,7 +839,8 @@ export function createHandler(
           return result.data as Json;
         };
         const sent = await billingDispatch(config, fetcher, (limit) => cron("claim", { limit }), (results) => cron("mark", { results }));
-        return respond({ data: sent, request_id: requestId });
+        const manychat = await manychatDispatch(config, fetcher, (limit) => cron("mc_claim", { limit }), (results) => cron("mc_mark", { results }));
+        return respond({ data: { ...sent, manychat }, request_id: requestId });
       }
       const key = request.headers.get("idempotency-key");
       if (

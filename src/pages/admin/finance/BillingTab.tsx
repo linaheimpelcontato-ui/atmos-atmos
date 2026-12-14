@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useFinanceRole } from "@/hooks/useFinanceRole";
 import { financeApiCommand, financeApiGet, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
 
-type Kind = "lembrete" | "recibo" | "atraso" | "resumo";
+type Kind = "lembrete" | "recibo" | "atraso" | "resumo" | "atendimento";
 type Status = "pendente" | "enviando" | "enviado" | "simulado" | "falhou" | "ignorado";
 export type BillingSettings = {
   enabled: boolean; enabled_at: string | null; pix_key: string | null; pix_key_type: string | null;
@@ -29,7 +29,7 @@ type Message = {
 type Listing = { settings: BillingSettings; rows: Message[]; counts: Partial<Record<Status, number>> | null };
 type RunResult = { enabled?: boolean; created?: number; recurring_created?: number; enviado?: number; simulado?: number; falhou?: number };
 
-export const KIND_LABEL: Record<Kind, string> = { lembrete: "Lembrete", recibo: "Recibo", atraso: "Atraso", resumo: "Resumo à equipe" };
+export const KIND_LABEL: Record<Kind, string> = { lembrete: "Lembrete", recibo: "Recibo", atraso: "Atraso", resumo: "Resumo à equipe", atendimento: "Atendimento (decisão #60)" };
 export const STATUS_LABEL: Record<Status, string> = {
   pendente: "Na fila", enviando: "Enviando", enviado: "Enviado", simulado: "Simulado (sem provedor)", falhou: "Falhou", ignorado: "Não enviado",
 };
