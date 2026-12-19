@@ -44,7 +44,7 @@ export default function AdminFinancePainel() {
   const d = data;
   const months = d?.cash.months;
   return (
-    <div className="space-y-8">
+    <div className="p-4 md:p-8 space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-black tracking-tight text-admin-primary"><Gauge className="h-6 w-6" /> Painel de gestão</h1>

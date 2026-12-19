@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { defaultProposalTax } from "@/lib/proposalDefaults";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -223,9 +224,17 @@ export default function ProspectSheet({ open, onOpenChange, prospect, interactio
                   }
                 }
 
+                let taxPercent: number;
+                try {
+                  taxPercent = await defaultProposalTax();
+                } catch {
+                  toast({ title: "Não foi possível criar a proposta", description: "Não consegui ler o imposto padrão. Tente de novo.", variant: "destructive" });
+                  return;
+                }
                 const { data: newProp } = await (supabase as any)
                   .from("proposals")
                   .insert({
+                    tax_percent: taxPercent,
                     title: `Proposta — ${prospect.name}`,
                     segment: seg,
                     prospect_id: prospect.id,

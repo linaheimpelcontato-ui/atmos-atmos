@@ -3,6 +3,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
+import { defaultProposalTax } from "@/lib/proposalDefaults";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1053,9 +1054,11 @@ export default function AdminQuotes({ segment }: { segment: "b2c" | "b2b" }) {
                       const lang = selected.language || "pt";
 
                       // Create proposal with pre-filled data
+                      const taxPercent = await defaultProposalTax();
                       const { data: newProp, error: proposalError } = await (supabase as any)
                         .from("proposals")
                         .insert({
+                          tax_percent: taxPercent,
                           title: `Proposta — ${selected.name || "Lead"}`,
                           segment: selected.origin === "turista" ? "b2c" : "b2b",
                           prospect_id: prospectIdToUse,

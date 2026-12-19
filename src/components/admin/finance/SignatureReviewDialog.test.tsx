@@ -69,6 +69,14 @@ describe("Resumo da assinatura", () => {
     expect(screen.getByTestId("signature-pending")).toHaveTextContent("Item sem fornecedor");
   });
 
+  it("warns when an installment falls before the signature", async () => {
+    render(<SignatureReviewDialog proposalId="p-1" open onOpenChange={() => {}} />);
+    const due = await screen.findByLabelText("Vencimento da parcela 2 de Proposta P-1");
+    expect(screen.queryByText(/Vence antes da assinatura/)).not.toBeInTheDocument();
+    fireEvent.change(due, { target: { value: "2026-12-02" } });
+    expect(screen.getByText(/Vence antes da assinatura/)).toBeInTheDocument();
+  });
+
   it("previews with the edited dates, then confirms with the preview hash", async () => {
     state.command
       .mockResolvedValueOnce({ preview_id: "pv-1", plan_hash: "h-1", lines: [1, 2, 3, 4, 5, 6], pending_items: [{ code: "SUPPLIER_REQUIRED", origin: "service_cost:i-2" }], ready: true })

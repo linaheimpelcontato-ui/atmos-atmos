@@ -126,7 +126,7 @@ export default function DiscoverList() {
                       {templates.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
                     </select>
                     <Button size="sm" variant="outline" className="h-8 text-xs" disabled={!tpl || !p.phone}
-                      onClick={() => window.open(`https://wa.me/${waNumber(p.phone)}?text=${encodeURIComponent(text)}`, "_blank")}>WhatsApp</Button>
+                      onClick={() => window.open(`https://api.whatsapp.com/send?phone=${waNumber(p.phone)}&text=${encodeURIComponent(text)}`, "_blank")}>WhatsApp</Button>
                     <Button size="sm" variant="outline" className="h-8 text-xs" disabled={!tpl || !p.email}
                       onClick={() => window.open(`mailto:${p.email}?subject=${encodeURIComponent(tpl?.subject ?? "")}&body=${encodeURIComponent(text)}`, "_blank")}>E-mail</Button>
                     <Button size="sm" variant="ghost" className="h-8 text-xs text-destructive" onClick={async () => {

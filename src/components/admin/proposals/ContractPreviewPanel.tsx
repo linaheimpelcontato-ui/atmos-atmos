@@ -98,7 +98,7 @@ export default function ContractPreviewPanel({ proposalId, input }: { proposalId
     <div className="bg-white p-5 rounded-[2rem] shadow-sm border border-black/[0.04] space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold">Contratante e contrato</p>
-        <Button size="sm" variant="outline" className="text-xs" onClick={() => setShow((v) => !v)} disabled={!template}>
+        <Button type="button" size="sm" variant="outline" className="text-xs" onClick={() => setShow((v) => !v)} disabled={!template}>
           {show ? "Fechar prévia" : "Prévia do contrato"}
         </Button>
       </div>
@@ -113,7 +113,7 @@ export default function ContractPreviewPanel({ proposalId, input }: { proposalId
       {show && (
         <div className="space-y-2">
           <pre className="whitespace-pre-wrap text-xs bg-muted/40 rounded-lg p-3 max-h-96 overflow-auto" data-testid="contract-preview">{text}</pre>
-          <Button size="sm" onClick={print}>Imprimir</Button>
+          <Button type="button" size="sm" onClick={print}>Imprimir</Button>
         </div>
       )}
     </div>

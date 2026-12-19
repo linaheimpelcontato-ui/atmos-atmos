@@ -323,7 +323,7 @@ export default function ProposalPublic() {
   const [dayObservations, setDayObservations] = useState<Record<number, string>>({});
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
   // Decisão #36: itinerário editável por dia e textos padrão da proposta.
-  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[]; photos?: Record<string, PhotoPref>; installment_methods?: { name: string | null; card_installments: string | null }[]; segment?: string | null; stay?: StayLine[] } | null>(null);
+  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[]; photos?: Record<string, PhotoPref>; installment_methods?: { name: string | null; card_installments: string | null }[]; segment?: string | null; contract_signed?: boolean; stay?: StayLine[] } | null>(null);
   const [savingPhotos, setSavingPhotos] = useState<string | null>(null);
   // Decisão #46: dias abertos no "Dia a dia" (lista que abre e fecha). null = ainda não mexeu: abre o primeiro.
   const [openDays, setOpenDays] = useState<Set<number> | null>(null);
@@ -1019,6 +1019,9 @@ export default function ProposalPublic() {
   // date, inclusive of the whole named day) -- kept in sync so the button
   // isn't shown as clickable only to fail once the request reaches the server.
   const proposalExpired = isProposalExpired(proposal.valid_until);
+  // Assinado pela equipe ou pela Clicksign: não há mais o que aprovar nem assinar (decisão #64).
+  const contractSigned = extras?.contract_signed === true || proposal.contract_status === "signed";
+  const contractSignedLabel = lang === "en" ? "Contract Signed" : lang === "es" ? "Contrato Firmado" : "Contrato Assinado";
 
   // Public aggregates come from the RPC (get_public_proposal). There is no
   // day-level or per-person rollup of raw item values here on purpose: the
@@ -1242,7 +1245,16 @@ export default function ProposalPublic() {
           style={{ background: "rgba(0,0,0,0.08)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)" }}>
           <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-16 prop:h-20 brightness-0 invert drop-shadow-xl" />
           <div className="min-w-0 flex flex-wrap items-center justify-end gap-2">
-            {["sent", "negotiating"].includes(proposal.status) && !proposalExpired && (
+            {contractSigned && (
+              <span
+                className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest shadow-lg"
+                style={{ background: "#16a34a", color: "#fff", boxShadow: "0 4px 20px rgba(22,163,74,0.3)", opacity: 0.9 }}
+              >
+                <Check className="w-4 h-4" />
+                <span className="hidden sm:inline">{contractSignedLabel}</span>
+              </span>
+            )}
+            {!contractSigned && ["sent", "negotiating"].includes(proposal.status) && !proposalExpired && (
               <button
                 onClick={askContractor}
                 disabled={approving}
@@ -1257,7 +1269,7 @@ export default function ProposalPublic() {
                 </span>
               </button>
             )}
-            {["sent", "negotiating"].includes(proposal.status) && proposalExpired && (
+            {!contractSigned && ["sent", "negotiating"].includes(proposal.status) && proposalExpired && (
               <span
                 className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest shadow-lg"
                 style={{ background: "#7a1f1f", color: "#fff" }}
@@ -1265,7 +1277,7 @@ export default function ProposalPublic() {
                 {lang === "en" ? "Proposal Expired" : lang === "es" ? "Propuesta Vencida" : "Proposta Expirada"}
               </span>
             )}
-            {proposal.status === "approved" && (
+            {!contractSigned && proposal.status === "approved" && (
               <>
                 <span
                   className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest shadow-lg"
@@ -2178,6 +2190,11 @@ export default function ProposalPublic() {
               className="w-full overflow-hidden border border-[#e4dbcc]"
               style={{ minHeight: 600 }}
             />
+          ) : contractSigned ? (
+            <span className="inline-flex items-center gap-4 px-10 py-5 text-[12px] font-black uppercase tracking-[0.4em]" style={{ background: "#16a34a", color: "#fff" }}>
+              <Check className="w-4 h-4" />
+              {contractSignedLabel}
+            </span>
           ) : proposal.status === "approved" && !proposal.contract_url?.startsWith("clicksign:") ? (
             /* Show button to init Clicksign contract */
             proposal.contract_url ? (

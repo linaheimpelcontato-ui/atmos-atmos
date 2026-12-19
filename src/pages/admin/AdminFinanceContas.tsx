@@ -228,7 +228,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
   );
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 md:p-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-black text-admin-primary tracking-tight">Contas a pagar e receber</h1>

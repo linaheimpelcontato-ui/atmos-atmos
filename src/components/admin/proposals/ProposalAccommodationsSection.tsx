@@ -684,7 +684,7 @@ export default function ProposalAccommodationsSection({
                               <SelectItem value="none" disabled>Selecionar modalidade...</SelectItem>
                               {availableModalities.map((m) => (
                                 <SelectItem key={m.type} value={m.type}>
-                                  {MODALITY_LABELS[m.type] || m.type} ({m.capacity} pax) — R$ {m.sale_price}
+                                  {MODALITY_LABELS[m.type] || m.type} ({m.capacity} pax) — R$ {Number(m.sale_price || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </SelectItem>
                               ))}
                             </SelectContent>

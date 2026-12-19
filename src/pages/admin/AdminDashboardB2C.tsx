@@ -618,7 +618,7 @@ export default function AdminDashboardB2C() {
               {upcomingFollowups.map((p: Prospect) => (
                 <Link 
                   key={p.id as string} 
-                  to="/admin/b2c/prospects" 
+                  to="/admin/clientes" 
                   className="flex items-center justify-between p-4 rounded-[1.5rem] bg-white border border-admin-border/10 hover:border-admin-primary/40 hover:shadow-lg hover:shadow-admin-primary/5 transition-all group"
                 >
                   <div className="flex items-center gap-4">
@@ -650,7 +650,7 @@ export default function AdminDashboardB2C() {
       {/* Quick Access Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         {[
-          { to: "/admin/b2c/prospects", label: "Prospects", desc: "Gestão de leads", icon: Users },
+          { to: "/admin/clientes", label: "Prospects", desc: "Gestão de leads", icon: Users },
           { to: "/admin/b2c/pipeline", label: "Pipeline", desc: "Gestão visual", icon: TrendingUp },
           { to: "/admin/b2c/propostas", label: "Propostas", desc: "Vendas enviadas", icon: DollarSign },
         ].map(item => (

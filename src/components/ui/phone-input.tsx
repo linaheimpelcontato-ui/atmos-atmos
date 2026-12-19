@@ -44,7 +44,7 @@ const COUNTRY_CODES = [
   { code: "+27", label: "🇿🇦 +27", flag: "🇿🇦" },
 ];
 
-function parsePhone(fullValue: string): { countryCode: string; ddd: string; number: string } {
+export function parsePhone(fullValue: string): { countryCode: string; ddd: string; number: string } {
   if (!fullValue) return { countryCode: "+55", ddd: "", number: "" };
 
   // Sort by length descending to match longest first
@@ -60,8 +60,9 @@ function parsePhone(fullValue: string): { countryCode: string; ddd: string; numb
     }
   }
 
-  // No match, assume +55
-  const digits = fullValue.replace(/\D/g, "");
+  // Sem "+": os pedidos do site gravam só os dígitos, com o 55 na frente (12 ou 13 dígitos no Brasil).
+  const raw = fullValue.replace(/\D/g, "");
+  const digits = /^55\d{10,11}$/.test(raw) ? raw.slice(2) : raw;
   return { countryCode: "+55", ddd: digits.slice(0, 2), number: digits.slice(2) };
 }
 

@@ -313,7 +313,8 @@ export default function ImmersionQuestionnaire({ onClose, wishlistItems }: Props
       const msg = encodeURIComponent(lines);
       trackImmersionLeadSubmit(tipoGrupoFinal);
       trackWhatsAppClick("immersion_form");
-      window.location.href = `https://wa.me/5511933697400?text=${msg}`;
+      // Não usar wa.me aqui: o redirecionamento dele troca os emojis da mensagem por "�".
+      window.location.href = `https://api.whatsapp.com/send?phone=5511933697400&text=${msg}`;
     }, 2000);
   };
 

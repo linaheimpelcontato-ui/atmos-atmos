@@ -17,7 +17,7 @@ import {
   AlertTriangle, UserX, Clock, Users, Headset, Map, ExternalLink, 
   MessageSquarePlus, Phone, Mail, Building2, Tag, LayoutDashboard, Search, Filter
 } from "lucide-react";
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths, isSameDay, getDay, differenceInDays } from "date-fns";
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths, isSameDay, getDay, differenceInCalendarDays, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -171,8 +171,8 @@ function RoteirosTab() {
     const map: Record<string, typeof proposals> = {};
     proposals.forEach(p => {
       if (!p.start_date) return;
-      const start = new Date(p.start_date);
-      const end = p.end_date ? new Date(p.end_date) : start;
+      const start = parseISO(p.start_date);
+      const end = p.end_date ? parseISO(p.end_date) : start;
       eachDayOfInterval({ start, end }).forEach(d => {
         const key = format(d, "yyyy-MM-dd");
         if (!map[key]) map[key] = [];
@@ -186,7 +186,7 @@ function RoteirosTab() {
     const noGuide = proposals.filter(p => !p.guide_id);
     const upcoming = proposals.filter(p => {
       if (!p.start_date) return false;
-      const daysUntil = differenceInDays(new Date(p.start_date), today);
+      const daysUntil = differenceInCalendarDays(parseISO(p.start_date), today);
       return daysUntil >= 0 && daysUntil <= 7;
     });
     const upcomingWithPendingTasks = upcoming.filter(p => {
@@ -199,7 +199,7 @@ function RoteirosTab() {
     }).length;
     // Marcos do doc de Alterações: falta 1 mês, faltam 7 dias, falta 1 dia.
     const milestones = proposals
-      .map(p => ({ p, days: p.start_date ? differenceInDays(new Date(`${p.start_date}T12:00:00`), new Date(format(today, "yyyy-MM-dd") + "T12:00:00")) : null }))
+      .map(p => ({ p, days: p.start_date ? differenceInCalendarDays(parseISO(p.start_date), today) : null }))
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .filter((x): x is { p: any; days: number } => x.days !== null && x.days >= 0 && x.days <= 30)
       .map(x => ({ ...x, label: x.days <= 1 ? (x.days === 0 ? "Começa hoje" : "Falta 1 dia") : x.days <= 7 ? `Faltam ${x.days} dias` : "Falta menos de 1 mês", tone: x.days <= 1 ? "bg-red-100 text-red-800" : x.days <= 7 ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800" }))
@@ -232,7 +232,7 @@ function RoteirosTab() {
     if (selectedDate) {
       const proposal = proposals.find(p => p.id === proposalId);
       if (proposal?.start_date) {
-        const dayNumber = differenceInDays(selectedDate, new Date(proposal.start_date)) + 1;
+        const dayNumber = differenceInCalendarDays(selectedDate, parseISO(proposal.start_date)) + 1;
         if (dayNumber > 0) {
           const { data: items } = await db.from("proposal_day_items")
             .select("*").eq("proposal_id", proposalId).eq("day_number", dayNumber).order("item_index");
@@ -353,7 +353,7 @@ function RoteirosTab() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {alerts.upcomingWithPendingTasks.map(p => {
-                  const daysUntil = differenceInDays(new Date(p.start_date), today);
+                  const daysUntil = differenceInCalendarDays(parseISO(p.start_date), today);
                   const stats = getChecklistStats(p.id);
                   return (
                     <motion.div 
@@ -432,7 +432,7 @@ function RoteirosTab() {
               dayProposals.map(p => {
                 const stats = getChecklistStats(p.id);
                 const isExpanded = selectedProposalId === p.id;
-                const proposalDayNumber = p.start_date ? differenceInDays(selectedDate!, new Date(p.start_date)) + 1 : null;
+                const proposalDayNumber = p.start_date ? differenceInCalendarDays(selectedDate!, parseISO(p.start_date)) + 1 : null;
                 return (
                   <div key={p.id} className={`border rounded-[2rem] p-5 space-y-4 transition-all duration-300 ${isExpanded ? "border-admin-primary bg-admin-primary/[0.03] shadow-lg shadow-admin-primary/5" : "border-admin-border/60 bg-white hover:border-admin-primary/40 hover:bg-admin-muted/50"}`}>
                     <div className="flex items-center justify-between">
@@ -470,7 +470,7 @@ function RoteirosTab() {
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] font-black text-muted-foreground/40 uppercase tracking-widest">
-                      <span className="flex items-center gap-1.5"><CalendarDays className="h-3 w-3" /> {p.start_date && format(new Date(p.start_date), "dd/MM")} → {p.end_date && format(new Date(p.end_date), "dd/MM")}</span>
+                      <span className="flex items-center gap-1.5"><CalendarDays className="h-3 w-3" /> {p.start_date && format(parseISO(p.start_date), "dd/MM")} → {p.end_date && format(parseISO(p.end_date), "dd/MM")}</span>
                       <span>{p.num_people} pax</span>
                     </div>
 

@@ -24,4 +24,14 @@ DO $$ BEGIN
   PERFORM public.public_contractor_save('e6666666-6666-4666-8666-666666666666', '{"full_name":"Outra","document_type":"cnpj","document":"11.222.333/0001-81","address":"Rua B, 2"}');
   RAISE EXCEPTION 'ASSERT mudou depois de assinado';
 EXCEPTION WHEN others THEN IF SQLERRM LIKE 'ASSERT%' THEN RAISE; END IF; END $$;
+-- Decisão #64: a página pública sabe que o contrato foi assinado.
+DO $$ BEGIN
+  IF (public.get_public_proposal_extras('e6666666-6666-4666-8666-666666666666')->>'contract_signed') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'ASSERT contract_signed'; END IF;
+END $$;
+RESET ROLE;
+-- Decisão #64: proposta assinada sai da "Receita no forno"; sem assinatura, entra.
+DO $$ BEGIN
+  IF pg_get_functiondef((SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='finance_private' AND p.proname='management_panel'))
+     NOT LIKE '%contract_status IS DISTINCT FROM ''signed''%' THEN RAISE EXCEPTION 'ASSERT receita no forno'; END IF;
+END $$;
 ROLLBACK;

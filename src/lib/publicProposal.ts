@@ -58,6 +58,8 @@ export type PublicProposal = {
   published_at: string | null;
   share_token: string | null;
   contract_url: string | null;
+  /** Só marcado na tela, quando a pessoa assina pela Clicksign; a leitura pública não traz o campo. */
+  contract_status?: string | null;
   payment_terms: { installments: { label: string; percent: number; due_rule: string }[] } | null;
   show_price_breakdown: boolean;
   /** price_per_person_day is only present when show_price_breakdown is on (or caller is admin). */
