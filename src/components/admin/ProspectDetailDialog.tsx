@@ -1,5 +1,5 @@
 import ClientFavorites from "@/components/admin/ClientFavorites";
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { isApprovedProposalStatus, proposalHistoryLabel } from "@/lib/proposalStatus";
 import { useState, useEffect, useCallback } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,7 +16,7 @@ import ProspectTabHistory from "./prospect-tabs/ProspectTabHistory";
 import ProspectTabIntelligence from "./prospect-tabs/ProspectTabIntelligence";
 import ProspectTabDocuments from "./prospect-tabs/ProspectTabDocuments";
 import { User, Users, Brain, History, FileText, Globe, ShoppingBag, Star, RotateCcw, Trash2, Building2, Heart } from "lucide-react";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -65,7 +65,7 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
   const fetchPurchaseHistory = useCallback(async () => {
     if (!prospectId) return;
     // Get proposals directly linked to this prospect
-    const { data: directProposals } = await db.from("proposals").select("id, title, total, status, start_date, created_at, num_people, num_days").eq("prospect_id", prospectId).order("created_at", { ascending: false });
+    const { data: directProposals } = await db.from("proposals").select("id, title, total, status, contract_status, start_date, created_at, num_people, num_days").eq("prospect_id", prospectId).order("created_at", { ascending: false });
 
     // Also find proposals from other prospects with same phone or document
     let matchedProposals: any[] = [];
@@ -77,7 +77,7 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
       if (samePhoneProspects?.length) {
         samePhoneProspects.forEach((s: any) => matchedIds.add(s.id));
         const ids = samePhoneProspects.map((p: any) => p.id);
-        const { data } = await db.from("proposals").select("id, title, total, status, start_date, created_at, num_people, num_days, prospect_id").in("prospect_id", ids).order("created_at", { ascending: false });
+        const { data } = await db.from("proposals").select("id, title, total, status, contract_status, start_date, created_at, num_people, num_days, prospect_id").in("prospect_id", ids).order("created_at", { ascending: false });
         matchedProposals.push(...(data ?? []).map((p: any) => ({ ...p, from_phone_match: true, matched_name: samePhoneProspects.find((s: any) => s.id === p.prospect_id)?.name })));
       }
     }
@@ -89,7 +89,7 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
         const newIds = sameDocProspects.filter((s: any) => !matchedIds.has(s.id));
         if (newIds.length) {
           const ids = newIds.map((p: any) => p.id);
-          const { data } = await db.from("proposals").select("id, title, total, status, start_date, created_at, num_people, num_days, prospect_id").in("prospect_id", ids).order("created_at", { ascending: false });
+          const { data } = await db.from("proposals").select("id, title, total, status, contract_status, start_date, created_at, num_people, num_days, prospect_id").in("prospect_id", ids).order("created_at", { ascending: false });
           matchedProposals.push(...(data ?? []).map((p: any) => ({ ...p, from_doc_match: true, matched_name: sameDocProspects.find((s: any) => s.id === p.prospect_id)?.name })));
         }
       }
@@ -116,7 +116,8 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
     if (!prospectId) return;
     const { error } = await supabase.from("prospects").update(patch).eq("id", prospectId);
     if (error) {
-      toast({ title: "Erro ao atualizar", description: error.message, variant: "destructive" });
+      const duplicated = error.code === "23505" && error.message.includes("email");
+      toast({ title: "Erro ao atualizar", description: duplicated ? "Já existe outro cliente deste segmento com este e-mail." : error.message, variant: "destructive" });
     } else {
       toast({ title: "Prospect atualizado" });
       fetchProspect();
@@ -177,7 +178,9 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
   const currentSegment = prospect.segment || segment;
   const isB2B = currentSegment === "b2b";
 
-  const acceptedProposals = purchaseHistory.filter((p: any) => isApprovedProposalStatus(p.status));
+  // Contrato assinado também conta como proposta aprovada, mesmo com o status comercial em outra etapa.
+  const isAccepted = (p: any) => isApprovedProposalStatus(p.status) || p.contract_status === "signed";
+  const acceptedProposals = purchaseHistory.filter(isAccepted);
   const tripCount = acceptedProposals.length;
   const totalSpent = acceptedProposals.reduce((sum: number, p: any) => sum + (p.total ?? 0), 0);
   const recurrenceLabel = tripCount === 0 ? "Novo Lead" : tripCount === 1 ? "1º Roteiro" : `${tripCount}º Roteiro`;
@@ -260,8 +263,8 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
                   {purchaseHistory.map((p: any) => (
                     <div key={p.id} className="flex items-center justify-between py-3 px-4 rounded-xl border border-admin-border/30 bg-white hover:border-admin-border/60 transition-all hover:shadow-sm group">
                       <div className="flex items-center gap-3 min-w-0">
-                        <Badge variant={isApprovedProposalStatus(p.status) ? "default" : "outline"} className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 border-none ${isApprovedProposalStatus(p.status) ? "bg-emerald-500 text-white" : "bg-admin-muted text-muted-foreground"}`}>
-                          {isApprovedProposalStatus(p.status) ? "Aprovada" : p.status === "sent" ? "Enviada" : p.status === "draft" ? "Rascunho" : p.status}
+                        <Badge variant={isAccepted(p) ? "default" : "outline"} className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 border-none ${isAccepted(p) ? "bg-emerald-500 text-white" : "bg-admin-muted text-muted-foreground"}`}>
+                          {proposalHistoryLabel(p.status, p.contract_status)}
                         </Badge>
                         <span className="text-xs font-bold text-admin-primary truncate">{p.title}</span>
                         {(p.from_phone_match || p.from_doc_match) && <span className="text-[10px] text-muted-foreground font-medium italic">via {p.matched_name}</span>}
@@ -269,7 +272,7 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
                       <div className="flex items-center gap-4 shrink-0">
                         <div className="flex flex-col items-end">
                           <span className="text-xs font-black text-admin-primary">R$ {(p.total ?? 0).toLocaleString("pt-BR")}</span>
-                          {p.start_date && <span className="text-[10px] text-muted-foreground font-bold">{format(new Date(p.start_date), "dd/MM/yy")}</span>}
+                          {p.start_date && <span className="text-[10px] text-muted-foreground font-bold">{format(parseISO(p.start_date), "dd/MM/yy")}</span>}
                         </div>
                         {p.status === "draft" && !p.from_phone_match && !p.from_doc_match && (
                           <AlertDialog>

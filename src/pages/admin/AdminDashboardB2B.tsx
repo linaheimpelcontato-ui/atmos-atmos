@@ -1012,7 +1012,7 @@ export default function AdminDashboardB2B() {
                 {upcomingFollowups.map((p: Prospect) => (
                   <Link 
                     key={p.id as string} 
-                    to="/admin/b2b/prospects" 
+                    to="/admin/clientes" 
                     className="flex items-center justify-between p-5 rounded-3xl bg-white border border-admin-border hover:shadow-xl transition-all group"
                   >
                     <div className="flex items-center gap-4">
@@ -1051,7 +1051,7 @@ export default function AdminDashboardB2B() {
             <CardContent className="p-8">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {[
-                  { to: "/admin/b2b/prospects", label: "Prospects", desc: "Leads B2B", icon: Building2, color: "bg-blue-500" },
+                  { to: "/admin/clientes", label: "Prospects", desc: "Leads B2B", icon: Building2, color: "bg-blue-500" },
                   { to: "/admin/b2b/pipeline", label: "Pipeline", desc: "Kanban", icon: TrendingUp, color: "bg-admin-primary" },
                   { to: "/admin/b2b/propostas", label: "Propostas", desc: "Orçamentos", icon: Star, color: "bg-amber-500" },
                 ].map((item) => (

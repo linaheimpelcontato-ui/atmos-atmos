@@ -157,6 +157,9 @@ export default function SignatureReviewDialog({ proposalId, open, onOpenChange, 
   const sectionTotal = (match: (o: DraftOrigin) => boolean) =>
     (draft?.origins ?? []).filter(match).reduce((s, o) => s + Number(o.amount), 0);
 
+  // Viagem próxima: "3 meses antes" pode cair antes da assinatura, e a conta nasceria vencida.
+  const beforeSigning = (due: string) => !!due && !!draft?.contract_signed_on && due < draft.contract_signed_on;
+
   const renderOrigin = (o: DraftOrigin) => {
     const rows = edits[o.key] ?? [];
     const noCounterparty = !o.supplier_id && !o.prospect_id && !o.seller_id;
@@ -177,10 +180,13 @@ export default function SignatureReviewDialog({ proposalId, open, onOpenChange, 
         </div>
         {rows.map((r, i) => (
           <div key={i} className="grid grid-cols-[minmax(0,1fr)_130px_150px_32px] gap-2 items-center">
-            <span className="text-[11px] text-muted-foreground truncate">{i + 1}ª · {r.label || "Parcela"}</span>
+            <span className="text-[11px] text-muted-foreground min-w-0">
+              <span className="block truncate">{i + 1}ª · {r.label || "Parcela"}</span>
+              {beforeSigning(r.due_date) && <span className="block font-bold text-amber-700">Vence antes da assinatura: confira a data.</span>}
+            </span>
             <Input aria-label={`Valor da parcela ${i + 1} de ${o.description}`} className="h-8 text-xs text-right font-mono" inputMode="decimal" value={r.amount}
               onChange={e => change(o.key, rows.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
-            <Input aria-label={`Vencimento da parcela ${i + 1} de ${o.description}`} type="date" className={`h-8 text-xs ${r.due_date ? "" : "border-amber-400"}`} value={r.due_date}
+            <Input aria-label={`Vencimento da parcela ${i + 1} de ${o.description}`} type="date" className={`h-8 text-xs ${r.due_date && !beforeSigning(r.due_date) ? "" : "border-amber-400"}`} value={r.due_date}
               onChange={e => change(o.key, rows.map((x, j) => (j === i ? { ...x, due_date: e.target.value } : x)))} />
             <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" disabled={rows.length === 1} aria-label={`Remover parcela ${i + 1} de ${o.description}`}
               onClick={() => change(o.key, rows.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" /></Button>

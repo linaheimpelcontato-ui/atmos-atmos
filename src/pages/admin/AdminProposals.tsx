@@ -1,4 +1,6 @@
 import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { isProposalExpired } from "@/lib/dateRules";
+import { parseISO } from "date-fns";
 import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -297,7 +299,7 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
     const sentNoReturn = proposals.filter(p => p.status === "sent" && p.updated_at && new Date(p.updated_at) < sevenDaysAgo).length;
     const contractSentNotSigned = proposals.filter(p => p.contract_status === "sent").length;
     const partialPayment = proposals.filter(p => p.payment_status === "partial").length;
-    const expired = proposals.filter(p => p.valid_until && new Date(p.valid_until) < now && !isApprovedProposalStatus(p.status) && !["rejected", "expired"].includes(p.status)).length;
+    const expired = proposals.filter(p => isProposalExpired(p.valid_until) && !isApprovedProposalStatus(p.status) && !["rejected", "expired"].includes(p.status)).length;
     return { approvedNoDate, approvedNoContract, signedNoPayment, sentNoReturn, contractSentNotSigned, partialPayment, expired };
   }, [proposals]);
 
@@ -803,7 +805,7 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
                         )}
                         {!isHidden("valid_until") && (
                           <td className="p-6 text-muted-foreground/60 text-xs hidden md:table-cell font-black uppercase tracking-widest">
-                            {p.valid_until ? new Date(p.valid_until).toLocaleDateString("pt-BR") : "—"}
+                            {p.valid_until ? parseISO(p.valid_until).toLocaleDateString("pt-BR") : "—"}
                           </td>
                         )}
                         <td className="p-6" onClick={(e) => e.stopPropagation()}>

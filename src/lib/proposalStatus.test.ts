@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVED_PROPOSAL_STATUSES, isApprovedProposalStatus } from "./proposalStatus";
+import { APPROVED_PROPOSAL_STATUSES, isApprovedProposalStatus, proposalHistoryLabel } from "./proposalStatus";
 
 describe("commercial proposal approval", () => {
   it.each(["approved", "accepted"])("includes canonical/legacy status %s", status => {
@@ -12,6 +12,14 @@ describe("commercial proposal approval", () => {
     "does not treat %s as approval", status => {
       expect(isApprovedProposalStatus(status)).toBe(false);
       expect(APPROVED_PROPOSAL_STATUSES).not.toContain(status);
+    },
+  );
+});
+
+describe("proposalHistoryLabel", () => {
+  it.each([["negotiating", null, "Negociando"], ["approved", null, "Aprovada"], ["negotiating", "signed", "Contrato assinado"], ["draft", "pending", "Rascunho"]])(
+    "%s + contrato %s = %s", (status, contract, label) => {
+      expect(proposalHistoryLabel(status as string, contract)).toBe(label);
     },
   );
 });

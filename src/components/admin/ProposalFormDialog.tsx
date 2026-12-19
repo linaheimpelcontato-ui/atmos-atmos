@@ -3534,7 +3534,7 @@ export default function ProposalFormDialog({
             {atmosInsufficient && (
               <div className="mt-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-destructive text-sm flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                Serviço ATMOS precisa ser maior que custos operacionais + impostos (mínimo: R$ {(numPeople * numDays > 0 ? (totalCosts + taxValue) / (numPeople * numDays) : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} /pessoa/dia)
+                Serviço ATMOS precisa ser maior que custos operacionais + impostos (mínimo: R$ {(numPeople * numDays > 0 ? (totalCosts + taxValue) / (numPeople * numDays) : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /pessoa/dia)
               </div>
             )}
           </div>
@@ -3833,7 +3833,8 @@ export default function ProposalFormDialog({
                                     {item.name}
                                     {item.details && <span className="text-muted-foreground"> — {item.details}</span>}
                                   </div>
-                                  <Button 
+                                  <Button
+                                    type="button"
                                     variant="ghost" 
                                     size="sm" 
                                     className="h-6 px-2 text-[10px] bg-primary/10 text-primary hover:bg-primary hover:text-white transition-colors"

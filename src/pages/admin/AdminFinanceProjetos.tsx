@@ -118,7 +118,7 @@ export default function AdminFinanceProjetos() {
   };
 
   return (
-    <div className="space-y-10">
+    <div className="p-4 md:p-8 space-y-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-admin-primary tracking-tight flex items-center gap-2"><FolderKanban className="h-6 w-6" /> Projetos</h1>

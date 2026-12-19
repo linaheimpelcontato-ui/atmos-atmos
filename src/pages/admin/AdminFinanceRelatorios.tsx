@@ -15,7 +15,7 @@ export default function AdminFinanceRelatorios() {
   const t = params.get("tab");
   const tab = TABS.includes(t as typeof TABS[number]) ? (t as string) : "dre";
   return (
-    <div className="space-y-6">
+    <div className="p-4 md:p-8 space-y-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-black tracking-tight text-admin-primary"><BarChart3 className="h-6 w-6" /> Relatórios</h1>
         <p className="text-sm text-muted-foreground">DRE gerencial, fluxo de caixa e resultado por projeto, com Excel, PDF e filtros salvos.</p>
