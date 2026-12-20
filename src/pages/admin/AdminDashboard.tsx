@@ -1,4 +1,4 @@
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { isSoldProposal } from "@/lib/proposalStatus";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { 
@@ -54,7 +54,7 @@ export default function AdminDashboard() {
       db.from("wishlist_items").select("id, item_name, item_type, created_at, user_id"),
       db.from("quote_requests").select("id, user_name, user_email, user_phone, status, created_at, language, items, user_id"),
       db.from("imersao_leads").select("id, nome, email, telefone, empresa, status, created_at"),
-      db.from("proposals").select("id, total, status, created_at, segment"),
+      db.from("proposals").select("id, total, status, contract_status, created_at, segment"),
       db.from("proposal_day_items").select("id, item_name, category, value, proposal_id"),
     ]);
     setProfiles(profilesRes.data || []);
@@ -180,7 +180,7 @@ export default function AdminDashboard() {
   const funnelB2B = useMemo(() => {
     const totalLeads = imersaoLeads.length;
     const b2bProposalsCount = proposals.filter(p => p.segment === "b2b").length;
-    const b2bClosed = proposals.filter(p => p.segment === "b2b" && isApprovedProposalStatus(p.status)).length;
+    const b2bClosed = proposals.filter(p => p.segment === "b2b" && isSoldProposal(p)).length;
     return [
       { step: "Leads Recebidos", value: totalLeads, pct: 100 },
       { step: "Propostas Enviadas", value: b2bProposalsCount, pct: totalLeads > 0 ? (b2bProposalsCount / totalLeads) * 100 : 0 },

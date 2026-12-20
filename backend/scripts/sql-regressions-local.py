@@ -19,7 +19,7 @@ results = []
 for name in names:
     path = ROOT / 'supabase/tests' / (name + '.sql')
     start = time.monotonic()
-    r = subprocess.run(['docker','exec','-i',CONTAINER,'psql','-X','-q','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-f','-'],input=path.read_text(),text=True,capture_output=True)
+    r = subprocess.run(['docker','exec','-i','-e','PGOPTIONS=-c timezone=America/Sao_Paulo',CONTAINER,'psql','-X','-q','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-f','-'],input=path.read_text(),text=True,capture_output=True)
     (LOCAL / ('sql-' + name + '.log')).write_text(r.stdout + r.stderr)
     results.append({'test':name,'passed':r.returncode == 0,'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'seconds':round(time.monotonic()-start,3)})
     print(('PASS ' if r.returncode == 0 else 'FAIL ') + name,flush=True)

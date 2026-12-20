@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useFinanceRole } from "@/hooks/useFinanceRole";
 import { financeApiCommand, financeApiPatch, FinanceApiException } from "@/lib/financeApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,8 @@ import { Plus, Pencil, Ban, Receipt, ArrowDownCircle, Clock, Search, Filter, Wal
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { fmt } from "./finance/financeCalcs";
+import { isOpenTransaction, openAmount, paidAmount } from "./finance/financeReporting";
+import { dateBr, monthBr, todaySp } from "./finance/payables";
 import { SmartTh, useSmartFilters } from "@/components/admin/SmartTableHead";
 import { motion } from "framer-motion";
 
@@ -21,21 +24,19 @@ const db = supabase as any;
 const paymentMethodLabels: Record<string, string> = { pix: "PIX", boleto: "Boleto", cartao: "Cartão", transferencia: "Transferência", dinheiro: "Dinheiro" };
 
 const statusBadge: Record<string, string> = {
+  partial: "bg-blue-100 text-blue-800 border-blue-200",
   pending: "bg-yellow-100 text-yellow-800 border-yellow-200",
   paid: "bg-green-100 text-green-800 border-green-200",
   overdue: "bg-red-100 text-red-800 border-red-200",
   cancelled: "bg-muted text-muted-foreground border-border",
   canceled: "bg-muted text-muted-foreground border-border",
 };
-const statusLabels: Record<string, string> = { pending: "Pendente", paid: "Pago", overdue: "Vencido", cancelled: "Cancelado", canceled: "Cancelado" };
+const statusLabels: Record<string, string> = { partial: "Parcial", pending: "Pendente", paid: "Pago", overdue: "Vencido", cancelled: "Cancelado", canceled: "Cancelado" };
 const typeLabels: Record<string, string> = { payable: "Despesa", commission_out: "Comissão" };
 
-function outstanding(tx: any) {
-  const paid = (tx.settlements || []).reduce((s: number, e: any) => s + (e.kind === "payment" ? Number(e.amount) : e.kind === "correction" ? -Number(e.amount) : 0), 0);
-  return Math.max(0, Number(tx.amount) - paid);
-}
-
 export default function AdminFinanceDespesas() {
+  // Contabilidade só lê e exporta (decisão #18); o servidor já recusa, aqui só some o botão.
+  const readOnly = useFinanceRole().role === "contabilidade";
   const { toast } = useToast();
   const [transactions, setTransactions] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -148,7 +149,7 @@ export default function AdminFinanceDespesas() {
     }
   };
 
-  const openSettle = (tx: any) => { setSettling(tx); setSettleForm({ amount: outstanding(tx).toFixed(2), effective_date: format(new Date(), "yyyy-MM-dd"), bank_account_id: "", payment_method: "pix", reference: "" }); };
+  const openSettle = (tx: any) => { setSettling(tx); setSettleForm({ amount: openAmount(tx).toFixed(2), effective_date: format(new Date(), "yyyy-MM-dd"), bank_account_id: "", payment_method: "pix", reference: "" }); };
   const handleSettle = async () => {
     if (!settling) return;
     if (!settleForm.bank_account_id) { toast({ title: "Escolha a conta bancária do pagamento", variant: "destructive" }); return; }
@@ -199,8 +200,8 @@ export default function AdminFinanceDespesas() {
   const getSupplierLabel = (tx: any) => suppliers.find((s: any) => s.id === tx.supplier_id)?.name || tx.counterparty_label || "Não informado";
   const filteredTxs = smartFilters.applyFilters(transactions);
 
-  const totalPago = transactions.filter(t => t.status === "paid").reduce((s: number, t: any) => s + Number(t.amount), 0);
-  const totalPendente = transactions.filter(t => t.status === "pending").reduce((s: number, t: any) => s + Number(t.amount), 0);
+  const totalPago = transactions.reduce((s: number, t: any) => s + paidAmount(t), 0);
+  const totalPendente = transactions.reduce((s: number, t: any) => s + openAmount(t), 0);
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="p-4 md:p-8 space-y-8 min-w-0">
@@ -212,9 +213,11 @@ export default function AdminFinanceDespesas() {
           </div>
           <p className="text-muted-foreground text-sm font-medium ml-14">Controle de saídas e custos</p>
         </div>
+        {!readOnly && (
         <Button size="lg" onClick={openNew} className="rounded-2xl shadow-lg shadow-destructive/20 bg-destructive hover:bg-destructive/90 transition-all active:scale-95">
           <Plus className="h-5 w-5 mr-2" /> Nova Despesa
         </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -247,6 +250,7 @@ export default function AdminFinanceDespesas() {
             <SelectContent className="rounded-2xl border-none shadow-xl">
               <SelectItem value="all">Todos</SelectItem>
               <SelectItem value="pending">Pendente</SelectItem>
+              <SelectItem value="partial">Parcial</SelectItem>
               <SelectItem value="paid">Pago</SelectItem>
               <SelectItem value="overdue">Vencido</SelectItem>
               <SelectItem value="cancelled">Cancelado</SelectItem>
@@ -278,11 +282,11 @@ export default function AdminFinanceDespesas() {
               ) : filteredTxs.length === 0 ? (
                 <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-20 font-black uppercase tracking-widest text-[10px] opacity-40">Nenhuma despesa encontrada</TableCell></TableRow>
               ) : filteredTxs.map((tx: any) => {
-                const open = outstanding(tx);
+                const open = openAmount(tx);
                 const cancellable = tx.status === "pending" && open === Number(tx.amount);
                 return (
                   <TableRow key={tx.id} className="group transition-all duration-300 hover:bg-admin-muted/50">
-                    <TableCell className="p-4 font-bold text-admin-primary tabular-nums">{tx.due_date}</TableCell>
+                    <TableCell className="p-4 font-bold text-admin-primary tabular-nums">{dateBr(tx.due_date)}</TableCell>
                     <TableCell className="p-4">
                       <span className={`text-[10px] font-black uppercase tracking-wider ${tx.type === "commission_out" ? "text-purple-600" : "text-destructive"}`}>{typeLabels[tx.type]}</span>
                     </TableCell>
@@ -292,8 +296,9 @@ export default function AdminFinanceDespesas() {
                         <div>Conta financeira: {getBankAccountLabel(tx)}</div>
                         <div>Fornecedor: {getSupplierLabel(tx)}</div>
                         <div>NF: {tx.invoice_number || "Não informada"}</div>
-                        <div>Competência: {tx.competence_date || "Não informada"}</div>
-                        {open < Number(tx.amount) && <div className="font-bold text-admin-primary">Saldo em aberto: {fmt(open)}</div>}
+                        <div>Competência: {tx.competence_date ? monthBr(tx.competence_date) : "Não informada"}</div>
+                        {tx.status === "paid" && paidAmount(tx) !== Number(tx.amount) && <div className="font-bold text-admin-primary">Realizado: {fmt(paidAmount(tx))}</div>}
+                        {tx.status === "partial" && <div className="font-bold text-admin-primary">Saldo em aberto: {fmt(open)}</div>}
                       </div>
                     </TableCell>
                     <TableCell className="p-4 text-[11px] font-mono text-muted-foreground/60">{getAccountLabel(tx)}</TableCell>
@@ -302,6 +307,7 @@ export default function AdminFinanceDespesas() {
                       <Badge variant="outline" className={`rounded-lg border px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${statusBadge[tx.status]}`}>{statusLabels[tx.status]}</Badge>
                     </TableCell>
                     <TableCell className="p-4">
+                      {!readOnly && (
                       <div className="flex gap-1 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
                         {open > 0 && tx.status !== "cancelled" && tx.status !== "canceled" && (
                           <Button size="sm" variant="ghost" className="h-8 px-2 rounded-xl bg-green-50 text-green-600 hover:bg-green-600 hover:text-white transition-all font-bold text-[9px] uppercase tracking-wider" onClick={() => openSettle(tx)}>
@@ -312,7 +318,7 @@ export default function AdminFinanceDespesas() {
                         {cancellable && (
                           <Button size="icon" variant="ghost" className="h-8 w-8 rounded-xl text-destructive hover:bg-destructive/10" onClick={() => setCancelling(tx)}><Ban className="h-4 w-4" /></Button>
                         )}
-                      </div>
+                      </div>)}
                     </TableCell>
                   </TableRow>
                 );
@@ -429,7 +435,7 @@ export default function AdminFinanceDespesas() {
           <DialogHeader><DialogTitle className="text-2xl font-black text-admin-primary">Registrar pagamento</DialogTitle></DialogHeader>
           {settling && (
             <div className="space-y-4 pt-2">
-              <p className="text-sm text-muted-foreground">{settling.description} — saldo em aberto <strong>{fmt(outstanding(settling))}</strong></p>
+              <p className="text-sm text-muted-foreground">{settling.description} — saldo em aberto <strong>{fmt(openAmount(settling))}</strong></p>
               <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Valor pago *</Label><Input type="number" step="0.01" min={0} className="h-11 rounded-xl bg-admin-muted/50 border-none font-black tabular-nums" value={settleForm.amount} onChange={e => setSettleForm({ ...settleForm, amount: e.target.value })} /></div>
               <div className="space-y-2"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Data do pagamento *</Label><DatePicker size="sm" className="h-11 rounded-xl bg-admin-muted/50 border-none text-xs font-bold" value={settleForm.effective_date} onChange={v => setSettleForm({ ...settleForm, effective_date: v })} /></div>
               <div className="space-y-2">

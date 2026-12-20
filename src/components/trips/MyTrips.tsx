@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,9 @@ export default function MyTrips() {
   });
   const [editing, setEditing] = useState<{ proposalId: string; slot: number; byOrganizer: boolean } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  // A ficha abre no fim do cartão, depois das vagas: leva a tela até ela.
+  useEffect(() => { if (editing) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [editing]);
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Carregando viagens...</p>;
   if (trips.length === 0) return null;
@@ -103,7 +106,7 @@ export default function MyTrips() {
               </div>
             )}
             {editing?.proposalId === trip.proposal_id && (
-              <div className="rounded-xl border border-border p-4">
+              <div ref={formRef} className="rounded-xl border border-border p-4 scroll-mt-24">
                 <TripForm proposalId={editing.proposalId} slot={editing.slot} byOrganizer={editing.byOrganizer}
                   onCancel={() => setEditing(null)}
                   onSaved={() => { setEditing(null); qc.invalidateQueries({ queryKey: ["my-trips"] }); }} />

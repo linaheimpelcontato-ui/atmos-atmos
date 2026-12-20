@@ -95,6 +95,8 @@ DO $$ DECLARE f record; h jsonb; c jsonb; a jsonb; BEGIN SELECT * INTO f FROM ro
  PERFORM pg_temp.check_true(NOT (c->'after') ? 'updated_at' AND NOT (c->'after') ? 'finance_version','sem campos técnicos');
  PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM jsonb_array_elements(h->'changes') x WHERE x->>'action'='transaction.create' AND x->>'op'='insert' AND x->'after'->>'description'='LOCAL Guia'),'criação no histórico');
  PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM jsonb_array_elements(h->'changes') x WHERE x->>'table'='finance_settlements' AND x->'after'->>'amount' IN ('300','300.00')),'baixa no histórico');
+ PERFORM pg_temp.check_true(EXISTS(SELECT 1 FROM jsonb_array_elements(h->'changes') x WHERE x->>'table'='finance_settlements'
+  AND x->'names'->>(f.bank_id::text)=(SELECT name FROM public.bank_accounts WHERE id=f.bank_id)),'histórico traz o nome da conta bancária');
  PERFORM pg_temp.as_user(f.admin_id);
  a:=pg_temp.q('audit.events',jsonb_build_object('actor_id',f.fin_id,'action','transaction.patch'));
  PERFORM pg_temp.check_true(jsonb_array_length(a->'rows')=1 AND jsonb_array_length(a->'rows'->0->'changes')>=1,'histórico geral com mudanças do comando');
@@ -125,6 +127,11 @@ DO $$ DECLARE f record; l jsonb; BEGIN SELECT * INTO f FROM ro_fixture;
  PERFORM pg_temp.check_true(jsonb_array_length(l->'rows')=1 AND l->'rows'->0->>'id'=f.proj_mine::text,'comercial vê só o seu projeto');
  PERFORM pg_temp.check_true(pg_temp.q('project.result',jsonb_build_object('project_id',f.proj_mine)) ? 'project','resultado do próprio projeto');
  PERFORM pg_temp.qerr('project.result',jsonb_build_object('project_id',f.proj_other),'42501','projeto de outro vendedor');
+ -- Vendedor só com o B2B vê o resultado do próprio projeto B2C (verificação geral, decisão #65).
+ RESET ROLE; UPDATE public.proposals SET segment='b2c' WHERE id IN (f.prop_mine,f.prop_other); SET LOCAL ROLE authenticated;
+ PERFORM pg_temp.check_true(pg_temp.q('project.result',jsonb_build_object('project_id',f.proj_mine)) ? 'project','resultado do próprio projeto de outro segmento');
+ PERFORM pg_temp.qerr('project.result',jsonb_build_object('project_id',f.proj_other),'42501','projeto de outro vendedor de outro segmento');
+ RESET ROLE; UPDATE public.proposals SET segment='b2b' WHERE id IN (f.prop_mine,f.prop_other); SET LOCAL ROLE authenticated;
  PERFORM pg_temp.qerr('project.detail',jsonb_build_object('project_id',f.proj_mine),'42501','comercial sem detalhe de contas');
  PERFORM pg_temp.qerr('payables.list','{}','42501','comercial sem contas');
  PERFORM pg_temp.ok(public.finance_command_v1('filter.save',jsonb_build_object('screen','relatorio-projetos','name','LOCAL','filters','{}'::jsonb),'ro-com-1'),'comercial salva filtro');

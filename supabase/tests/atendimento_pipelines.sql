@@ -60,6 +60,10 @@ VALUES ('Perdido Pipe', 'perdido.pipe@example.invalid', '[]', '{}', 'pending', '
 DO $$ BEGIN IF pg_temp.stage_of('perdido.pipe@example.invalid') <> 'b2c_perdido' THEN RAISE EXCEPTION 'ASSERT saiu de perdido'; END IF; END $$;
 
 -- 8) Sem resposta volta no próximo evento
+-- Arrastar para fora de "Perdido" limpa o motivo (decisão #65).
+UPDATE public.prospects SET lost_reason = 'Data' WHERE email = 'perdido.pipe@example.invalid';
+UPDATE public.prospects SET stage_id = (SELECT id FROM public.pipeline_stages WHERE key = 'b2c_atendimento') WHERE email = 'perdido.pipe@example.invalid';
+DO $$ BEGIN IF (SELECT lost_reason FROM public.prospects WHERE email = 'perdido.pipe@example.invalid') IS NOT NULL THEN RAISE EXCEPTION 'ASSERT motivo da perda ficou'; END IF; END $$;
 SELECT public.pipeline_move((SELECT id FROM public.prospects WHERE email = 'perdido.pipe@example.invalid'), 'b2c_sem_resposta', 'teste', false);
 INSERT INTO public.quote_requests (user_name, user_email, items, answers, status, language)
 VALUES ('Perdido Pipe', 'perdido.pipe@example.invalid', '[]', '{}', 'pending', 'pt');

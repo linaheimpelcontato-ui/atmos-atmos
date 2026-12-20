@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildReadyItineraries, recommendItineraries, itinerariesWithProduct, favoriteProductIds, itineraryCountByProduct, type CatalogProduct } from "./itineraryRecommend";
+import { buildReadyItineraries, recommendItineraries, itinerariesWithProduct, favoriteProductIds, itineraryCountByProduct, hardestLevel, type CatalogProduct } from "./itineraryRecommend";
 
 const wf = (id: string, name: string, difficulty: string, region = "alto-paraiso"): CatalogProduct => ({ id, name, type: "waterfall", variables: { difficulty, region } });
 const itin = (id: string, name: string, duration: number, items: string[][], extra: Record<string, unknown> = {}): CatalogProduct => ({
@@ -54,5 +54,10 @@ describe("região pela cachoeira (decisão #44)", () => {
     ]);
     expect(r.regions).toEqual(["cavalcante"]);
     expect(r.level).toBe("facil");
+  });
+
+  it("nível do dia: o mais difícil dos atrativos, sem inventar quando não há nível", () => {
+    expect(hardestLevel([undefined, "moderado", "dificil"])).toBe("dificil");
+    expect(hardestLevel([undefined, ""])).toBeNull();
   });
 });

@@ -62,6 +62,7 @@ export default function AdminFinanceProjetos() {
   const [cancelId, setCancelId] = useState<string | null>(null);
   const { role } = useFinanceRole();
   const canCancel = role === "admin" || role === "financeiro";
+  const readOnly = role === "contabilidade";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -124,7 +125,7 @@ export default function AdminFinanceProjetos() {
           <h1 className="text-2xl font-black text-admin-primary tracking-tight flex items-center gap-2"><FolderKanban className="h-6 w-6" /> Projetos</h1>
           <p className="text-sm text-muted-foreground">Contrato assinado vira projeto, com as contas a receber e a pagar previstas, depois que você revisa e confirma o resumo.</p>
         </div>
-        <Button onClick={openNew} className="rounded-xl bg-admin-primary text-white font-black text-xs uppercase tracking-widest"><Plus className="h-4 w-4 mr-1" /> Projeto manual</Button>
+        {!readOnly && <Button onClick={openNew} className="rounded-xl bg-admin-primary text-white font-black text-xs uppercase tracking-widest"><Plus className="h-4 w-4 mr-1" /> Projeto manual</Button>}
       </div>
 
       <section className="space-y-3">
@@ -160,7 +161,7 @@ export default function AdminFinanceProjetos() {
                   <TableCell className="p-4 text-xs">{dateBR(s.start_date)} a {dateBR(s.end_date)}</TableCell>
                   <TableCell className="p-4 text-right font-bold">{brl(s.total)}</TableCell>
                   <TableCell className="p-4 text-right">
-                    <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold" onClick={() => setReviewId(s.proposal_id)}>Revisar e lançar</Button>
+                    {!readOnly && <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold" onClick={() => setReviewId(s.proposal_id)}>Revisar e lançar</Button>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -207,7 +208,7 @@ export default function AdminFinanceProjetos() {
                   <TableCell className="p-4 text-xs">{p.open_pendencies > 0 ? <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-100">{p.open_pendencies} aberta(s)</Badge> : "—"}</TableCell>
                   <TableCell className="p-4 text-xs">{STATUS[p.status] ?? p.status}</TableCell>
                   <TableCell className="p-4 text-right">
-                    <Button size="sm" variant="ghost" className="text-xs" onClick={e => { e.stopPropagation(); openEdit(p); }}>Editar</Button>
+                    {!readOnly && <Button size="sm" variant="ghost" className="text-xs" onClick={e => { e.stopPropagation(); openEdit(p); }}>Editar</Button>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -278,7 +279,7 @@ export default function AdminFinanceProjetos() {
                   <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold text-red-700" onClick={() => setCancelId(detail.id)}>Cancelar projeto</Button>
                 </div>
               )}
-              {detail.kind === "proposal" && detail.proposal_id && (
+              {!readOnly && detail.kind === "proposal" && detail.proposal_id && detail.status === "open" && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl bg-admin-muted/30 p-3 text-xs">
                   <span className="flex-1 min-w-[12rem]">Faltou alguma conta (por exemplo, parcela sem vencimento)? Abra o resumo da proposta: confirmar de novo só acrescenta o que falta.</span>
                   <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold" onClick={() => { const pid = detail.proposal_id; setDetail(null); setReviewId(pid); }}>Revisar lançamentos da proposta</Button>

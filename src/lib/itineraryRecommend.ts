@@ -139,6 +139,12 @@ export function favoriteProductIds(favoriteIds: string[], products: CatalogProdu
   return out;
 }
 
+/** O nível mais difícil da lista; null quando nenhum atrativo tem nível no cadastro. */
+export function hardestLevel(levels: unknown[]): Level | null {
+  const hardest = Math.max(-1, ...levels.map((l) => LEVEL_ORDER.indexOf(levelOf(l) as Level)));
+  return hardest >= 0 ? LEVEL_ORDER[hardest] : null;
+}
+
 export interface Recommendation { itinerary: ReadyItinerary; matches: string[] }
 
 /**

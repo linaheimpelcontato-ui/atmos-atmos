@@ -155,7 +155,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const saveItemToDB = async (item: WishlistItem, userId: string) => {
     try {
-      await supabase.from("wishlist_items").upsert({
+      const { error } = await supabase.from("wishlist_items").upsert({
         user_id: userId,
         item_id: item.id,
         item_type: item.type,
@@ -163,6 +163,8 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         item_details: item.details ?? null,
         item_image_url: item.imageUrl ?? null,
       }, { onConflict: "user_id,item_id" });
+      // O supabase-js devolve o erro em vez de lançar: sem isto a falha passava calada.
+      if (error) console.error("Supabase sync error:", error);
     } catch (err) {
       console.error("Supabase sync error:", err);
     }

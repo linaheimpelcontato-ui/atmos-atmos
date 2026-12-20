@@ -12,8 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertCircle, CheckCheck, Download, Link2, Lock, LockOpen, Plus, RefreshCw, Undo2, Upload } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useFinanceRole } from "@/hooks/useFinanceRole";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
-import { dateBr, money, type PaymentMethodOption } from "./finance/payables";
+import { dateBr, isoDateSp, money, type PaymentMethodOption } from "./finance/payables";
 import {
   SITUATIONS, currentMonth, lineCents, monthName, parseSignedMoney, recErrorText, suggestionAllocation,
   type MonthSummary, type Statement, type StatementLine,
@@ -35,6 +36,8 @@ function SituationBadge({ s }: { s: MonthSummary["situation"] }) {
 }
 
 export default function AdminFinanceConciliacao() {
+  // Contabilidade só lê e exporta (decisão #18); o servidor já recusa, aqui só somem os botões.
+  const readOnly = useFinanceRole().role === "contabilidade";
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const [banks, setBanks] = useState<Option[]>([]);
@@ -168,7 +171,7 @@ export default function AdminFinanceConciliacao() {
             <SelectTrigger className="h-10 w-56 rounded-xl text-xs font-bold" aria-label="Conta bancária"><SelectValue placeholder="Conta bancária" /></SelectTrigger>
             <SelectContent>{banks.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
           </Select>
-          <Button onClick={() => setImportOpen(true)} disabled={!bank} className="rounded-xl"><Upload className="mr-2 h-4 w-4" />Importar extrato</Button>
+          {!readOnly && <Button onClick={() => setImportOpen(true)} disabled={!bank} className="rounded-xl"><Upload className="mr-2 h-4 w-4" />Importar extrato</Button>}
           <Button variant="outline" className="rounded-xl" disabled={tab === "resumo" ? !shownMonths.length : !statement} onClick={exportScreen}><Download className="mr-2 h-4 w-4" />Exportar Excel</Button>
           <Button variant="ghost" onClick={load} disabled={loading} className="rounded-xl" aria-label="Atualizar"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
         </div>
@@ -214,7 +217,7 @@ export default function AdminFinanceConciliacao() {
             <div className="space-y-1"><Label className={LABEL} htmlFor="rec-month">Mês</Label>
               <Input id="rec-month" type="month" value={month} onChange={e => e.target.value && setQuery({ mes: e.target.value })} className="h-10 w-44" /></div>
             {s && <SituationBadge s={s.situation} />}
-            {s?.closed_at && <span className="text-xs text-muted-foreground">Fechado em {dateBr(s.closed_at.slice(0, 10))}{s.closed_by_name ? ` por ${s.closed_by_name}` : ""}</span>}
+            {s?.closed_at && <span className="text-xs text-muted-foreground">Fechado em {dateBr(isoDateSp(s.closed_at))}{s.closed_by_name ? ` por ${s.closed_by_name}` : ""}</span>}
           </div>
 
           {s && (
@@ -232,11 +235,11 @@ export default function AdminFinanceConciliacao() {
                 <div className="space-y-1">
                   <Label className={LABEL} htmlFor="bank-balance">Saldo do banco no fim do mês {s.balance_source === "ofx" ? "(do OFX)" : s.balance_source === "manual" ? "(digitado)" : ""}</Label>
                   <div className="flex gap-2">
-                    <Input id="bank-balance" value={balanceInput} disabled={closed || busy || s.situation === "antes_abertura"} onChange={e => setBalanceInput(e.target.value)} placeholder="Ex.: 79.474,64" />
-                    <Button variant="outline" onClick={saveBalance} disabled={closed || busy || s.situation === "antes_abertura"}>Salvar</Button>
+                    <Input id="bank-balance" value={balanceInput} disabled={readOnly || closed || busy || s.situation === "antes_abertura"} onChange={e => setBalanceInput(e.target.value)} placeholder="Ex.: 79.474,64" />
+                    <Button variant="outline" onClick={saveBalance} disabled={readOnly || closed || busy || s.situation === "antes_abertura"}>Salvar</Button>
                   </div>
                 </div>
-                {closed ? (
+                {readOnly ? null : closed ? (
                   <Button variant="outline" className="w-full" onClick={() => setReopenOpen(true)} disabled={busy}><LockOpen className="mr-2 h-4 w-4" />Reabrir mês</Button>
                 ) : (
                   <Button className="w-full" onClick={closeMonth} disabled={busy || s.situation !== "conferido"}><Lock className="mr-2 h-4 w-4" />Fechar mês</Button>
@@ -250,7 +253,7 @@ export default function AdminFinanceConciliacao() {
                 {(statement?.events.length ?? 0) > 0 && (
                   <details className="text-[11px] text-muted-foreground"><summary className="cursor-pointer">Histórico do mês</summary>
                     <ul className="mt-1 space-y-1">{statement!.events.map((ev, i) => (
-                      <li key={i}>{dateBr(ev.created_at.slice(0, 10))} · {ev.event === "close" ? "Fechado" : ev.event === "reopen" ? `Reaberto: ${ev.reason}` : `${ev.reason}${ev.bank_balance ? ` (${money(ev.bank_balance)})` : ""}`}{ev.created_by_name ? ` · ${ev.created_by_name}` : ""}</li>
+                      <li key={i}>{dateBr(isoDateSp(ev.created_at))} · {ev.event === "close" ? "Fechado" : ev.event === "reopen" ? `Reaberto: ${ev.reason}` : `${ev.reason}${ev.bank_balance ? ` (${money(ev.bank_balance)})` : ""}`}{ev.created_by_name ? ` · ${ev.created_by_name}` : ""}</li>
                     ))}</ul></details>
                 )}
               </div>
@@ -262,9 +265,9 @@ export default function AdminFinanceConciliacao() {
               <Tabs value={filter} onValueChange={v => setFilter(v as typeof filter)}>
                 <TabsList><TabsTrigger value="sem">Sem vínculo</TabsTrigger><TabsTrigger value="com">Vinculadas</TabsTrigger><TabsTrigger value="todas">Todas</TabsTrigger></TabsList>
               </Tabs>
-              <Button variant="outline" onClick={() => confirmExact(uniqueExact)} disabled={busy || closed || !uniqueExact.length}>
+              {!readOnly && <Button variant="outline" onClick={() => confirmExact(uniqueExact)} disabled={busy || closed || !uniqueExact.length}>
                 <CheckCheck className="mr-2 h-4 w-4" />Confirmar sugestões exatas ({uniqueExact.length})
-              </Button>
+              </Button>}
             </div>
             <div className="overflow-x-auto">
               <Table className="min-w-[1000px]">
@@ -288,7 +291,7 @@ export default function AdminFinanceConciliacao() {
                         ) : <span className="text-muted-foreground">Sem sugestão</span>}
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
-                        {closed ? null : l.matched ? (
+                        {closed || readOnly ? null : l.matched ? (
                           <Button size="sm" variant="ghost" onClick={() => setUndoLine(l)} aria-label={`Desfazer vínculo ${l.description}`}><Undo2 className="mr-1 h-3.5 w-3.5" />Desfazer</Button>
                         ) : <>
                           {l.suggestion?.exact && <Button size="sm" variant="ghost" disabled={busy} onClick={() => confirmExact([l])} aria-label={`Confirmar sugestão ${l.description}`}>Confirmar</Button>}

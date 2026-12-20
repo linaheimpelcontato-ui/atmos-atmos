@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcActualCashFlow, calcProposalClusters, calcTransactionDre } from "./financeReporting";
+import { openAmount, paidAmount, calcActualCashFlow, calcProposalClusters, calcTransactionDre } from "./financeReporting";
 
 const tx = (patch: Record<string, unknown> = {}) => ({
   type: "receivable",
@@ -45,5 +45,19 @@ describe("finance transaction reports", () => {
       expect.objectContaining({ proposalId: "p1", label: "ATM-001", entradas: 100, saidas: 40, saldo: 60, transactionCount: 3 }),
       expect.objectContaining({ proposalId: "p2", label: "Better aos 50", entradas: 50, saidas: 0, saldo: 50, transactionCount: 1 }),
     ]);
+  });
+
+  it("conta pelo valor das baixas: parcial, quitada com diferença e paga pela sócia (decisão #65)", () => {
+    const pay = (amount: number, bank: string | null = "b1") => ({ amount, kind: "payment", effective_date: "2026-09-15", bank_account_id: bank });
+    const list = [
+      tx({ type: "receivable", amount: 7982.02, status: "paid", settlements: [pay(7982.02)] }),
+      tx({ type: "payable", amount: 1920, status: "partial", settlements: [pay(1000)] }),
+      tx({ type: "payable", amount: 400, status: "paid", settlements: [pay(420)] }),
+      tx({ type: "payable", amount: 280, status: "paid", settlements: [pay(280, null)] }),
+      tx({ type: "payable", amount: 50, status: "pending", settlements: [pay(50), { ...pay(50), kind: "correction" }] }),
+    ];
+    expect(calcActualCashFlow(list, "2026-09-01", "2026-09-30")[0]).toMatchObject({ entradas: 7982.02, saidas: 1420, saldo: 6562.02 });
+    expect(list.map(openAmount)).toEqual([0, 920, 0, 0, 50]);
+    expect(list.map(paidAmount)).toEqual([7982.02, 1000, 420, 280, 0]);
   });
 });

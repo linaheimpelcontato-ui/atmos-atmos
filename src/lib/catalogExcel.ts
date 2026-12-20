@@ -27,6 +27,16 @@ const num = (v: unknown) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** Forma comparável de um valor: vazio = ausente, número = texto igual ("2" e 2), ordem das chaves não conta. */
+function comparable(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(comparable);
+  if (v && typeof v === "object") {
+    return Object.entries(v as Row).map(([k, x]) => [k, comparable(x)] as const).filter(([, x]) => x !== "").sort(([a], [b]) => a.localeCompare(b));
+  }
+  return v === undefined || v === null ? "" : String(v).trim();
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
+
 /** Monta as linhas das duas abas a partir do cadastro. */
 export function buildCatalogSheets(products: Product[], suppliers: Supplier[]): Record<string, Row[]> {
   const supplierName = (id?: string | null) => (id ? suppliers.find(s => s.id === id)?.name ?? "" : "");
@@ -130,19 +140,19 @@ export function planCatalogImport(existing: Product[], suppliers: Supplier[], sh
     if (!blank(r["Código planilha"])) vars.catalog_code = String(r["Código planilha"]).trim();
     const hv = String(r["Tem variações"] ?? "").trim().toLowerCase();
     if (hv === "sim" || hv === "não" || hv === "nao") vars.hasVariations = hv === "sim" ? "sim" : "nao";
-    for (const [k, v] of Object.entries(r)) if (k.startsWith(FIELD_PREFIX) && !blank(v)) vars[k.slice(FIELD_PREFIX.length)] = v;
+    for (const [k, v] of Object.entries(r)) if (k.startsWith(FIELD_PREFIX) && !blank(v) && !same(vars[k.slice(FIELD_PREFIX.length)], v)) vars[k.slice(FIELD_PREFIX.length)] = v;
     const sup = resolveSupplier(r, line);
     if (sup.set) { out.supplier_id = sup.id; if (sup.atmos) vars.supplier_atmos = true; else delete vars.supplier_atmos; }
     const st = statusFromLabel(r["Status"]);
     if (!blank(r["Status"]) && !st) warnings.push(`${line}: status "${r["Status"]}" não reconhecido (use Ativo, Inativo ou A verificar); mantido.`);
-    if (st) {
+    if (st && !(current && productStatus(current) === st)) { // status igual ao atual não mexe na marca "a verificar"
       const applied = applyProductStatus(vars, st);
       out.is_active = applied.is_active;
       Object.keys(vars).forEach(k => delete vars[k]);
       Object.assign(vars, applied.variables);
     }
     drafts.set(id, { id, isNew: !current, row: out, vars });
-    if (current) productsUpdated++; else productsCreated++;
+    if (!current) productsCreated++;
   });
 
   let variationsCreated = 0;
@@ -156,7 +166,6 @@ export function planCatalogImport(existing: Product[], suppliers: Supplier[], sh
       if (!current) { warnings.push(`${line}: produto ${productId || "(vazio)"} não existe; ignorada.`); return; }
       draft = { id: current.id, isNew: false, row: {}, vars: { ...((current.variables || {}) as Record<string, unknown>) } };
       drafts.set(current.id, draft);
-      productsUpdated++;
     }
     const list = [...(((draft.vars.variations as ProductVariation[]) || []))];
     const optionId = String(r["Opção ID"] ?? "").trim();
@@ -171,13 +180,13 @@ export function planCatalogImport(existing: Product[], suppliers: Supplier[], sh
     if (!blank(r["Tarifa para"])) v.audience = String(r["Tarifa para"]) as ProductVariation["audience"];
     if (!blank(r["Grupo mínimo"])) v.minGroup = num(r["Grupo mínimo"]) || null;
     const fields = { ...(v.fields || {}) };
-    for (const [k, val] of Object.entries(r)) if (k.startsWith(FIELD_PREFIX) && !blank(val)) fields[k.slice(FIELD_PREFIX.length)] = val;
+    for (const [k, val] of Object.entries(r)) if (k.startsWith(FIELD_PREFIX) && !blank(val) && !same(fields[k.slice(FIELD_PREFIX.length)], val)) fields[k.slice(FIELD_PREFIX.length)] = val;
     if (Object.keys(fields).length) v.fields = fields;
     const sup = resolveSupplier(r, line);
     if (sup.set) v.supplier_id = sup.id;
     const st = statusFromLabel(r["Status"]);
-    if (st) v = applyVariationStatus(v, st);
-    if (idx >= 0) { list[idx] = v; variationsUpdated++; } else { list.push(v); variationsCreated++; }
+    if (st && !(idx >= 0 && variationStatus(list[idx]) === st)) v = applyVariationStatus(v, st);
+    if (idx >= 0) { if (!same(list[idx], v)) { list[idx] = v; variationsUpdated++; } } else { list.push(v); variationsCreated++; }
     draft.vars.variations = list;
   });
 
@@ -185,7 +194,13 @@ export function planCatalogImport(existing: Product[], suppliers: Supplier[], sh
   const updates: { id: string; patch: Row }[] = [];
   for (const d of drafts.values()) {
     if (d.isNew) creates.push({ id: d.id, segment: "b2c", unit_price: 0, cost_price: 0, is_active: false, ...d.row, variables: d.vars });
-    else updates.push({ id: d.id, patch: { ...d.row, variables: d.vars } });
+    else {
+      // Só conta e grava o que é diferente do cadastro.
+      const current = byId.get(d.id) as unknown as Row;
+      const patch: Row = Object.fromEntries(Object.entries(d.row).filter(([k, v]) => !same(current[k], v)));
+      if (!same(current.variables, d.vars)) patch.variables = d.vars;
+      if (Object.keys(patch).length) { updates.push({ id: d.id, patch }); productsUpdated++; }
+    }
   }
   return { creates, updates, productsCreated, productsUpdated, variationsCreated, variationsUpdated, warnings };
 }

@@ -52,7 +52,7 @@ export default function TripParticipantsPanel({ proposalId, slots, startDate }: 
     const sheet = XLSX.utils.json_to_sheet(Array.from({ length: total }, (_, i) => {
       const r = bySlot.get(i + 1);
       return { Vaga: i + 1, Situação: STATUS(r), Nome: r?.full_name ?? "", Documento: r?.document_type === "passaporte" ? "Passaporte" : r?.document ? "CPF" : "",
-        Número: r?.document ?? "", Nascimento: r?.birth_date ?? "", Telefone: r?.phone ?? "", "E-mail": r?.email ?? "",
+        Número: r?.document ?? "", Nascimento: r?.birth_date ? r.birth_date.split("-").reverse().join("/") : "", Telefone: r?.phone ?? "", "E-mail": r?.email ?? "",
         "Restrições alimentares": r?.dietary ?? "", "Contato de emergência": r?.emergency_name ?? "", "Telefone de emergência": r?.emergency_phone ?? "",
         "Saúde/mobilidade": r?.health_notes ?? "", "Ficha completa em": r?.completed_at ? new Date(r.completed_at).toLocaleDateString("pt-BR") : "" };
     }));

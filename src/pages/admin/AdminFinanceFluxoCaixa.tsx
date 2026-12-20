@@ -8,20 +8,14 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LineChart, Line, AreaChart, Area
 } from "recharts";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { useToast } from "@/hooks/use-toast";
+import { Link } from "react-router-dom";
 import { useFinanceData } from "./finance/useFinanceData";
 import { calcCashForecast, fmt } from "./finance/financeCalcs";
-import { calcActualCashFlow } from "./finance/financeReporting";
+import { calcActualCashFlow, isOpenTransaction, openAmount } from "./finance/financeReporting";
 import { exportCashFlow } from "./finance/financeExport";
 import { motion, AnimatePresence } from "framer-motion";
 
-const db = supabase as any;
-
 export default function AdminFinanceFluxoCaixa() {
-  const { toast } = useToast();
-  const qc = useQueryClient();
   const now = new Date();
   const [dateFrom, setDateFrom] = useState(format(subMonths(startOfMonth(now), 11), "yyyy-MM-dd"));
   const [dateTo, setDateTo] = useState(format(now, "yyyy-MM-dd"));
@@ -37,13 +31,13 @@ export default function AdminFinanceFluxoCaixa() {
 
   const today = format(now, "yyyy-MM-dd");
   const overdue = useMemo(() =>
-    transactions.filter((t: any) => (t.status === "pending" || t.status === "overdue") && t.due_date < today),
+    transactions.filter((t: any) => isOpenTransaction(t) && t.due_date < today),
   [transactions, today]);
 
   const pendingIn30 = useMemo(() => {
     const in30 = format(addDays(now, 30), "yyyy-MM-dd");
-    const pIn = transactions.filter((t: any) => (t.type === "receivable" || t.type === "commission_in") && t.status === "pending" && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + Number(t.amount), 0);
-    const pOut = transactions.filter((t: any) => (t.type === "payable" || t.type === "commission_out") && t.status === "pending" && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + Number(t.amount), 0);
+    const pIn = transactions.filter((t: any) => (t.type === "receivable" || t.type === "commission_in") && isOpenTransaction(t) && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + openAmount(t), 0);
+    const pOut = transactions.filter((t: any) => (t.type === "payable" || t.type === "commission_out") && isOpenTransaction(t) && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + openAmount(t), 0);
     return { in: pIn, out: pOut, net: pIn - pOut };
   }, [transactions, today]);
 
@@ -54,18 +48,6 @@ export default function AdminFinanceFluxoCaixa() {
       return { ...m, acumulado: balance };
     });
   }, [cashFlowData]);
-
-  const markPaid = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await db.from("financial_transactions").update({ status: "paid", paid_date: format(now, "yyyy-MM-dd") }).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["fin-all-transactions"] });
-      toast({ title: "Marcado como pago" });
-    },
-    onError: (error: any) => toast({ title: "Não foi possível marcar como pago", description: error.message || String(error), variant: "destructive" }),
-  });
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -153,7 +135,7 @@ export default function AdminFinanceFluxoCaixa() {
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground mb-1">Contas Vencidas</p>
           <p className="text-3xl font-black text-destructive tracking-tight">{overdue.length}</p>
           <p className="text-[10px] font-bold text-muted-foreground/60 uppercase mt-2">
-            Total em atraso: {fmt(overdue.reduce((s: number, t: any) => s + Number(t.amount), 0))}
+            Total em atraso: {fmt(overdue.reduce((s: number, t: any) => s + openAmount(t), 0))}
           </p>
         </motion.div>
 
@@ -165,7 +147,7 @@ export default function AdminFinanceFluxoCaixa() {
           <p className={`text-3xl font-black tracking-tighter ${(cumulativeData[cumulativeData.length - 1]?.acumulado || 0) >= 0 ? "text-green-600" : "text-destructive"}`}>
             {fmt(cumulativeData[cumulativeData.length - 1]?.acumulado || 0)}
           </p>
-          <p className="text-[10px] font-bold text-muted-foreground/60 uppercase mt-2">Projeção final do período</p>
+          <p className="text-[10px] font-bold text-muted-foreground/60 uppercase mt-2">Entradas − saídas pelo banco no período, sem o saldo inicial</p>
         </motion.div>
       </div>
 
@@ -266,15 +248,14 @@ export default function AdminFinanceFluxoCaixa() {
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-black tabular-nums text-destructive">{fmt(Number(t.amount))}</p>
+                    <p className="text-sm font-black tabular-nums text-destructive">{fmt(openAmount(t))}</p>
                     <Button 
                       size="sm" 
                       variant="ghost" 
                       className="h-6 px-2 mt-1 rounded-lg bg-green-50 text-green-600 hover:bg-green-600 hover:text-white transition-all font-bold text-[8px] uppercase tracking-wider"
-                      onClick={() => markPaid.mutate(t.id)}
-                      disabled={markPaid.isPending}
+                      asChild
                     >
-                      Resolver
+                      <Link to={`/admin/financeiro/${/payable|commission_out/.test(t.type) ? "contas-pagar" : "contas-receber"}?window=overdue`}>Abrir em Contas</Link>
                     </Button>
                   </div>
                 </motion.div>

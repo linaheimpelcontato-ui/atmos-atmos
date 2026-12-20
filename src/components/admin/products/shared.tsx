@@ -561,7 +561,7 @@ export function InlinePrice({ value, onSave }: { value: number; onSave: (v: numb
         className="text-right font-semibold tabular-nums cursor-pointer px-2 py-1 rounded-md transition-colors hover:bg-admin-muted hover:text-admin-primary whitespace-nowrap text-foreground"
         onClick={(e) => { e.stopPropagation(); setDraft(value.toString()); setEditing(true); }}
       >
-        {`R$\u00A0${Number(value).toFixed(2)}`}
+        {`R$\u00A0${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
       </button>
     );
   }

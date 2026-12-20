@@ -29,7 +29,7 @@ type Message = {
 type Listing = { settings: BillingSettings; rows: Message[]; counts: Partial<Record<Status, number>> | null };
 type RunResult = { enabled?: boolean; created?: number; recurring_created?: number; enviado?: number; simulado?: number; falhou?: number };
 
-export const KIND_LABEL: Record<Kind, string> = { lembrete: "Lembrete", recibo: "Recibo", atraso: "Atraso", resumo: "Resumo à equipe", atendimento: "Atendimento (decisão #60)" };
+export const KIND_LABEL: Record<Kind, string> = { lembrete: "Lembrete", recibo: "Recibo", atraso: "Atraso", resumo: "Resumo à equipe", atendimento: "Atendimento" };
 export const STATUS_LABEL: Record<Status, string> = {
   pendente: "Na fila", enviando: "Enviando", enviado: "Enviado", simulado: "Simulado (sem provedor)", falhou: "Falhou", ignorado: "Não enviado",
 };

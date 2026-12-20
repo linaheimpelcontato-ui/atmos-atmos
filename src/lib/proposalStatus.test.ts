@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVED_PROPOSAL_STATUSES, isApprovedProposalStatus, proposalHistoryLabel } from "./proposalStatus";
+import { APPROVED_PROPOSAL_STATUSES, isApprovedProposalStatus, isSoldProposal, proposalHistoryLabel } from "./proposalStatus";
 
 describe("commercial proposal approval", () => {
   it.each(["approved", "accepted"])("includes canonical/legacy status %s", status => {
@@ -22,4 +22,10 @@ describe("proposalHistoryLabel", () => {
       expect(proposalHistoryLabel(status as string, contract)).toBe(label);
     },
   );
+
+  it("contrato assinado conta como venda mesmo em negociação", () => {
+    expect(isSoldProposal({ status: "negotiating", contract_status: "signed" })).toBe(true);
+    expect(isSoldProposal({ status: "negotiating", contract_status: null })).toBe(false);
+    expect(isSoldProposal({ status: "approved" })).toBe(true);
+  });
 });
