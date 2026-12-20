@@ -23,16 +23,19 @@ it("lê um .xlsx real com as duas abas, acentos e centavos", async () => {
   expect(read[VARIATIONS_SHEET][0]).toMatchObject({ "Produto ID": "p1", "Opção ID": "v1", "Opção": "Manhã", "campo:duracao": "2h" });
 });
 
-it("exportar e importar sem mudança não altera nada além do que já está gravado", () => {
+it("exportar e importar sem mudança não conta nem grava nada; mudar uma opção preserva o resto", () => {
   const p = product();
-  const plan = planCatalogImport([p], suppliers, buildCatalogSheets([p], suppliers));
-  expect(plan.productsCreated).toBe(0);
-  expect(plan.variationsCreated).toBe(0);
-  expect(plan.warnings).toEqual([]);
-  const patch = plan.updates[0].patch as any;
-  expect(patch.variables.variations[0].media).toEqual(["m.jpg"]);
+  const sheets = buildCatalogSheets([p], suppliers);
+  const plan = planCatalogImport([p], suppliers, sheets);
+  expect(plan).toMatchObject({ creates: [], updates: [], productsCreated: 0, productsUpdated: 0, variationsCreated: 0, variationsUpdated: 0, warnings: [] });
+
+  sheets[VARIATIONS_SHEET][0]["Valor Venda"] = 55;
+  const changed = planCatalogImport([p], suppliers, sheets);
+  expect(changed).toMatchObject({ productsUpdated: 1, variationsUpdated: 1 });
+  const patch = changed.updates[0].patch as any;
+  expect(Object.keys(patch)).toEqual(["variables"]);
+  expect(patch.variables.variations[0]).toMatchObject({ unit_price: 55, media: ["m.jpg"] });
   expect(patch.variables.favorites).toEqual(["a.jpg"]);
-  expect(patch.unit_price).toBe(100.05);
 });
 
 it("importa produto e opção novos, troca status e fornecedor pelo nome, e não apaga o que falta", () => {

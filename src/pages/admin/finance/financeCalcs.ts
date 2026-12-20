@@ -1,4 +1,6 @@
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { isoDateSp } from "./payables";
+import { isOpenTransaction, openAmount } from "./financeReporting";
+import { isSoldProposal } from "@/lib/proposalStatus";
 import { accommodationAmounts, normalizeSavedRooms } from "@/lib/accommodationCalcs";
 import { lineTotal, money, moneySum, moneyProduct, proposalDiscount, supplierCommission, operatingProfit } from "@/lib/proposalCalcs";
 import type { Proposal, DayItem, ProposalCost, Guide, Product } from "./useFinanceData";
@@ -65,12 +67,12 @@ export function filterProposals(
   dateFrom: string, dateTo: string, segment: string
 ): FilteredData {
   const inRange = proposals.filter(p => {
-    const d = p.created_at.slice(0, 10);
+    const d = isoDateSp(p.created_at);
     if (d < dateFrom || d > dateTo) return false;
     if (segment !== "all" && p.segment !== segment) return false;
     return true;
   });
-  const accepted = inRange.filter(p => isApprovedProposalStatus(p.status));
+  const accepted = inRange.filter(p => isSoldProposal(p));
   const rejected = inRange.filter(p => p.status === "rejected");
   const acceptedIds = new Set(accepted.map(p => p.id));
   const filteredItems = dayItems.filter(i => acceptedIds.has(i.proposal_id));
@@ -112,10 +114,10 @@ export function calcMonthlyEvolution(
     const ms = format(startOfMonth(m), "yyyy-MM-dd");
     const me = format(endOfMonth(m), "yyyy-MM-dd");
     const mp = proposals.filter(p => {
-      const d = p.created_at.slice(0, 10);
+      const d = isoDateSp(p.created_at);
       if (d < ms || d > me) return false;
       if (segment !== "all" && p.segment !== segment) return false;
-      return isApprovedProposalStatus(p.status);
+      return isSoldProposal(p);
     });
     let rev = 0, profit = 0, incompleteProposals = 0;
     for (const p of mp) {
@@ -250,13 +252,13 @@ export function calcCashForecast(transactions: any[], now = new Date()) {
     const ws = format(addDays(start, i * 7), "yyyy-MM-dd");
     const we = format(addDays(start, i * 7 + 6), "yyyy-MM-dd");
     const due = transactions.filter(t => {
-      if (t.status !== "pending" && t.status !== "overdue") return false;
+      if (!isOpenTransaction(t)) return false;
       if (typeof t.due_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(t.due_date)) return false;
       if (t.due_date < today) return i === 0;
       return t.due_date >= ws && t.due_date <= we;
     });
-    const entradas = moneySum(...due.filter(t => t.type === "receivable" || t.type === "commission_in").map(t => Number(t.amount)));
-    const saidas = moneySum(...due.filter(t => t.type === "payable" || t.type === "commission_out").map(t => Number(t.amount)));
+    const entradas = moneySum(...due.filter(t => t.type === "receivable" || t.type === "commission_in").map(openAmount));
+    const saidas = moneySum(...due.filter(t => t.type === "payable" || t.type === "commission_out").map(openAmount));
     return { name: `Sem ${i + 1}`, entradas, saidas };
   });
 }

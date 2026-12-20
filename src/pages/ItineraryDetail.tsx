@@ -1,3 +1,4 @@
+import { hardestLevel } from "@/lib/itineraryRecommend";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { CatalogStatus } from "@/components/CatalogStatus";
@@ -57,14 +58,6 @@ const leafTexture = optimizedUrl("proposta-visual-cliente/leaf-texture - horizon
 const leafTextureAlt = optimizedUrl("proposta-visual-cliente/leaf-texture.jpg", IMAGE_PRESETS.large);
 const logoAtmos = optimizedUrl("home/logo-atmos.png", IMAGE_PRESETS.card);
 const dividerImage = optimizedUrl("home/nature-divider.jpg", IMAGE_PRESETS.large);
-
-const difficultyConfig = {
-  facil: { pt: "Fácil", en: "Easy", es: "Fácil", color: "text-[#166534] bg-[#dcfce7]" },
-  moderado: { pt: "Moderado", en: "Moderate", es: "Moderado", color: "text-[#92400e] bg-[#fef3c7]" },
-  dificil: { pt: "Difícil", en: "Hard", es: "Difícil", color: "text-[#991b1b] bg-[#fee2e2]" },
-  muito_facil: { pt: "Muito Fácil", en: "Very Easy", es: "Muy Fácil", color: "text-[#166534] bg-[#dcfce7]" },
-  moderado_dificil: { pt: "Moderado/Difícil", en: "Moderate/Hard", es: "Moderado/Difícil", color: "text-[#991b1b] bg-[#fee2e2]" },
-};
 
 const CATEGORY_ICONS: Record<string, any> = {
   Cachoeira: Mountain, 
@@ -612,7 +605,7 @@ export default function ItineraryDetail() {
               es: getLangVal(item.product_name ?? item.item_name, 'es')
             },
             trailDistanceKm: item.product_variables?.trailDistanceKm,
-            difficulty: (item.product_variables?.difficulty || "moderado") as any,
+            difficulty: item.product_variables?.difficulty as any,
             resolvedTitle: getLangVal(item.product_name ?? item.item_name, 'pt'),
             attractions: { 
               pt: [getLangVal(item.product_name ?? item.item_name, 'pt')],
@@ -970,15 +963,11 @@ export default function ItineraryDetail() {
             const visibleItems = ((day as any).items || []).filter((item: any) => item.product_type !== 'guide');
             const isEven = idx % 2 === 0;
 
-            // 1. Dificuldade Dinâmica (Dia -> Itens -> Catalog/Variables -> Moderado)
-            const resolvedDifficulty = day.difficulty || ((day as any).items || []).reduce((found: string, item: any) => {
-              if (found) return found;
+            // 1. Nível do dia: o do atrativo mais difícil do dia; sem nível no cadastro, não aparece.
+            const resolvedDifficulty = day.difficulty || hardestLevel(((day as any).items || []).map((item: any) => {
               const childProduct = allProducts.find((p: any) => p.id === (item.catalog_item_id || item.product_id));
-              const vars = (childProduct?.variables || {}) as any;
-              return item.difficulty || item.product_variables?.difficulty || vars.difficulty || "";
-            }, "") || "moderado";
-
-            const diff = difficultyConfig[resolvedDifficulty as keyof typeof difficultyConfig] || difficultyConfig.moderado;
+              return item.difficulty || item.product_variables?.difficulty || (childProduct?.variables as any)?.difficulty;
+            }));
 
             // 2. Distância de Trilha Dinâmica (Dia -> Itens -> Catalog/Variables -> Fallback Cachoeira)
             const hasWaterfall = ((day as any).items || []).some((item: any) => item.product_type === 'waterfall');
@@ -988,7 +977,7 @@ export default function ItineraryDetail() {
               const dist = item.trailDistanceKm || item.product_variables?.trailDistanceKm || vars.distanceKm || 0;
               return acc + Number(String(dist).replace(",", "."));
             }, 0);
-            const finalTrailDistance = resolvedTrailDistance > 0 ? resolvedTrailDistance : (hasWaterfall ? 3 : 0);
+            const finalTrailDistance = resolvedTrailDistance; // sem distância no cadastro, não aparece (nunca um valor suposto)
 
             // 3. Distância de Carro Dinâmica (Itens -> Catalog/Variables -> Fallback Cachoeira)
             const dayCarDistance = ((day as any).items || []).reduce((acc: number, item: any) => {
@@ -997,7 +986,7 @@ export default function ItineraryDetail() {
               const dist = item.product_variables?.distanceCarKm || vars.distanceCarKm || 0;
               return acc + Number(dist);
             }, 0);
-            const finalCarDistance = dayCarDistance > 0 ? dayCarDistance : (hasWaterfall ? 45 : 0);
+            const finalCarDistance = dayCarDistance;
 
             return (
               <motion.section 

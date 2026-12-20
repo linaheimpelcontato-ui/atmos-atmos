@@ -1,4 +1,4 @@
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { isSoldProposal } from "@/lib/proposalStatus";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,13 +50,13 @@ export default function AdminFinanceReports() {
     setLoading(true);
     let prospectQ = db.from("prospects").select("id, stage_id, country, segment, source, potential, seller_id, created_at")
       .gte("created_at", dateFrom + "T00:00:00").lte("created_at", dateTo + "T23:59:59");
-    let proposalQ = db.from("proposals").select("id, total, status, segment, seller_id, created_at")
+    let proposalQ = db.from("proposals").select("id, total, status, contract_status, segment, seller_id, created_at")
       .gte("created_at", dateFrom + "T00:00:00").lte("created_at", dateTo + "T23:59:59");
     if (segment !== "all") { prospectQ = prospectQ.eq("segment", segment); proposalQ = proposalQ.eq("segment", segment); }
     if (sellerId !== "all") { prospectQ = prospectQ.eq("seller_id", sellerId); proposalQ = proposalQ.eq("seller_id", sellerId); }
 
     const results = await Promise.all([
-      db.from("financial_transactions").select("id, type, amount, due_date, competence_date, status, account_id, paid_date, proposal_id, supplier_id, invoice_number"),
+      db.from("financial_transactions").select("id, type, amount, due_date, competence_date, status, account_id, paid_date, proposal_id, supplier_id, invoice_number, settlements:finance_settlements!finance_settlements_transaction_id_fkey(amount, kind, effective_date, bank_account_id)"),
       db.from("chart_of_accounts").select("id, code, name, type").order("code"),
       prospectQ, proposalQ,
       db.from("proposals").select("id, title, code"),
@@ -104,10 +104,10 @@ export default function AdminFinanceReports() {
     return Object.values(map).sort((a, b) => a.code.localeCompare(b.code));
   }, [reportTransactions, accounts]);
 
-  const acceptedRevenue = proposals.filter(p => isApprovedProposalStatus(p.status)).reduce((s: number, p: any) => s + Number(p.total), 0);
+  const acceptedRevenue = proposals.filter(p => isSoldProposal(p)).reduce((s: number, p: any) => s + Number(p.total), 0);
   const pipelineData = stages.map(s => ({ name: s.name, value: prospects.filter((p: any) => p.stage_id === s.id).length, color: s.color })).filter(d => d.value > 0);
   const sellerRevenue: Record<string, number> = {};
-  proposals.filter(p => isApprovedProposalStatus(p.status)).forEach(p => { if (p.seller_id) sellerRevenue[p.seller_id] = (sellerRevenue[p.seller_id] || 0) + Number(p.total); });
+  proposals.filter(p => isSoldProposal(p)).forEach(p => { if (p.seller_id) sellerRevenue[p.seller_id] = (sellerRevenue[p.seller_id] || 0) + Number(p.total); });
   const sellerRanking = sellers.map(s => ({ name: s.name, value: sellerRevenue[s.id] || 0 })).sort((a, b) => b.value - a.value).slice(0, 5);
 
   const handleExportExcel = () => {
@@ -451,7 +451,7 @@ export default function AdminFinanceReports() {
             </div>
             <div className="bg-white rounded-3xl p-6 border border-admin-border/40 shadow-sm text-center">
               <p className="text-3xl font-black text-admin-primary tracking-tighter">
-                {proposals.length > 0 ? ((proposals.filter(p => isApprovedProposalStatus(p.status)).length / proposals.length) * 100).toFixed(0) : 0}%
+                {proposals.length > 0 ? ((proposals.filter(p => isSoldProposal(p)).length / proposals.length) * 100).toFixed(0) : 0}%
               </p>
               <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 mt-1">Taxa Conversão</p>
             </div>

@@ -128,7 +128,7 @@ export default function DocumentDialog({ open, onOpenChange, document: doc, init
           <DialogTitle className="font-black uppercase tracking-tight">{doc ? "Editar documento" : "Anexar documento"}</DialogTitle>
           <DialogDescription>
             {doc ? <>Arquivo: {doc.file_name}. O arquivo não muda; para trocar, exclua e anexe de novo.</>
-              : <>PDF, XML ou imagem, até 20 MB. O XML só é guardado (leitura automática fica para a Fase 2).</>}
+              : <>PDF, XML ou imagem, até 20 MB. O XML é guardado, mas os dados da nota são preenchidos à mão.</>}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

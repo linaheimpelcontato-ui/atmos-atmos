@@ -2,19 +2,25 @@
 export interface FinanceChange {
   id: number; table: string; row_id: string; transaction_id: string | null; op: "insert" | "update" | "delete";
   actor_id: string | null; actor_name: string | null; action: string | null; reason: string | null;
-  before: Record<string, unknown> | null; after: Record<string, unknown> | null; created_at: string;
+  before: Record<string, unknown> | null; after: Record<string, unknown> | null; names?: Record<string, string>; created_at: string;
 }
 
 const ACTIONS: Record<string, string> = {
   "transaction.create": "Lançamento criado", "transaction.patch": "Lançamento editado", "transaction.adjust": "Valor ajustado",
-  "transaction.batch_patch": "Edição em lote", "transaction.confirm_values": "Valores conferidos", "transaction.document_status": "Status documental",
+  "transaction.supplier": "Fornecedor ligado", "transaction.batch_patch": "Edição em lote", "transaction.confirm_values": "Valores conferidos", "transaction.document_status": "Status documental",
   "settlement.create": "Baixa", "settlement.batch": "Baixa em lote", "settlement.correct": "Estorno/correção da baixa",
   "plan.confirm": "Lançado pela assinatura", "plan.preview": "Prévia da assinatura", "das.confirm": "Valor real do DAS",
-  "recurring.save": "Custo fixo", "recurring.sync": "Custo fixo (automático)", "bank.match": "Vínculo no extrato", "bank.match_batch": "Vínculos em lote",
+  "recurring.save": "Custo fixo", "recurring.sync": "Custo fixo (automático)", "recurring.delete": "Custo fixo excluído", "bank.match": "Vínculo no extrato", "bank.match_batch": "Vínculos em lote",
   "bank.line.create": "Lançamento pela linha do extrato", "bank.undo": "Vínculo desfeito", "project.close": "Projeto fechado", "project.reopen": "Projeto reaberto",
-  "project.commission": "Comissão acertada", "document.save": "Documento", "document.delete": "Documento excluído", "team.role.save": "Perfil de acesso",
+  "project.commission": "Comissão acertada", "project.save": "Projeto", "project.cancel": "Projeto cancelado",
+  "bank.month.balance": "Saldo do banco", "bank.month.close": "Mês fechado", "bank.month.reopen": "Mês reaberto", "bank.confirm": "Extrato importado",
+  "partner.save": "Sócio", "tax.settings": "Impostos", "legacy.adopt": "Lançamento antigo revisado", "bank.account.delete": "Conta bancária excluída",
+  "document.save": "Documento", "document.delete": "Documento excluído", "team.role.save": "Perfil de acesso",
   "chart.save": "Plano de contas", "chart.delete": "Conta excluída", "bank.account.save": "Conta bancária", "payment_method.save": "Forma de pagamento",
-  "pendency.save": "Pendência", "pendency.resolve": "Pendência resolvida", "proposal.save": "Proposta salva", "export.create": "Exportação",
+  "pendency.save": "Pendência", "category_account.save": "Conta por categoria", "payment_method.delete": "Forma de pagamento excluída", "document_status.save": "Status documental (cadastro)",
+  "accounting.package.register": "Pacote da contabilidade", "bank.preview": "Extrato lido", "filter.save": "Filtro salvo", "filter.delete": "Filtro excluído",
+  "settings.configure": "Configuração", "proposal_parameters.save": "Parâmetros da proposta", "proposal.transition": "Situação da proposta", "export.run": "Exportação",
+  "pendency.resolve": "Pendência resolvida", "pendency.delete": "Pendência excluída", "proposal.save": "Proposta salva", "export.create": "Exportação",
 };
 export const actionLabel = (a: string | null) => (a ? ACTIONS[a] ?? a : "Sistema");
 
@@ -31,13 +37,15 @@ const HIDE = new Set(["id", "transaction_id", "source_key", "origin_id", "financ
 export const whenBr = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 const VALUES: Record<string, string> = {
   payable: "A pagar", receivable: "A receber", pending: "Em aberto", paid: "Pago", received: "Recebido", partial: "Parcial",
-  cancelled: "Cancelado", canceled: "Cancelado", overdue: "Vencido", settlement: "Baixa", reversal: "Estorno",
+  cancelled: "Cancelado", canceled: "Cancelado", overdue: "Vencido", settlement: "Baixa", payment: "Baixa", reversal: "Estorno",
 };
 const MONEY = new Set(["amount"]);
-const show = (v: unknown, k = "") => {
+const show = (v: unknown, k = "", names?: Record<string, string>) => {
   if (v == null || v === "") return "—";
   if (typeof v === "object") return JSON.stringify(v);
   const s = String(v);
+  if (names?.[s]) return names[s];
+  if (k === "competence_date" && /^\d{4}-\d{2}/.test(s)) return `${s.slice(5, 7)}/${s.slice(0, 4)}`;
   if (MONEY.has(k) && !Number.isNaN(Number(s))) return Number(s).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s.split("-").reverse().join("/");
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return whenBr(s);
@@ -58,7 +66,7 @@ export function ChangeList({ changes }: { changes: FinanceChange[] }) {
             {keys.length > 0 && (
               <table className="mt-1 w-full"><tbody>{keys.map(k => (
                 <tr key={k}><td className="w-40 pr-2 text-muted-foreground">{FIELDS[k] ?? k}</td>
-                  <td className="tabular-nums">{c.op === "update" ? <>{show(c.before?.[k], k)} → <strong>{show(c.after?.[k], k)}</strong></> : show((c.after ?? c.before)?.[k], k)}</td></tr>
+                  <td className="tabular-nums">{c.op === "update" ? <>{show(c.before?.[k], k, c.names)} → <strong>{show(c.after?.[k], k, c.names)}</strong></> : show((c.after ?? c.before)?.[k], k, c.names)}</td></tr>
               ))}</tbody></table>
             )}
           </li>

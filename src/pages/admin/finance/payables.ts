@@ -63,7 +63,8 @@ export const dateBr = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/
 export const monthBr = (d: string | null | undefined) => (d ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
 export const todaySp = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 /** Data (AAAA-MM-DD) de um instante, no fuso de Brasília. */
-export const isoDateSp = (ts: string) => new Date(ts).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+/** Dia (AAAA-MM-DD) em Brasília de um horário gravado em UTC; data sem hora fica como está. */
+export const isoDateSp = (ts: string) => ts.length === 10 ? ts : new Date(ts).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 export type Filters = {
   status: string; window: string; project_id: string; counterparty_id: string; account_id: string; competence: string; search: string;

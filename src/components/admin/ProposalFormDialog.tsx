@@ -1,3 +1,4 @@
+import { whatsappNumber } from "@/lib/whatsapp";
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
 import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
@@ -828,7 +829,7 @@ export default function ProposalFormDialog({
         setLoadedLifecycle({ status: prop.status, contract: (prop as any).contract_status || null, payment: (prop as any).payment_status || null });
         setStoredCalc({
           version: (prop as any).calculation_version === CALC_V1 ? CALC_V1 : CALC_V2,
-          locked: ["approved", "accepted"].includes(prop.status) || (prop as any).contract_status === "signed",
+          locked: ["approved", "accepted"].includes(prop.status) || ["signed", "cancelled"].includes((prop as any).contract_status),
           status: prop.status,
           total: Number(prop.total) || 0,
         });
@@ -846,7 +847,7 @@ export default function ProposalFormDialog({
         }
         const as = (prop as any).atmos_service;
         if (as) {
-          setAtmosService({ price_per_person_day: as.price_per_person_day || 0, description: as.description || "", internal_costs: (as.internal_costs || []).map((ic: any) => ({ description: ic.description || "", amount: Number(ic.amount) || 0, days: ic.days || 1, unit_amount: ic.unit_amount !== undefined ? Number(ic.unit_amount) : (Number(ic.amount) || 0) })) });
+          setAtmosService({ price_per_person_day: Number(as.price_per_person_day) || 0, description: as.description || "", internal_costs: (as.internal_costs || []).map((ic: any) => ({ description: ic.description || "", amount: Number(ic.amount) || 0, days: ic.days || 1, unit_amount: ic.unit_amount !== undefined ? Number(ic.unit_amount) : (Number(ic.amount) || 0) })) });
           setNumCourtesies(as.num_courtesies || 0);
           setPartnerCommission(Number(as.seller_commission_percent) || 0);
         }
@@ -3189,6 +3190,7 @@ export default function ProposalFormDialog({
                   <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {contractStatusOptions.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+                    {contractStatus === "cancelled" && <SelectItem value="cancelled">Viagem cancelada</SelectItem>}
                   </SelectContent>
                 </Select>
               </div>
@@ -3224,9 +3226,7 @@ export default function ProposalFormDialog({
             const linkKey = savedSlug || shareToken;
             const fullLink = `${window.location.origin}/proposta/${linkKey}`;
             const client = prospects.find((p: any) => p.id === prospectId) as any;
-            const rawPhone = String(client?.phone ?? "").replace(/\D/g, "");
-            // Teste em produção (13/12): número brasileiro sem o 55 não abre no wa.me; acrescenta o código do país.
-            const clientPhone = rawPhone.length === 10 || rawPhone.length === 11 ? `55${rawPhone}` : rawPhone;
+            const clientPhone = whatsappNumber(client?.phone);
             const firstName = String(client?.name ?? "").trim().split(/\s+/)[0] || "";
             // Texto provisório (decisão #34); a Lina aprova o final.
             const waText = `Olá${firstName ? `, ${firstName}` : ""}! Sua proposta da ATMOS está pronta: ${fullLink}`;

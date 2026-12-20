@@ -47,7 +47,7 @@ export default function GuideAgenda() {
     <p>Respostas e bloqueios de disponibilidade ainda não podem ser registrados neste portal. Combine sua disponibilidade diretamente com a equipe; nenhuma notificação é enviada aqui.</p>
     {!guard.guideId ? <p>Selecione um guia para visualizar a prévia.</p> : error ? <p role="alert">Não foi possível carregar a agenda.</p> : isPending ? <p>Carregando...</p> : !data.length ? <p>Nenhum roteiro atribuído disponível.</p> : data.map(p => <article className="border rounded-lg p-4 space-y-3" key={p.id}>
       <h2 className="font-semibold">Roteiro {p.code || 'sem código'}</h2>
-      <p>Status da proposta: {p.status} · {p.num_people ?? '—'} pessoas</p>
+      <p>Viagem confirmada · {p.num_people ?? '—'} pessoas</p>
       <p>{guideDate(p.start_date)}{p.end_date ? ` até ${guideDate(p.end_date)}` : ''}</p>
       <ul>{p.items.map((item,index)=><li key={index}>Dia {item.day_number}: {item.item_name || item.category} {item.start_time ? `(${item.start_time}${item.end_time ? `–${item.end_time}` : ''})` : ''}</li>)}</ul>
       <PersonalCosts key={`${guard.userId}:${guard.guideId}:${p.id}`} proposalId={p.id} guideId={guard.guideId!} userId={guard.userId!} preview={guard.isPreview}/>

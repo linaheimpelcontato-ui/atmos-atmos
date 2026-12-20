@@ -281,6 +281,7 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
 | 62 | 14/12/2026 | **SEO no HTML, mais favoritados, celular em 760 px e dois acabamentos do financeiro** (`tarefas.md` E1, E4, E5 e a parte técnica de F9). Desenho do assistente pelas decisões #29 e #52. (1) **SEO (E1):** caminho escolhido = **middleware da Vercel** (não pré-renderização no build, que aumentaria o build e envelheceria a cada mudança do catálogo). A cada página pública ele devolve o `index.html` com título, descrição, canônica e prévia de link próprios; para `/roteiros/<apelido>` lê o nome e a descrição do roteiro no catálogo público. Páginas logadas e a proposta ganham `noindex`; qualquer falha entrega a página normal. `robots.txt` bloqueia as páginas logadas; o `sitemap.xml` troca `/faq` por `/duvidas` e ganha Grupos e Imersões. (2) **Mais favoritados (E4):** card no Dashboard B2C com o ranking por período e categoria: quantos salvaram, quantos depois fizeram pedido, receberam proposta e assinaram. Exporta Excel. Leitura só da equipe B2C, só contagens. (3) **760 px (E5):** ponto `prop` (760 px) no Tailwind, entre `sm` e `md`; a página da proposta (e mapa, galeria e blocos) passa a trocar para o layout de computador a partir de 760 px, como pede o PDF. O resto do site continua em 768. (4) **F9, parte técnica:** o texto da pendência "Nota com valor diferente do pago" sai em reais ("nota R$ 1.950,00 · pago R$ 2.010,72"), e as abertas são reescritas; na baixa de um recebimento, a opção "O cliente pagou a taxa (acréscimo na maquininha)" grava a taxa 0 e não lança a despesa. Os outros três itens do F9 esperam a contabilidade (H4). | `middleware.ts`, `src/lib/seoMeta.ts`, `robots.txt`, `sitemap.xml`, migrations `favorites_ranking` e `finance_pendency_money_text`, Dashboard B2C, `tailwind.config.ts`, página da proposta, `SettleDialog`. |
 | 63 | 14/12/2026 | **Teste de ponta a ponta em produção (I8 B2C e I9 B2B) e limpeza** (pedido do Gustavo). Pelo site e pelo painel, no Chrome já logado: pedido pelo site → proposta pelo roteiro pronto → publicar → abrir como cliente → contrato assinado → resumo da assinatura e confirmação → baixa → fichas → perfil; no B2B também composição do grupo, guias divididos e distribuição de quartos. (1) **Tudo marcado TESTE:** cliente "TESTE E2E …" com e-mail `@atmos.invalid` e telefone fictício (o cliente antigo da Lina não é tocado); conta bancária "TESTE E2E" sem agência nem número. (2) **Sem documento de pessoa:** CPF, passaporte e dados bancários não são digitados pelo assistente; a ficha é gravada sem documento ("Ficha incompleta") e os dados do contratante ficam para o Gustavo, se quiser conferir. Para ver a viagem em "Minhas viagens", o e-mail do cliente TESTE passa ao da conta logada só depois da assinatura. (3) **Nada sai:** os e-mails automáticos estão desligados, o ManyChat está sem chave e o link do WhatsApp só é lido. (4) **Limpeza** por `scripts/prod-e2e-cleanup.sql`, rodado pelo Gustavo no SQL Editor: apaga, só pelos ids do teste, as propostas, o cliente, o pedido, a conta bancária e tudo o que nasceu deles (projeto, contas, baixas, taxas, pendências, histórico, recibos de comando, fichas, card, fila do ManyChat), tira a previsão do DAS criada pelo teste e recalcula o mês; desliga as guardas do financeiro só dentro da transação; no fim procura os ids em todas as tabelas e, se sobrar algo, não grava nada. Ensaiado no ambiente isolado (com volta atrás) nas duas propostas assinadas de lá. (5) Defeitos achados são corrigidos depois, no mesmo PR da limpeza. | `scripts/prod-e2e-cleanup.sql`. |
 | 64 | 19/12/2026 | **Corrigir os defeitos achados no teste de ponta a ponta** (decisão #63; pelas decisões #29 e #52). (1) **Datas um dia antes:** o calendário de viagens, a validade na lista de propostas e o histórico do cliente liam a data como UTC; passam a usar a data local. (2) **Contrato assinado na página do cliente:** continuava oferecendo "Aprovar Proposta" e "Assinar Contrato"; passa a mostrar "Contrato Assinado". (3) **Receita no forno** contava proposta já assinada (que já virou conta a receber); deixa de contar. (4) **Proposta criada pelo card ou pelo pedido** nascia sem o imposto padrão (11%); nasce com ele, como no editor. (5) **Resumo da assinatura:** parcela que cai antes da assinatura (ex.: "3 meses antes" numa viagem próxima) ganha o aviso "Vence antes da assinatura: confira a data"; a data não muda sozinha (a regra para esse caso é da Lina). (6) **Botões que salvavam a proposta sem querer:** "Prévia do contrato", "Imprimir" e "Importar" da wishlist. (7) **Mensagem de WhatsApp com emoji quebrado** no formulário B2B e no Descobrir: link direto do `api.whatsapp.com`. (8) **Telefone** brasileiro gravado sem "+" mostrava DDD 55. (9) **Links do Dashboard B2C/B2B** para Clientes davam 404. (10) **Acabamentos:** valores com 2 casas na hospedagem e no serviço, margem das telas do financeiro, histórico do cliente com a situação do contrato, mensagem clara quando o e-mail do cliente já existe no segmento. | Migration `20261219100000_signed_contract_visibility` (painel de gestão e extras da proposta), telas citadas, `src/lib/proposalDefaults.ts`, testes. |
+| 65 | 19/12/2026 | **Verificação geral de tudo o que foi entregue, antes de mandar o documento de entrega** (pedido do Gustavo: "teste em um caso real TODAS as coisas"). (1) **Roteiro** = a Parte 1 do documento de entrega, item por item: site, atendimento, propostas, viagem e perfil, financeiro, cadastro. (2) **Em produção**, pelo site e pelo painel, com as regras da decisão #63: tudo marcado TESTE, e-mails `@atmos.invalid`, telefone fictício, conta bancária "TESTE E2E", nenhuma mensagem enviada. Do financeiro entra o que faltava: custo fixo, lançamento manual, nota e comprovante, pendência, extrato, fechar e reabrir mês, cancelamento, relatórios, pacote da contabilidade. (3) **No ambiente isolado** fica o que pede CPF ou login de outra pessoa (ficha completa, dados do contratante, login de guia, perfis Contabilidade e Comercial, viagem já realizada). (4) Cada item sai com uma situação: funcionou em produção, funcionou no ambiente isolado, ou não testado com o motivo. (5) Defeito achado é corrigido e testado de novo antes da limpeza. (6) A limpeza é o `scripts/prod-e2e-cleanup.sql` ampliado para os cadastros novos, ensaiado antes e rodado pelo Gustavo. | `scripts/prod-e2e-cleanup.sql`, correções que o teste apontar, documento de entrega. |
 
 ## 9. Pontos em aberto
 
@@ -1167,3 +1168,56 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
   - **Para a revisão com a Lina:** vencimento da parcela "3 meses antes" quando o contrato é assinado a menos de 3 meses da viagem; todos os guias aparecem como "(Rascunho)" no editor (estão inativos no cadastro); Aline, Dragão, Amaná e Baguá sem fornecedor ligado; a opção "Segundo semestre 2026" do formulário B2B está vencendo; no quadro B2B, "Fichas dos participantes" vem antes de "Sinal pago".
 - **19/12/2026 — Decisão #64 em produção.** PR linaheimpelcontato-ui/atmos-atmos#28 mesclado; `supabase db push` aplicou a `20261219100000` sem erro. **Conferido no ar, com os dados TESTE:** calendário em 13–15/01 e 20–21/01, com o checklist (0/6) no dia; página do cliente com "Contrato Assinado"; "Receita no forno" em R$ 0,00; saldo do painel 3.703,31 (2.208,15 + 1.510,11 − 14,95); DDD certo no cadastro. **Também vistos pela primeira vez em produção:** faixa de fotos da proposta (capa trocada e uma foto escondida; o visitante passou de 34 para 33 fotos), aba Favoritos do cliente e painel "Quem vai" (8 vagas). **Não testado:** envio de fotos e vídeos da viagem, avaliações, exportação para a seguradora e prévia da importação do Excel de produtos.
 - **19/12/2026 — Limpeza do teste em produção feita** pelo Gustavo no SQL Editor (`scripts/prod-e2e-cleanup.sql`): 2 propostas, 2 clientes, 1 pedido, 1 formulário B2B, 1 conta bancária, 2 projetos, 17 contas, 3 baixas e 11 pendências. **Conferido no painel:** financeiro zerado, nenhum projeto, clientes de 43 para 41, e as propostas que já existiam continuam lá. Continuam em produção os testes antigos, anteriores a este: propostas ATMOS-0038, 0039, 0040, 0043 e 0044 e os clientes "TESTE E2E Atmos 20260918-…" e "Gustavo teste"; apagar ou não é decisão do Gustavo e da Lina.
+
+- **19–20/12/2026 — Verificação geral (decisão #65).** Parte 1 do documento de entrega, item por item. Em produção: tudo marcado TESTE, nada enviado. No ambiente isolado: o que pede CPF fictício ou outro login.
+  - **Funcionou em produção:**
+    - site, pedido ATM-0008 e formulário B2B;
+    - pipeline B2C e B2B: Assumir, reunião, Perdido;
+    - propostas ATMOS-0045 (B2C) e ATMOS-0046 (B2B): publicar, abrir como cliente, assinar, resumo e projeto;
+    - baixa com taxa;
+    - financeiro: custo fixo, lançamento avulso, nota e comprovante, pendência manual, extrato importado e vinculado, mês fechado e reaberto, cancelamento total com reembolso, multa e crédito, relatórios, pacote da contabilidade de novembro, filtro salvo;
+    - Descobrir;
+    - Produtos: exportação e prévia da importação;
+    - Configurações.
+  - **Funcionou no ambiente isolado:**
+    - ficha do organizador, ficha preenchida por ele para outra pessoa, convite pelo link com ficha do convidado (o organizador vê a vaga sem o nome);
+    - pagamentos em Minhas viagens;
+    - dados do contratante (CPF inválido recusado; a aprovação local para porque o Supabase local não tem a função `approve-proposal`, conferida em produção em 19/12);
+    - prévia do contrato;
+    - painel "Quem vai" com exportação para a seguradora e restrições;
+    - envio de foto da viagem;
+    - Depois da viagem: registros, passaporte, avaliação gravada, indicação registrada pelo link;
+    - portal do guia: só a viagem vendida, sem valores;
+    - perfis Contabilidade, Financeiro (plano de contas recusado) e Comercial;
+    - Meus dados;
+    - favoritos no cadastro do cliente e na proposta.
+  - **Defeitos achados e corrigidos (23):**
+    1. atalho de WhatsApp sem o 55 em mais telas (`src/lib/whatsapp.ts`);
+    2. nível do dia e distâncias inventadas na página do roteiro;
+    3. histórico de alterações sem o nome de quem mudou (migration `20261219110000_finance_history_names`);
+    4. datas do financeiro em UTC (um dia antes à noite);
+    5. telas antigas (Dashboard, Lucro & Margem, Fluxo de Caixa, Receitas, Despesas, Consolidados) usavam o valor previsto em vez do pago e a data errada da baixa;
+    6. painéis contando proposta assinada como em aberto;
+    7. textos das telas de resultado, cobrança e documento;
+    8. motivo de "Perdido" continuava no card depois de sair do Perdido;
+    9. etapa duplicada vazia no quadro B2B (os dois em `20261219120000_pipeline_lost_reason_and_stages`);
+    10. opção "Segundo semestre 2026" vencida no formulário B2B (os semestres saem da data de hoje);
+    11. taxa da maquininha listada como sinal de fornecedor no cancelamento;
+    12. viagem cancelada continuava ativa no calendário, no checklist e no portal do guia (`20261219130000_trip_cancelled`, que passou a poder rodar de novo);
+    13. campos do modelo de mensagem não preenchidos no Descobrir;
+    14. preços "R$ 60.00" no cadastro;
+    15. prévia da importação de produtos contando tudo como alterado;
+    16. "Preencher minha ficha" abria a ficha fora da tela;
+    17. editor de propostas quebrava quando o valor do Serviço ATMOS vinha como texto;
+    18. nascimento na exportação para a seguradora em "1985-04-12" (agora 12/04/1985);
+    19. agenda do guia com a situação em inglês ("draft");
+    20. Contabilidade via botões de gravar em Receitas, Despesas, Conciliação e Projetos (o servidor já recusava);
+    21. Comercial sem o resultado do próprio projeto de outro segmento (`20261219140000_finance_comercial_own_result`);
+    22. **favoritos de quem está logado nunca chegavam ao banco:** a coluna da foto não existia e o erro era ignorado; ficavam vazios a aba Favoritos, o "mais favoritados", a etiqueta "Wishlist iniciada" e o aviso ao ManyChat (`20261219150000_wishlist_item_image`; os favoritos guardados no navegador sobem no próximo acesso logado);
+    23. regressões SQL rodando no fuso errado (falha só à noite).
+  - **Testes:** Vitest 108 arquivos / 768 testes, SQL 34/34 (casos novos nas suítes de cancelamento, perfis e atendimento), Deno 47/47, `tsc` limpo, build OK.
+  - **Para a revisão, sem mudar:**
+    - Configurações mostra os botões de editar à Contabilidade e ao Financeiro onde só o sócio grava; o servidor recusa com "Seu acesso não permite esta operação";
+    - o cabeçalho do painel mostra "Administrador" para todos os perfis;
+    - prévia do contrato sem datas escreve "de a definir a a definir" (texto do modelo provisório);
+    - o coração dos cards não tem nome para leitor de tela.

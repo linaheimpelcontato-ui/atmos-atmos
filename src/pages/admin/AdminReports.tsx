@@ -1,4 +1,4 @@
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { isSoldProposal } from "@/lib/proposalStatus";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,7 +31,7 @@ export default function AdminReports() {
     let stageQ = db.from("pipeline_stages").select("*").order("position");
     let prospectQ = db.from("prospects").select("id, stage_id, country, segment, source, potential, seller_id, created_at")
       .gte("created_at", dateFrom + "T00:00:00").lte("created_at", dateTo + "T23:59:59");
-    let proposalQ = db.from("proposals").select("id, total, status, segment, seller_id, created_at")
+    let proposalQ = db.from("proposals").select("id, total, status, contract_status, segment, seller_id, created_at")
       .gte("created_at", dateFrom + "T00:00:00").lte("created_at", dateTo + "T23:59:59");
     const sellersQ = db.from("sellers").select("id, name").eq("is_active", true).order("name");
 
@@ -70,7 +70,7 @@ export default function AdminReports() {
   const countryData = Object.entries(countryCounts).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, value]) => ({ name, value }));
 
   // Revenue & potential
-  const acceptedRevenue = proposals.filter(p => isApprovedProposalStatus(p.status)).reduce((s, p) => s + Number(p.total), 0);
+  const acceptedRevenue = proposals.filter(p => isSoldProposal(p)).reduce((s, p) => s + Number(p.total), 0);
   const potentialCounts: Record<string, number> = { high: 0, medium: 0, low: 0 };
   prospects.forEach(p => { potentialCounts[p.potential || "medium"]++; });
   const potentialData = [
@@ -81,7 +81,7 @@ export default function AdminReports() {
 
   // Seller ranking
   const sellerRevenue: Record<string, number> = {};
-  proposals.filter(p => isApprovedProposalStatus(p.status)).forEach(p => {
+  proposals.filter(p => isSoldProposal(p)).forEach(p => {
     if (p.seller_id) sellerRevenue[p.seller_id] = (sellerRevenue[p.seller_id] || 0) + Number(p.total);
   });
   const sellerRanking = sellers.map(s => ({ name: s.name, value: sellerRevenue[s.id] || 0 })).sort((a, b) => b.value - a.value).slice(0, 5);
@@ -100,7 +100,7 @@ export default function AdminReports() {
         totalProspects: prospects.length,
         totalProposals: proposals.length,
         acceptedRevenue,
-        conversionRate: proposals.length > 0 ? ((proposals.filter(p => isApprovedProposalStatus(p.status)).length / proposals.length) * 100).toFixed(1) : "0",
+        conversionRate: proposals.length > 0 ? ((proposals.filter(p => isSoldProposal(p)).length / proposals.length) * 100).toFixed(1) : "0",
         topCountries: countryData.slice(0, 5),
         topSources: sourceData.slice(0, 5),
         sellerRanking: sellerRanking.slice(0, 3),

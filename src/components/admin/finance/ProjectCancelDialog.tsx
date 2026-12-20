@@ -14,11 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
-import { dateBr, errorText, money, parseMoney, todaySp } from "@/pages/admin/finance/payables";
+import { dateBr, isoDateSp, errorText, money, parseMoney, todaySp } from "@/pages/admin/finance/payables";
 
 type DraftTitle = {
   id: string; type: string; description: string; amount: string; due_date: string; status: string;
-  paid: string; balance: string; closed: boolean; counterparty: string | null;
+  paid: string; balance: string; closed: boolean; automatic?: boolean; counterparty: string | null;
 };
 type Cancellation = {
   id: string; total: boolean; reason: string; received: string; refund: string; penalty: string; credit: string;
@@ -66,7 +66,7 @@ export default function ProjectCancelDialog({ projectId, open, onOpenChange, onD
   const titles = draft?.titles ?? [];
   const cancellable = titles.filter(t => Number(t.paid) === 0 && !t.closed && t.status !== "paid");
   const partials = titles.filter(t => Number(t.paid) > 0 && !t.closed && t.status !== "paid");
-  const paidSuppliers = titles.filter(t => t.type === "payable" && Number(t.paid) > 0);
+  const paidSuppliers = titles.filter(t => t.type === "payable" && Number(t.paid) > 0 && !t.automatic); // taxa da maquininha e reembolso à sócia não são sinal
   const receivedC = Math.round(Number(draft?.received ?? 0) * 100);
   const amounts = { refund: refund ? cents(refund) : 0, penalty: penalty ? cents(penalty) : 0, credit: credit ? cents(credit) : 0 };
   const invalidAmount = Object.values(amounts).some(v => Number.isNaN(v) || v < 0);
@@ -215,7 +215,7 @@ export default function ProjectCancelDialog({ projectId, open, onOpenChange, onD
                 <h3 className={LABEL}>Cancelamentos anteriores</h3>
                 {draft.cancellations.map(c => (
                   <p key={c.id} className="text-xs text-muted-foreground">
-                    {dateBr(c.created_at.slice(0, 10))} · {c.total ? "Total" : "Parcial"} · {c.reason} · reembolso {money(c.refund)}, multa {money(c.penalty)}, crédito {money(c.credit)}{c.created_by_name ? ` · ${c.created_by_name}` : ""}
+                    {dateBr(isoDateSp(c.created_at))} · {c.total ? "Total" : "Parcial"} · {c.reason} · reembolso {money(c.refund)}, multa {money(c.penalty)}, crédito {money(c.credit)}{c.created_by_name ? ` · ${c.created_by_name}` : ""}
                   </p>
                 ))}
               </section>

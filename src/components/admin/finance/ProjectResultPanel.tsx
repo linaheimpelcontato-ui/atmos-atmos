@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { financeApiCommand, financeApiGet, FinanceApiException } from "@/lib/financeApi";
 import { useFinanceRole } from "@/hooks/useFinanceRole";
-import { dateBr, money, statusLabel, type DisplayStatus } from "@/pages/admin/finance/payables";
+import { dateBr, isoDateSp, money, statusLabel, type DisplayStatus } from "@/pages/admin/finance/payables";
 import { num, pct, reportErrorText, type ProjectResult, type ResultAccount, type ResultBlock } from "@/pages/admin/finance/reports";
 import { ReasonDialog } from "@/pages/admin/finance/ReconciliationDialogs";
 
@@ -72,7 +72,7 @@ export default function ProjectResultPanel({ projectId, onChanged }: { projectId
     <div className="space-y-4" data-testid="project-result">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xs font-black uppercase tracking-[0.2em] text-admin-primary/70">Previsto × realizado</h3>
-        {closed && <Badge variant="outline" className="border-blue-100 bg-blue-50 text-blue-700 text-[10px]"><Lock className="mr-1 h-3 w-3" />Fechado em {dateBr(project.closed_at?.slice(0, 10))}{project.closed_by_name ? ` por ${project.closed_by_name}` : ""} · margem travada {pct(project.closed_margin_percent)}</Badge>}
+        {closed && <Badge variant="outline" className="border-blue-100 bg-blue-50 text-blue-700 text-[10px]"><Lock className="mr-1 h-3 w-3" />Fechado em {dateBr(project.closed_at && isoDateSp(project.closed_at))}{project.closed_by_name ? ` por ${project.closed_by_name}` : ""} · margem travada {pct(project.closed_margin_percent)}</Badge>}
         <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={load} aria-label="Atualizar resultado"><RefreshCw className="h-3.5 w-3.5" /></Button>
       </div>
 
@@ -141,7 +141,7 @@ export default function ProjectResultPanel({ projectId, onChanged }: { projectId
             </li>
           ))}
         </ul>
-        {sc.percent !== "0" && <p className="text-[11px] text-muted-foreground">Comissão final = % da proposta × (recebido − pago − DAS rateado). Regra a confirmar com a Lina/contabilidade.</p>}
+        {sc.percent !== "0" && <p className="text-[11px] text-muted-foreground">Comissão final = % da proposta × (recebido − pago − DAS rateado). Regra a confirmar com a contabilidade.</p>}
         {!readOnly && <div className="flex flex-wrap gap-2">
           {!closed && project.kind === "proposal" && !sc.settled && (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => run(`/projects/${project.id}/seller-commission`, {}, "Comissão acertada")}>Acertar comissão</Button>
@@ -155,7 +155,7 @@ export default function ProjectResultPanel({ projectId, onChanged }: { projectId
         {data.events.length > 0 && (
           <details className="text-[11px] text-muted-foreground"><summary className="cursor-pointer">Histórico</summary>
             <ul className="mt-1 space-y-0.5">{data.events.map((e, i) => (
-              <li key={i}>{dateBr(e.created_at.slice(0, 10))} · {e.event === "close" ? "Fechado" : e.event === "reopen" ? `Reaberto: ${e.reason}` : e.reason}{e.created_by_name ? ` · ${e.created_by_name}` : ""}</li>
+              <li key={i}>{dateBr(isoDateSp(e.created_at))} · {e.event === "close" ? "Fechado" : e.event === "reopen" ? `Reaberto: ${e.reason}` : e.reason}{e.created_by_name ? ` · ${e.created_by_name}` : ""}</li>
             ))}</ul>
           </details>
         )}

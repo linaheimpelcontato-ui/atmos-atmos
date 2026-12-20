@@ -1,4 +1,5 @@
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { whatsappNumber } from "@/lib/whatsapp";
+import { isSoldProposal } from "@/lib/proposalStatus";
 import { isProposalExpired } from "@/lib/dateRules";
 import { parseISO } from "date-fns";
 import { useState, useMemo, useEffect } from "react";
@@ -86,6 +87,7 @@ const contractStatusMap: Record<string, { label: string; color: string }> = {
   pending: { label: "Contrato Pendente", color: "bg-muted text-muted-foreground" },
   sent: { label: "Contrato Enviado", color: "bg-blue-100 text-blue-800" },
   signed: { label: "Contrato Assinado", color: "bg-emerald-100 text-emerald-800" },
+  cancelled: { label: "Viagem Cancelada", color: "bg-red-100 text-red-800" },
 };
 
 const paymentStatusMap: Record<string, { label: string; color: string }> = {
@@ -129,7 +131,7 @@ function WhatsAppButton({ proposal, prospectPhone, prospectId }: { proposal: Pro
   if (allPhones.length === 0) return null;
 
   const buildWaUrl = (phone: string) => {
-    const digits = phone.replace(/\D/g, "");
+    const digits = whatsappNumber(phone);
     const msg = encodeURIComponent(`Olá! Segue a proposta "${proposal.title}": ${link}`);
     return `https://wa.me/${digits}?text=${msg}`;
   };
@@ -293,13 +295,13 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
   const alertCounts = useMemo(() => {
-    const approvedNoDate = proposals.filter(p => isApprovedProposalStatus(p.status) && !p.start_date).length;
-    const approvedNoContract = proposals.filter(p => isApprovedProposalStatus(p.status) && !p.contract_status).length;
+    const approvedNoDate = proposals.filter(p => isSoldProposal(p) && !p.start_date).length;
+    const approvedNoContract = proposals.filter(p => isSoldProposal(p) && !p.contract_status).length;
     const signedNoPayment = proposals.filter(p => p.contract_status === "signed" && !p.payment_status).length;
     const sentNoReturn = proposals.filter(p => p.status === "sent" && p.updated_at && new Date(p.updated_at) < sevenDaysAgo).length;
     const contractSentNotSigned = proposals.filter(p => p.contract_status === "sent").length;
     const partialPayment = proposals.filter(p => p.payment_status === "partial").length;
-    const expired = proposals.filter(p => isProposalExpired(p.valid_until) && !isApprovedProposalStatus(p.status) && !["rejected", "expired"].includes(p.status)).length;
+    const expired = proposals.filter(p => isProposalExpired(p.valid_until) && !isSoldProposal(p) && !["rejected", "expired"].includes(p.status)).length;
     return { approvedNoDate, approvedNoContract, signedNoPayment, sentNoReturn, contractSentNotSigned, partialPayment, expired };
   }, [proposals]);
 

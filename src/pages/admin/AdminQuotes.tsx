@@ -1,3 +1,4 @@
+import { whatsappNumber } from "@/lib/whatsapp";
 import { findRequestProspect } from "@/lib/requestProspect";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { format } from "date-fns";
@@ -488,7 +489,7 @@ export default function AdminQuotes({ segment }: { segment: "b2c" | "b2b" }) {
 
   const buildWhatsAppUrl = (lead: UnifiedLead) => {
     if (!lead.phone) return null;
-    const phone = lead.phone.replace(/\D/g, "");
+    const phone = whatsappNumber(lead.phone);
     const message = encodeURIComponent(
       `Olá ${lead.name || ""}! Sou da ATMOS, vi sua solicitação e gostaria de te atender.`
     );

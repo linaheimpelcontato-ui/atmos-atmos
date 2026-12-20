@@ -1,3 +1,5 @@
+import { whatsappNumber } from "@/lib/whatsapp";
+import { fillTemplate } from "@/lib/messageTemplate";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -16,8 +18,7 @@ type Template = { id: string; title: string; subject: string | null; body: strin
 export const DISCOVER_STATUS: Record<string, string> = { mapeado: "Mapeado", contatado: "Contatado", respondeu: "Respondeu", sem_interesse: "Sem interesse" };
 const KINDS: Record<string, string> = { agencia: "Agência", empresa: "Empresa", facilitador: "Facilitador de retiro", outro: "Outro" };
 const db = supabase as any;
-const waNumber = (raw: string | null) => { const d = String(raw ?? "").replace(/\D/g, ""); return d.length === 10 || d.length === 11 ? `55${d}` : d; };
-const fill = (text: string, p: DiscoverProspect) => text.replace(/\{\{?\s*(nome|name|empresa|company)\s*\}?\}/gi, (_m, k) => (/nome|name/i.test(k) ? (p.contact_name || p.name) : p.name));
+const fill = (text: string, p: DiscoverProspect) => fillTemplate(text, { contact: p.contact_name, company: p.name, type: KINDS[p.kind ?? ""]?.toLowerCase() });
 
 /** Decisão #42: lista do Descobrir — status próprio, modelos de mensagem, "Virou lead" e as agências do "Mapeado". */
 export default function DiscoverList() {
@@ -126,7 +127,7 @@ export default function DiscoverList() {
                       {templates.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
                     </select>
                     <Button size="sm" variant="outline" className="h-8 text-xs" disabled={!tpl || !p.phone}
-                      onClick={() => window.open(`https://api.whatsapp.com/send?phone=${waNumber(p.phone)}&text=${encodeURIComponent(text)}`, "_blank")}>WhatsApp</Button>
+                      onClick={() => window.open(`https://api.whatsapp.com/send?phone=${whatsappNumber(p.phone)}&text=${encodeURIComponent(text)}`, "_blank")}>WhatsApp</Button>
                     <Button size="sm" variant="outline" className="h-8 text-xs" disabled={!tpl || !p.email}
                       onClick={() => window.open(`mailto:${p.email}?subject=${encodeURIComponent(tpl?.subject ?? "")}&body=${encodeURIComponent(text)}`, "_blank")}>E-mail</Button>
                     <Button size="sm" variant="ghost" className="h-8 text-xs text-destructive" onClick={async () => {

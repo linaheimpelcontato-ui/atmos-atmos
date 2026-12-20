@@ -1,3 +1,4 @@
+import { whatsappNumber } from "@/lib/whatsapp";
 import { MessageCircle } from "lucide-react";
 
 interface WhatsAppPhoneProps {
@@ -8,7 +9,7 @@ interface WhatsAppPhoneProps {
 export default function WhatsAppPhone({ phone, className }: WhatsAppPhoneProps) {
   if (!phone) return <span className="text-muted-foreground">—</span>;
 
-  const digits = phone.replace(/\D/g, "");
+  const digits = whatsappNumber(phone);
   if (!digits) return <span className="text-muted-foreground">{phone}</span>;
 
   return (

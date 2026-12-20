@@ -15,6 +15,7 @@ import {
   Tooltip, Legend, ResponsiveContainer, AreaChart, Area
 } from "recharts";
 import { Link } from "react-router-dom";
+import { isOpenTransaction, openAmount } from "./finance/financeReporting";
 import { useFinanceData } from "./finance/useFinanceData";
 import { 
   filterProposals, calcOverviewKPIs, calcMonthlyEvolution,
@@ -40,13 +41,13 @@ export default function AdminFinanceDashboard() {
   // Alerts
   const today = format(now, "yyyy-MM-dd");
   const overdue = useMemo(() => 
-    transactions.filter((t: any) => (t.status === "pending" || t.status === "overdue") && t.due_date < today),
+    transactions.filter((t: any) => isOpenTransaction(t) && t.due_date < today),
   [transactions, today]);
 
   const pendingIn30 = useMemo(() => {
     const in30 = format(addDays(now, 30), "yyyy-MM-dd");
-    const pIn = transactions.filter((t: any) => (t.type === "receivable" || t.type === "commission_in") && t.status === "pending" && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + Number(t.amount), 0);
-    const pOut = transactions.filter((t: any) => (t.type === "payable" || t.type === "commission_out") && t.status === "pending" && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + Number(t.amount), 0);
+    const pIn = transactions.filter((t: any) => (t.type === "receivable" || t.type === "commission_in") && isOpenTransaction(t) && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + openAmount(t), 0);
+    const pOut = transactions.filter((t: any) => (t.type === "payable" || t.type === "commission_out") && isOpenTransaction(t) && t.due_date >= today && t.due_date <= in30).reduce((s: number, t: any) => s + openAmount(t), 0);
     return { in: pIn, out: pOut, net: pIn - pOut };
   }, [transactions, today]);
 
@@ -232,7 +233,7 @@ export default function AdminFinanceDashboard() {
             <div className="space-y-1">
               <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/40">Total em atraso</p>
               <p className="text-lg font-black text-destructive/80">
-                {fmt(overdue.reduce((s: number, t: any) => s + Number(t.amount), 0))}
+                {fmt(overdue.reduce((s: number, t: any) => s + openAmount(t), 0))}
               </p>
             </div>
           </motion.div>

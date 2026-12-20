@@ -1,4 +1,4 @@
-import { isApprovedProposalStatus } from "@/lib/proposalStatus";
+import { isSoldProposal } from "@/lib/proposalStatus";
 import { boardStages, isAwaitingStage, isClosedStage, type PipelineStage } from "@/lib/pipelineStages";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
@@ -145,7 +145,7 @@ export default function AdminDashboardB2B() {
     const closed = filteredProspects.filter(p => closedIds.has(p.stage_id)).length;
     const convRate = total > 0 ? Math.round((closed / total) * 100) : 0;
 
-    const acceptedProposals = filteredProposals.filter(p => isApprovedProposalStatus(p.status));
+    const acceptedProposals = filteredProposals.filter(p => isSoldProposal(p));
     const revenue = acceptedProposals.reduce((s, p) => s + Number(p.total ?? 0), 0);
     const avgTicket = acceptedProposals.length > 0 ? revenue / acceptedProposals.length : 0;
 
@@ -161,7 +161,7 @@ export default function AdminDashboardB2B() {
     );
     const goalTotal = monthGoals.reduce((s, g) => s + Number(g.goal_amount ?? 0), 0);
     const monthRevenue = proposals
-      .filter(p => isApprovedProposalStatus(p.status) && isAfter(new Date(p.created_at as string), monthStart))
+      .filter(p => isSoldProposal(p) && isAfter(new Date(p.created_at as string), monthStart))
       .reduce((s, p) => s + Number(p.total ?? 0), 0);
     const goalPct = goalTotal > 0 ? Math.min(100, Math.round((monthRevenue / goalTotal) * 100)) : 0;
 
@@ -188,7 +188,7 @@ export default function AdminDashboardB2B() {
         }).length,
         aceitas: proposals.filter(p => {
           const c = new Date(p.created_at as string);
-          return c >= ms && c <= me && isApprovedProposalStatus(p.status);
+          return c >= ms && c <= me && isSoldProposal(p);
         }).length,
       });
     }
@@ -219,7 +219,7 @@ export default function AdminDashboardB2B() {
       const src = ((prosp.source as string) ?? "outro").toLowerCase();
       const cur = map.get(src) || { prospects: 0, proposals: 0, accepted: 0, revenue: 0 };
       cur.proposals++;
-      if (isApprovedProposalStatus(pr.status)) {
+      if (isSoldProposal(pr)) {
         cur.accepted++;
         cur.revenue += Number(pr.total ?? 0);
       }
@@ -239,7 +239,7 @@ export default function AdminDashboardB2B() {
   // Top partners/clients
   const topClients = useMemo(() => {
     const map = new Map<string, { name: string; company: string; country: string; count: number; revenue: number }>();
-    filteredProposals.filter(p => isApprovedProposalStatus(p.status)).forEach(pr => {
+    filteredProposals.filter(p => isSoldProposal(p)).forEach(pr => {
       const prosp = prospects.find(p => p.id === pr.prospect_id);
       if (!prosp) return;
       const id = prosp.id as string;
@@ -256,7 +256,7 @@ export default function AdminDashboardB2B() {
     return sellers.map((s: Seller) => {
       const sp = filteredProspects.filter(p => p.seller_id === s.id);
       const spr = filteredProposals.filter(p => p.seller_id === s.id);
-      const accepted = spr.filter(p => isApprovedProposalStatus(p.status));
+      const accepted = spr.filter(p => isSoldProposal(p));
       const revenue = accepted.reduce((sum, p) => sum + Number(p.total ?? 0), 0);
       return {
         name: s.name as string,
@@ -288,7 +288,7 @@ export default function AdminDashboardB2B() {
       month: format(new Date(2024, i, 1), "MMM", { locale: ptBR }),
       viagens: 0,
     }));
-    proposals.filter(p => isApprovedProposalStatus(p.status) && p.start_date).forEach(p => {
+    proposals.filter(p => isSoldProposal(p) && p.start_date).forEach(p => {
       const m = new Date(p.start_date as string).getMonth();
       months[m].viagens++;
     });
@@ -297,7 +297,7 @@ export default function AdminDashboardB2B() {
 
   // Avg conversion time
   const avgConvDays = useMemo(() => {
-    const accepted = proposals.filter(p => isApprovedProposalStatus(p.status) && p.prospect_id);
+    const accepted = proposals.filter(p => isSoldProposal(p) && p.prospect_id);
     if (accepted.length === 0) return 0;
     let totalDays = 0;
     let count = 0;

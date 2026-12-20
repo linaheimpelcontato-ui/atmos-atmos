@@ -22,7 +22,21 @@ export type FinanceReportTransaction = {
   account_id?: string | null;
   supplier_id?: string | null;
   invoice_number?: string | null;
+  settlements?: Settlement[] | null;
 };
+
+export type Settlement = { amount: number | string; kind: string; effective_date?: string | null; bank_account_id?: string | null };
+
+/** Soma das baixas (a correção desfaz a baixa). */
+export const settledAmount = (t: FinanceReportTransaction) =>
+  moneySum(...(t.settlements || []).map(s => (s.kind === "correction" ? -1 : 1) * Number(s.amount)));
+export const isOpenTransaction = (t: FinanceReportTransaction) => ["pending", "partial", "overdue"].includes(String(t.status));
+/** Quanto já foi pago ou recebido de fato: as baixas ou, em lançamento antigo sem baixa, o valor da conta paga. */
+export const paidAmount = (t: FinanceReportTransaction) =>
+  isCancelledTransaction(t) && !t.settlements?.length ? 0 : t.settlements?.length ? settledAmount(t) : t.status === "paid" ? Number(t.amount) : 0;
+/** Saldo em aberto; conta quitada com diferença não deixa saldo. */
+export const openAmount = (t: FinanceReportTransaction) =>
+  isOpenTransaction(t) ? Math.max(0, moneySum(Number(t.amount), -settledAmount(t))) : 0;
 
 export type ProposalDirectoryEntry = {
   id: string;
@@ -43,7 +57,7 @@ const isIsoDate = (value: unknown): value is string => {
 const normalizeDate = (value: unknown) => isIsoDate(value) ? value.slice(0, 10) : null;
 
 const amountOf = (transaction: FinanceReportTransaction) => {
-  const amount = Number(transaction.amount);
+  const amount = transaction.status === "paid" ? paidAmount(transaction) : Number(transaction.amount);
   return Number.isFinite(amount) ? amount : null;
 };
 
@@ -62,13 +76,20 @@ export function transactionReportDate(
   return normalizeDate(transaction.due_date);
 }
 
+/** Cada baixa vira uma linha de caixa, pela data em que aconteceu. Lançamento antigo, sem baixa, usa a data de pagamento. */
+function cashEntries(transactions: FinanceReportTransaction[], bankOnly: boolean): FinanceReportTransaction[] {
+  return transactions.flatMap(t => !t.settlements?.length ? [t] : t.settlements
+    .filter(s => !bankOnly || s.bank_account_id)
+    .map(s => ({ ...t, status: "paid", settlements: null, amount: (s.kind === "correction" ? -1 : 1) * Number(s.amount), paid_date: s.effective_date })));
+}
+
 export function selectTransactionsForReport(
   transactions: FinanceReportTransaction[],
   dateFrom: string,
   dateTo: string,
   basis: FinanceReportBasis,
 ): FinanceReportTransaction[] {
-  return transactions.filter(transaction => {
+  return (basis === "cash" ? cashEntries(transactions, false) : transactions).filter(transaction => {
     if (isCancelledTransaction(transaction) || !isReportTransactionType(transaction.type)) return false;
     if (basis === "cash" && transaction.status !== "paid") return false;
     if (amountOf(transaction) === null) return false;
@@ -124,14 +145,13 @@ export function calcTransactionDre(
   };
 }
 
-/** Actual cash: a transaction only enters the chart after it is marked paid
- * and uses paid_date, never due_date as a substitute. */
+/** Caixa realizado: só o que passou por conta bancária, pela data da baixa (nunca pelo vencimento). */
 export function calcActualCashFlow(
   transactions: FinanceReportTransaction[],
   dateFrom: string,
   dateTo: string,
 ) {
-  const selected = selectTransactionsForReport(transactions, dateFrom, dateTo, "cash");
+  const selected = selectTransactionsForReport(cashEntries(transactions, true), dateFrom, dateTo, "cash");
   return monthBuckets(dateFrom, dateTo).map(month => {
     const monthStart = format(startOfMonth(month), "yyyy-MM-dd");
     const monthEnd = format(endOfMonth(month), "yyyy-MM-dd");

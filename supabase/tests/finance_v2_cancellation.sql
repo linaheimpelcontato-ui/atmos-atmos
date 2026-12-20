@@ -107,4 +107,39 @@ DO $$ DECLARE f record; t uuid; d jsonb; BEGIN SELECT * INTO f FROM cx;
  PERFORM pg_temp.check_true(jsonb_array_length(pg_temp.q('client.credits','{}')->'rows')>=1,'lista de créditos');
 END $$;
 
+-- 6. Viagem cancelada (decisão #65): o cancelamento total, feito por quem só tem o financeiro, tira a viagem do calendário,
+--    do portal do guia e dos lembretes (contrato "cancelled"), recolhe a proposta e leva o card para Perdido com o motivo.
+RESET ROLE;
+CREATE TEMP TABLE tc (fin_id uuid, prospect_id uuid, proposal_id uuid, project_id uuid);
+INSERT INTO tc SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid();
+GRANT SELECT ON tc TO authenticated;
+INSERT INTO auth.users(id,email) SELECT fin_id,fin_id::text||'@example.invalid' FROM tc;
+INSERT INTO public.user_roles(user_id,role) SELECT fin_id,'admin'::app_role FROM tc;
+INSERT INTO public.admin_permissions(user_id,allowed_modules) SELECT fin_id,ARRAY['financeiro'] FROM tc;
+INSERT INTO public.prospects(id,name,segment,stage_id) SELECT prospect_id,'LOCAL Viagem cancelada','b2c',(SELECT id FROM public.pipeline_stages WHERE key='b2c_contrato') FROM tc;
+INSERT INTO public.proposals(id,title,prospect_id,segment,num_people,status,start_date,end_date,published_at)
+ SELECT proposal_id,'LOCAL Viagem cancelada',prospect_id,'b2c',1,'negotiating','2027-03-10','2027-03-12',now() FROM tc;
+UPDATE public.proposals SET contract_status='signed' WHERE id=(SELECT proposal_id FROM tc);
+INSERT INTO public.finance_projects(id,name,kind,proposal_id,prospect_id,segment,created_by) SELECT project_id,'LOCAL Viagem cancelada','proposal',proposal_id,prospect_id,'b2c',fin_id FROM tc;
+SELECT pg_temp.as_user(fin_id) FROM tc;
+SET LOCAL ROLE authenticated;
+DO $$ DECLARE f record; BEGIN SELECT * INTO f FROM tc;
+ PERFORM pg_temp.ok(public.finance_command_v1('project.cancel',jsonb_build_object('project_id',f.project_id,'expected_version',pg_temp.pver(f.project_id),
+  'reason','Cliente adoeceu','total',true),'local-cx-30'),'cancelamento pelo Financeiro');
+END $$;
+-- A marca de gravação do sistema não fica ligada: o Financeiro continua sem editar proposta.
+DO $$ DECLARE f record; BEGIN SELECT * INTO f FROM tc;
+ PERFORM pg_temp.check_true(coalesce(current_setting('atmos.system_write',true),'')='','marca do sistema desligada');
+ BEGIN UPDATE public.proposals SET title='x' WHERE id=f.proposal_id;
+  IF FOUND THEN RAISE EXCEPTION 'ASSERT: Financeiro editou proposta'; END IF;
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+DO $$ DECLARE p public.proposals; c record; BEGIN
+ SELECT * INTO p FROM public.proposals WHERE id=(SELECT proposal_id FROM tc);
+ PERFORM pg_temp.check_true(p.contract_status='cancelled' AND p.status='rejected' AND p.published_at IS NULL AND p.contract_signed_on IS NOT NULL,'proposta da viagem cancelada');
+ SELECT s.key,x.lost_reason INTO c FROM public.prospects x JOIN public.pipeline_stages s ON s.id=x.stage_id WHERE x.id=p.prospect_id;
+ PERFORM pg_temp.check_true(c.key='b2c_perdido' AND c.lost_reason='Viagem cancelada: Cliente adoeceu','card em Perdido com o motivo: '||coalesce(c.key,'-')||' '||coalesce(c.lost_reason,'-'));
+END $$;
+
 ROLLBACK;

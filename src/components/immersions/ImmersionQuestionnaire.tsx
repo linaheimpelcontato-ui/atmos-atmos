@@ -69,12 +69,14 @@ const participantesOpts = [
   "20-24 pessoas", "24+ pessoas", "Ainda não sei",
 ];
 
+// O próximo segundo semestre que ainda não começou; depois dele, "ou além".
+const nextH2 = new Date().getMonth() >= 6 ? new Date().getFullYear() + 1 : new Date().getFullYear();
 const quandoOpts = [
   { value: "datas_definidas", label: "Datas já definidas" },
   { value: "1-2_meses", label: "Próximos 1-2 meses" },
   { value: "3-6_meses", label: "3-6 meses" },
-  { value: "segundo_semestre_2026", label: "Segundo semestre 2026" },
-  { value: "2027_ou_alem", label: "2027 ou além" },
+  { value: "segundo_semestre", label: `Segundo semestre ${nextH2}` },
+  { value: "ou_alem", label: `${nextH2 + 1} ou além` },
   { value: "explorando", label: "Ainda estou explorando" },
 ];
 
