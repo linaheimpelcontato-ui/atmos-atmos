@@ -1,4 +1,7 @@
--- Limpeza do teste de ponta a ponta em produção (decisão #63).
+-- Limpeza do teste de ponta a ponta em produção (decisão #63), ampliada na verificação geral (decisão #65):
+-- custo fixo, despesa avulsa, pendência manual, notas e comprovantes, filtro salvo, pacote da contabilidade,
+-- contato do Descobrir e os arquivos guardados (notas, extrato e pacote).
+-- Antes de rodar: scripts/prod-e2e-preview.sql (só leitura) mostra o que será apagado.
 -- Apaga só o que o teste criou: as propostas TESTE, o cliente TESTE, o pedido TESTE, a conta bancária TESTE
 -- e tudo o que nasceu delas (projeto, contas, baixas, taxas, pendências, histórico, fichas, card do pipeline,
 -- mensagens na fila). A previsão do DAS criada pelo teste sai; a de um mês com outros recebimentos é recalculada.
@@ -10,19 +13,24 @@ create temp table e2e_ids(kind text not null, id uuid not null) on commit drop;
 create temp table e2e_since(ts timestamptz not null) on commit drop;
 
 -- Cadastros do teste, pelo nome e pelo e-mail exatos (".invalid" é um domínio que não existe).
-insert into e2e_since values ('2026-12-14 00:00:00-03');
+insert into e2e_since values ('2026-12-19 00:00:00-03');
 insert into e2e_ids select 'prospect', id from public.prospects
- where name in ('TESTE E2E B2C', 'TESTE E2E B2B') and email in ('teste.e2e.b2c@atmos.invalid', 'teste.e2e.b2b@atmos.invalid')
+ where name like 'TESTE E2E%' and (email is null or email like '%@atmos.invalid')
    and created_at >= (select ts from e2e_since);
 insert into e2e_ids select 'proposal', id from public.proposals where prospect_id in (select id from e2e_ids where kind = 'prospect');
-insert into e2e_ids select 'quote', id from public.quote_requests where user_email in ('teste.e2e.b2c@atmos.invalid', 'teste.e2e.b2b@atmos.invalid');
-insert into e2e_ids select 'b2b_form', id from public.imersao_leads where email = 'teste.e2e.b2b@atmos.invalid';
+insert into e2e_ids select 'quote', id from public.quote_requests where user_email like '%@atmos.invalid' and created_at >= (select ts from e2e_since);
+insert into e2e_ids select 'b2b_form', id from public.imersao_leads where email like '%@atmos.invalid' and created_at >= (select ts from e2e_since);
+insert into e2e_ids select 'recurring', id from public.finance_recurring_costs where description like 'TESTE E2E%' and created_at >= (select ts from e2e_since);
+insert into e2e_ids select 'discover', id from public.discover_prospects where name like 'TESTE E2E%' and created_at >= (select ts from e2e_since);
+insert into e2e_ids select 'filter', id from public.finance_saved_filters where name like 'TESTE%' and created_at >= (select ts from e2e_since);
+insert into e2e_ids select 'package', id from public.finance_accounting_packages where created_at >= (select ts from e2e_since);
 insert into e2e_ids select 'bank', id from public.bank_accounts where name = 'TESTE E2E';
 
 -- Trava: o número de cadastros tem de ser o do teste; senão, nada é apagado.
 do $$ begin
-  if (select count(*) from e2e_ids where kind = 'prospect') not between 1 and 2
-     or (select count(*) from e2e_ids where kind = 'proposal') > 2 or (select count(*) from e2e_ids where kind = 'bank') > 1
+  if (select count(*) from e2e_ids where kind = 'prospect') not between 1 and 4
+     or (select count(*) from e2e_ids where kind = 'proposal') > 3 or (select count(*) from e2e_ids where kind = 'bank') > 1
+     or (select count(*) from e2e_ids where kind = 'recurring') > 1 or (select count(*) from e2e_ids where kind = 'package') > 2
      or exists (select 1 from public.proposals where id in (select id from e2e_ids where kind = 'proposal') and title not like 'TESTE E2E%') then
     raise exception 'CADASTROS INESPERADOS: confira antes de apagar';
   end if;
@@ -42,13 +50,19 @@ begin
       or prospect_id in (select id from e2e_ids where kind='prospect');
   insert into e2e_ids select 'plan', id from public.finance_plans where proposal_id in (select id from e2e_ids where kind='proposal');
 
+  -- Contas avulsas e do custo fixo de teste
+  insert into e2e_ids select 'title', t.id from public.financial_transactions t
+   where (t.description like 'TESTE E2E%' and t.created_at >= v_since)
+      or (t.origin_type = 'recurring' and t.origin_id in (select id::text from e2e_ids where kind='recurring'));
+
   -- Contas: das propostas, dos projetos, do cliente, as baixadas na conta bancária de teste, e (2 voltas) taxas e reembolsos das baixas
   insert into e2e_ids select distinct 'title', t.id from public.financial_transactions t
-   where t.proposal_id in (select id from e2e_ids where kind='proposal')
+   where (t.proposal_id in (select id from e2e_ids where kind='proposal')
       or t.project_id in (select id from e2e_ids where kind='project')
       or t.prospect_id in (select id from e2e_ids where kind='prospect')
       or t.bank_account_id in (select id from e2e_ids where kind='bank')
-      or t.id in (select transaction_id from public.finance_settlements where bank_account_id in (select id from e2e_ids where kind='bank'));
+      or t.id in (select transaction_id from public.finance_settlements where bank_account_id in (select id from e2e_ids where kind='bank')))
+     and t.id not in (select id from e2e_ids where kind='title');
   for n in 1..3 loop
     insert into e2e_ids select distinct 'title', x from (
       select s.fee_transaction_id x from public.finance_settlements s where s.transaction_id in (select id from e2e_ids where kind='title')
@@ -72,9 +86,17 @@ begin
   insert into e2e_ids select 'document', l.document_id from public.finance_document_links l
    where l.transaction_id in (select id from e2e_ids where kind='title') or l.settlement_id in (select id from e2e_ids where kind='settlement');
   insert into e2e_ids select 'document', id from public.finance_documents where project_id in (select id from e2e_ids where kind='project');
+  insert into e2e_ids select 'document', id from public.finance_documents where file_name like 'TESTE%' and created_at >= v_since;
+  insert into e2e_ids select 'pendency', id from public.finance_pendencies where item like 'TESTE E2E%' and created_at >= v_since;
   insert into e2e_ids select 'pendency', id from public.finance_pendencies
    where transaction_id in (select id from e2e_ids where kind='title') or proposal_id in (select id from e2e_ids where kind='proposal')
       or project_id in (select id from e2e_ids where kind='project');
+
+  -- Arquivos guardados (notas, extratos, pacotes): caminhos anotados antes de apagar os registros
+  create temp table e2e_files on commit drop as
+   select 'finance-documents'::text bucket, storage_path path from public.finance_documents where id in (select id from e2e_ids where kind='document') and storage_path is not null
+   union select 'finance-accounting', source_storage_path from public.finance_bank_batches where bank_account_id in (select id from e2e_ids where kind='bank') and source_storage_path is not null
+   union select 'finance-accounting', storage_path from public.finance_accounting_packages where id in (select id from e2e_ids where kind='package') and storage_path is not null;
 
   -- Ligações e dependências
   alter table public.finance_bank_matches disable trigger user;
@@ -90,6 +112,8 @@ begin
      or prospect_id in (select id from e2e_ids where kind='prospect');
   delete from public.finance_pendencies where id in (select id from e2e_ids where kind='pendency');
   delete from public.finance_adjustments where transaction_id in (select id from e2e_ids where kind='title');
+  delete from public.finance_saved_filters where id in (select id from e2e_ids where kind='filter');
+  delete from public.finance_accounting_packages where id in (select id from e2e_ids where kind='package');
 
   -- Baixas e contas (as guardas do financeiro não deixam apagar histórico; ficam desligadas só nesta transação)
   alter table public.finance_settlements disable trigger user;
@@ -115,6 +139,9 @@ begin
   for m in select d.m from e2e_das_months d loop
     perform finance_private.refresh_das(m);
   end loop;
+
+  -- Custo fixo de teste (as contas dele já saíram)
+  delete from public.finance_recurring_costs where id in (select id from e2e_ids where kind='recurring');
 
   -- Projeto, plano e revisões
   delete from public.finance_client_credits where project_id in (select id from e2e_ids where kind='project')
@@ -151,6 +178,7 @@ begin
   delete from public.calendar_events where proposal_id in (select id from e2e_ids where kind='proposal')
      or prospect_id in (select id from e2e_ids where kind='prospect');
   delete from public.manychat_outbox where prospect_id in (select id from e2e_ids where kind='prospect');
+  delete from public.discover_prospects where id in (select id from e2e_ids where kind='discover');
   delete from public.quote_requests where id in (select id from e2e_ids where kind='quote');
   delete from public.imersao_leads where id in (select id from e2e_ids where kind='b2b_form');
   delete from public.proposals where id in (select id from e2e_ids where kind='proposal');
@@ -163,8 +191,17 @@ begin
     if n > 0 then v_left := v_left || r.tbl || '=' || n || ' '; end if;
   end loop;
   if v_left <> '' then raise exception 'SOBROU: %', v_left; end if;
+
+  -- Arquivos: o Supabase pode recusar apagar pelo SQL; o que ficar aparece na lista do fim (apagar em Storage).
+  begin
+    delete from storage.objects o using e2e_files f where o.bucket_id = f.bucket and o.name = f.path;
+  exception when others then raise notice 'Arquivos não apagados pelo SQL: %', sqlerrm;
+  end;
 end $$;
 
-select kind, count(*) as apagados from e2e_ids group by kind order by kind;
+select kind, count(*) as apagados from e2e_ids group by kind
+union all select 'arquivo restante: ' || f.bucket || '/' || f.path, 1 from e2e_files f
+ where exists (select 1 from storage.objects o where o.bucket_id = f.bucket and o.name = f.path)
+order by 1;
 
 commit;
