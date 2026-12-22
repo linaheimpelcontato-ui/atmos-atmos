@@ -1699,7 +1699,7 @@ export default function ProposalFormDialog({
   // Decisão #67: a hospedagem selecionada também precisa ter o custo validado.
   const pendingLodging = pendingRooms(proposalAccommodations);
   const pendingCount = pendingValidation.length + pendingLodging.length;
-  const pendingCost = () => moneySum(...pendingValidation.map(c => lineFigures(c).cost), ...pendingLodging.map(r => r.cost));
+  const pendingCost = () => moneySum(...pendingValidation.map(c => lineFigures(c).cost), ...pendingLodging.filter(r => !r.direct).map(r => r.cost));
   const toggleValidated = (c: DayItem, on: boolean) => updateCell(c.day_number, c.category, c.item_index,
     on ? { validation_change: "new" } : { validation_change: "clear", validated_at: null });
   // Preço/custo unitário do cadastro, para destacar quando a linha difere (guia fica de fora: tarifa própria).
@@ -3837,7 +3837,7 @@ export default function ProposalFormDialog({
                   {pendingValidation.map((c) => (
                     <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category} ({formatBRL(lineFigures(c).cost)})</li>
                   ))}
-                  {pendingLodging.map((r, i) => <li key={`h${i}`}>Hospedagem — {r.name} · {modalityLabel(r.type)} ({formatBRL(r.cost)})</li>)}
+                  {pendingLodging.map((r, i) => <li key={`h${i}`}>Hospedagem — {r.name} · {modalityLabel(r.type)} ({formatBRL(r.cost)}{r.direct ? ", pago direto ao hotel" : ""})</li>)}
                 </ul>
                 </>}
                 {priceOnRequestLines.length > 0 && <>

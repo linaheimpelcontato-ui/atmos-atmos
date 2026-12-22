@@ -71,7 +71,8 @@ describe("historical accommodation commissions", () => {
     expect(roomFigures({ ...done, commission_percent: 10 }, 3, "hospedagem").profit).toBe(60);
     const units = [{ unit_label: "Suíte", total_units: 2, max_capacity: 2, rooms: [done, { ...done, id: "r2", validated_at: null }, { ...done, id: "r3", units: 0, validated_at: null }] }] as any;
     const acc = { product_name: "Pousada", num_nights: 3, is_selected: true, payment_type: "atmos", unit_configs: units } as any;
-    expect(pendingRooms([acc])).toEqual([{ name: "Pousada · Suíte", type: done.type, cost: 600 }]);
+    expect(pendingRooms([acc])).toEqual([{ direct: false, name: "Pousada · Suíte", type: done.type, cost: 600 }]);
+    expect(pendingRooms([{ ...acc, payment_type: "hospedagem" }])[0].direct).toBe(true);
     expect(pendingRooms([{ ...acc, is_selected: false }])).toEqual([]);
     const sent = roomsPayload([{ ...units[0], rooms: [done, { ...done, validation_change: "new" }, { ...done, validation_change: "clear" }] }])[0].rooms as any[];
     expect(sent.map(r => ["cost_validation" in r, r.cost_validation, "validated_at" in r])).toEqual([[false, undefined, false], [true, "new", false], [true, null, false]]);
