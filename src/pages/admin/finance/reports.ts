@@ -81,7 +81,7 @@ export function presetRange(preset: Exclude<PeriodPreset, "custom">, today = new
 }
 
 /** Tabela genérica para exportar: título, linhas de cabeçalho e dados (números já em texto com vírgula). */
-export type ExportTable = { title: string; subtitle?: string; head: string[]; rows: (string | number)[][] };
+export type ExportTable = { title: string; subtitle?: string; head: string[]; rows: (string | number)[][]; /** Colunas de texto (à esquerda); sem isto, só a primeira. */ textColumns?: number[] };
 
 export function exportExcel(filename: string, tables: ExportTable[]) {
   const wb = XLSX.utils.book_new();
@@ -106,7 +106,7 @@ export async function exportPdf(filename: string, tables: ExportTable[]) {
     autoTable(doc, {
       startY: y + (t.subtitle ? 28 : 14), head: [t.head], body: t.rows.map(r => r.map(c => String(c))),
       styles: { fontSize: wide ? 7 : 8, cellPadding: 3 }, headStyles: { fillColor: [33, 52, 72] },
-      columnStyles: Object.fromEntries(t.head.map((_, c) => [c, { halign: c === 0 ? "left" : "right" }])),
+      columnStyles: Object.fromEntries(t.head.map((_, c) => [c, { halign: c === 0 || t.textColumns?.includes(c) ? "left" : "right" }])),
       margin: { left: 40, right: 40 },
     });
   });
@@ -116,6 +116,14 @@ export async function exportPdf(filename: string, tables: ExportTable[]) {
     doc.text(`Gerado em ${new Date().toLocaleString("pt-BR")} · página ${p} de ${pages}`, 40, doc.internal.pageSize.getHeight() - 20);
   }
   doc.save(filename.endsWith(".pdf") ? filename : `${filename}.pdf`);
+}
+
+/** Lista da tela em PDF, com as mesmas linhas do Excel: colunas escolhidas, valores em reais e total no fim. */
+export function listTable(title: string, subtitle: string, rows: Record<string, unknown>[], columns: string[], money: string[]): ExportTable {
+  const brl = (v: unknown) => (v === "" || v == null ? "" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const body = rows.map(r => columns.map(c => (money.includes(c) ? brl(r[c]) : String(r[c] ?? ""))));
+  if (rows.length && money.length) body.push(columns.map((c, i) => (i === 0 ? "Total" : money.includes(c) ? brl(rows.reduce((s, r) => s + Number(r[c] || 0), 0)) : "")));
+  return { title, subtitle, head: columns, rows: body, textColumns: columns.flatMap((c, i) => (money.includes(c) ? [] : [i])) };
 }
 
 /** DRE em tabela para Excel/PDF: seções, contas e subtotais na ordem da tela. */

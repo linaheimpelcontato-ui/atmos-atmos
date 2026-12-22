@@ -42,6 +42,22 @@ export default function IncludedCardsEditor({ proposalId }: { proposalId: string
   const toggle = (key: string, value: boolean) =>
     run(() => db.from("proposal_included_cards").upsert({ proposal_id: proposalId, key, enabled: value, custom: false }, { onConflict: "proposal_id,key" }));
   const customs = overrides.filter(o => o.custom);
+  // Subtexto só desta proposta (decisão #66); vazio volta ao padrão ou aos itens da proposta.
+  const detailField = (key: string, custom: boolean, placeholder: string, on: boolean) => {
+    const saved = overrides.find(o => o.key === key && o.custom === custom)?.detail ?? "";
+    return (
+      <input key={`${key}:${saved}`} defaultValue={saved} maxLength={300} disabled={busy} placeholder={placeholder} aria-label={`Subtexto do card ${key}`}
+        className="mt-1 h-7 w-full rounded border border-input bg-background px-2 text-xs"
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+        onBlur={(e) => {
+          const detail = e.target.value.trim() || null;
+          if (detail === (saved || null)) return;
+          void run(() => custom
+            ? db.from("proposal_included_cards").update({ detail }).eq("proposal_id", proposalId).eq("key", key)
+            : db.from("proposal_included_cards").upsert({ proposal_id: proposalId, key, enabled: on, custom: false, detail }, { onConflict: "proposal_id,key" }));
+        }} />
+    );
+  };
   const addCustom = () => {
     const title = newTitle.trim();
     if (!title) return;
@@ -54,19 +70,21 @@ export default function IncludedCardsEditor({ proposalId }: { proposalId: string
     <div className="space-y-3" data-testid="included-cards-editor">
       <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5">
         {active.map(d => (
-          <li key={d.key} className="flex items-center gap-2 text-sm">
+          <li key={d.key} className="text-sm"><div className="flex items-center gap-2">
             <Switch checked={isOn(d.key, d.default_on)} disabled={busy} onCheckedChange={(v) => toggle(d.key, v)} aria-label={d.title} />
             <span className="flex-1">{d.title}</span>
-            {d.auto && <span className="text-[10px] text-muted-foreground">só com {AUTO_LABEL[d.auto] ?? d.auto}</span>}
+            {d.auto && <span className="text-[10px] text-muted-foreground">só com {AUTO_LABEL[d.auto] ?? d.auto}</span>}</div>
+            {isOn(d.key, d.default_on) && detailField(d.key, false, d.auto ? "Subtexto (vazio = itens da proposta)" : (d as { detail?: string | null }).detail || "Subtexto (opcional)", true)}
           </li>
         ))}
         {customs.map(c => (
-          <li key={c.key} className="flex items-center gap-2 text-sm">
+          <li key={c.key} className="text-sm"><div className="flex items-center gap-2">
             <Switch checked={c.enabled} disabled={busy} aria-label={c.title ?? ""}
               onCheckedChange={(v) => run(() => db.from("proposal_included_cards").update({ enabled: v }).eq("proposal_id", proposalId).eq("key", c.key))} />
             <span className="flex-1">{c.title} <span className="text-[10px] text-muted-foreground">(só desta proposta)</span></span>
             <button type="button" className="text-[11px] text-destructive hover:underline" disabled={busy}
-              onClick={() => run(() => db.from("proposal_included_cards").delete().eq("proposal_id", proposalId).eq("key", c.key))}>Apagar</button>
+              onClick={() => run(() => db.from("proposal_included_cards").delete().eq("proposal_id", proposalId).eq("key", c.key))}>Apagar</button></div>
+            {c.enabled && detailField(c.key, true, "Subtexto (opcional)", true)}
           </li>
         ))}
       </ul>

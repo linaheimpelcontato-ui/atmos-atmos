@@ -9,6 +9,7 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { Calendar, Save, Globe, Linkedin, Instagram, Star, Cake, UserCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
+import ClientCreditBox from "./ClientCreditBox";
 import WhatsAppPhone from "@/components/admin/WhatsAppPhone";
 
 interface Stage { id: string; name: string; color: string; }
@@ -354,6 +355,7 @@ export default function ProspectTabGeneral({ prospect, stages, segment, onUpdate
           <Label htmlFor="prospect-fiscal-address" className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">Endereço fiscal</Label>
           <Input id="prospect-fiscal-address" value={form.fiscal_address} onChange={e => set("fiscal_address", e.target.value)} placeholder="Rua, número, bairro, cidade/UF, CEP (para a nota fiscal)" className="h-12 rounded-xl border-admin-border/60 bg-white font-medium" />
         </div>
+        {prospect?.id && <div className="md:col-span-2"><ClientCreditBox prospectId={prospect.id} /></div>}
 
         <div className="space-y-2">
           <Label className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground/60 ml-1">País</Label>

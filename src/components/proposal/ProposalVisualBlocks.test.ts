@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoIncludedDetail, nightsLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard } from "./ProposalVisualBlocks";
+import { autoIncludedDetail, nightsLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard, dayHighlights, lightDay } from "./ProposalVisualBlocks";
 import { applyPhotoPrefs, paymentMethodLabel } from "./ProposalVisualBlocks";
 
 const items = [
@@ -64,5 +64,24 @@ describe("fotos por proposta e forma de pagamento (decisão #53)", () => {
     expect(paymentMethodLabel("Crédito PagBank", 6)).toBe("Crédito PagBank em 6x");
     expect(paymentMethodLabel("Pix Nubank PJ", 1)).toBe("Pix Nubank PJ");
     expect(paymentMethodLabel(null, 3)).toBeNull();
+  });
+});
+
+describe("editável por proposta (decisão #66)", () => {
+  it("Neste dia: o texto da ATMOS vale; sem ele, os itens principais", () => {
+    const items = [{ category: "Guia ATMOS", item_name: "Alma" }, { category: "Cachoeira", item_name: "Couros" }];
+    expect(dayHighlights(["  ", "Pôr do sol"], items)).toEqual(["Pôr do sol"]);
+    expect(dayHighlights(null, items)).toEqual(["Couros"]);
+  });
+  it("dia leve só sem cachoeira nem experiência, com o trecho", () => {
+    expect(lightDay([{ category: "Transfer", item_name: "Van · Brasília → Alto Paraíso" }])).toEqual({ route: "Van · Brasília → Alto Paraíso" });
+    expect(lightDay([{ category: "Experiência", item_name: "Canionismo" }])).toBeNull();
+    expect(lightDay([])).toBeNull();
+  });
+  it("subtexto próprio do Incluso vale no lugar dos itens, e o card aparece mesmo sem item", () => {
+    const card = { key: "guias", title: "Guias", detail: "Bilíngues", icon: "guias", auto: "guides", own_detail: true };
+    expect(visibleIncludedCards([card], [{ category: "Guia ATMOS", item_name: "Alma" }])[0].detail).toBe("Bilíngues");
+    expect(visibleIncludedCards([card], [])).toHaveLength(1);
+    expect(visibleIncludedCards([{ ...card, own_detail: false }], [])).toEqual([]);
   });
 });

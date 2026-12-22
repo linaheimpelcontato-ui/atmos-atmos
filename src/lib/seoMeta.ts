@@ -53,7 +53,7 @@ const ALIASES: Record<string, string> = {
 };
 
 /** Páginas logadas ou privadas (a proposta) nunca recebem meta própria nem são indexadas. */
-const PRIVATE = /^\/(admin|guia|perfil|proposta|viagem|wishlist|novo-roteiro|reset-password)(\/|$)/;
+const PRIVATE = /^\/(admin|guia|perfil|proposta|viagem|c|u|wishlist|novo-roteiro|reset-password)(\/|$)/;
 
 export function normalizePath(pathname: string): string {
   const p = pathname.replace(/\/+$/, "") || "/";

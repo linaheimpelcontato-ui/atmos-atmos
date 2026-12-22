@@ -3,11 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
-type Inst = { description: string; due_date: string | null; amount: string; paid: string; status: string };
+type Receipt = { id: string; date: string; amount: string; method: string | null };
+type Inst = { receipts?: Receipt[]; description: string; due_date: string | null; amount: string; paid: string; status: string };
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /** Pagamentos da viagem (decisão #39): parcelas das contas a receber do financeiro, só para o organizador. */
-export default function TripPayments({ proposalId }: { proposalId: string }) {
+export default function TripPayments({ proposalId, tripTitle = "" }: { proposalId: string; tripTitle?: string }) {
+  const downloadReceipt = async (i: Inst) => {
+    const { exportPdf } = await import("@/pages/admin/finance/reports");
+    await exportPdf(`recibo-atmos-${i.receipts!.at(-1)!.date}`, [{
+      title: "Recibo", subtitle: tripTitle ? `Viagem: ${tripTitle}` : undefined, head: ["Parcela", "Recebido em", "Forma", "Valor"],
+      rows: i.receipts!.map(r => [i.description, new Date(`${r.date}T12:00:00`).toLocaleDateString("pt-BR"), r.method || "-", brl(Number(r.amount))]),
+    }]);
+  };
   const [showPix, setShowPix] = useState(false);
   const { data } = useQuery<{ pix: { key: string; type: string | null } | null; installments: Inst[] } | null>({
     queryKey: ["my-trip-payments", proposalId],
@@ -38,6 +46,7 @@ export default function TripPayments({ proposalId }: { proposalId: string }) {
               <span className="flex items-center gap-2">
                 <span className="tabular-nums">{brl(Number(i.amount))}</span>
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${done ? "bg-emerald-100 text-emerald-800" : idx === nextIdx ? "bg-amber-100 text-amber-800" : "bg-muted text-muted-foreground"}`}>{label}</span>
+                {!!i.receipts?.length && <Button size="sm" variant="ghost" className="h-7 text-xs underline" onClick={() => downloadReceipt(i)}>Recibo</Button>}
                 {!done && idx === nextIdx && data.pix && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setShowPix(v => !v)}>Pagar</Button>}
               </span>
             </li>

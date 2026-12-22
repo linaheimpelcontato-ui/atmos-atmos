@@ -50,6 +50,20 @@ SELECT public.notify_daily();
 SELECT public.notify_daily();
 DO $$ BEGIN IF (SELECT count(*) FROM public.finance_billing_messages WHERE template_key = 'falta_1_mes') <> 1 THEN RAISE EXCEPTION 'ASSERT falta 1 mês'; END IF; END $$;
 
+-- decisão #66: ficha pendente do convidado, 7 dias antes do prazo; o link da proposta com valores não vai para ele
+INSERT INTO auth.users (id, email, aud, role) VALUES ('c4444444-4444-4444-8444-444444444444','convidado.aviso@example.invalid','authenticated','authenticated');
+UPDATE public.notify_templates SET enabled = true, body = body || ' {link_proposta}' WHERE key IN ('falta_sua_ficha','complete_ficha');
+UPDATE public.site_settings SET participant_form_deadline_days = 23 WHERE true;
+INSERT INTO public.trip_invites (proposal_id) VALUES ('c3333333-3333-4333-8333-333333333333') ON CONFLICT DO NOTHING;
+INSERT INTO public.trip_participants (proposal_id, slot, user_id) VALUES ('c3333333-3333-4333-8333-333333333333', 2, 'c4444444-4444-4444-8444-444444444444');
+SELECT public.notify_daily();
+SELECT public.notify_daily();
+DO $$ DECLARE b text; BEGIN
+  IF (SELECT count(*) FROM public.finance_billing_messages WHERE template_key = 'falta_sua_ficha' AND recipient = 'convidado.aviso@example.invalid') <> 1 THEN RAISE EXCEPTION 'ASSERT ficha do convidado'; END IF;
+  SELECT string_agg(body, ' ') INTO b FROM public.finance_billing_messages WHERE recipient = 'convidado.aviso@example.invalid';
+  IF b LIKE '%/proposta/%' OR b NOT LIKE '%/viagem/%' THEN RAISE EXCEPTION 'ASSERT link com valores no e-mail do convidado: %', b; END IF;
+END $$;
+
 -- reservar e marcar só com a chave de serviço
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN PERFORM public.finance_billing_cron_v1('mc_claim', '{}'); RAISE EXCEPTION 'ASSERT mc_claim aberto';

@@ -10,6 +10,8 @@ export interface CardExtras {
   favorites?: number;
   assigned_name?: string;
   next_meeting?: string;
+  /** Fichas que faltam numa viagem em que o prazo já passou (decisão #66). */
+  forms_late?: number;
 }
 
 /** Etiquetas de atendimento que aparecem no card (as outras continuam no filtro). */
@@ -35,6 +37,7 @@ interface KanbanCardProps {
     seller_name?: string | null;
     human_attendance?: boolean | null;
     suggested_dates?: string | null;
+    change_request?: string | null;
     lost_reason?: string | null;
   };
   extras?: CardExtras;
@@ -138,6 +141,12 @@ export default function KanbanCard({ prospect, onClick, onDragStart, feedbackCou
             </div>
           )}
 
+          {extras?.forms_late ? (
+            <p className="text-[10px] font-bold text-destructive mt-1">Prazo das fichas venceu: {extras.forms_late === 1 ? "falta 1" : `faltam ${extras.forms_late}`}</p>
+          ) : null}
+          {prospect.change_request && prospect.tags?.includes("Pediu alteração") && (
+            <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2" title={prospect.change_request}>Pediu: {prospect.change_request}</p>
+          )}
           {prospect.suggested_dates && (
             <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">Datas: {prospect.suggested_dates}</p>
           )}

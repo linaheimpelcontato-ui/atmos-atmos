@@ -36,6 +36,8 @@ const Privacidade = lazy(() => import("./pages/Privacidade"));
 const Termos = lazy(() => import("./pages/Termos"));
 const ProposalPublic = lazy(() => import("./pages/ProposalPublic"));
 const TripInvite = lazy(() => import("./pages/TripInvite"));
+const PublicCollection = lazy(() => import("./pages/PublicCollection"));
+const PublicProfile = lazy(() => import("./pages/PublicProfile"));
 
 // Admin Pages - Lazy Loaded (Heavy bundle)
 const AdminLayout = lazy(() => import("./pages/admin/AdminLayout"));
@@ -153,6 +155,8 @@ const App = () => (
                   
                   {/* Public Proposal (accessible via token) */}
                   <Route path="/proposta/:token" element={<ProposalPublic />} />
+                  <Route path="/c/:slug" element={<PublicCollection />} />
+                  <Route path="/u/:slug" element={<PublicProfile />} />
                   <Route path="/viagem/:code" element={<ProtectedRoute><TripInvite /></ProtectedRoute>} />
 
                   {/* Admin panel */}

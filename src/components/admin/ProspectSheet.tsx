@@ -39,6 +39,7 @@ interface Prospect {
   human_attendance?: boolean | null;
   assigned_at?: string | null;
   suggested_dates?: string | null;
+  change_request?: string | null;
   lost_reason?: string | null;
 }
 

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
+import { exportPdf, listTable } from "./finance/reports";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -203,15 +204,23 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
     finally { setBusy(false); }
   };
 
-  const exportExcel = () => {
+  const exportRows = () => {
     const list = selectedRows.length ? selectedRows : rows;
-    const ws = XLSX.utils.json_to_sheet(list.map(r => ({
+    return list.map(r => ({
       Vencimento: dateBr(r.due_date), Competência: monthBr(r.competence_date), Descrição: r.description, Contraparte: r.counterparty ?? "",
       Projeto: r.project_name ?? "", Conta: r.account_code ? `${r.account_code} ${r.account_name}` : "A verificar",
       Previsto: Number(r.amount), Realizado: Number(r.paid_amount ?? 0), "Em aberto": Number(r.balance ?? 0),
       Diferença: r.difference ? Number(r.difference) : "", Status: statusLabel(r.display_status, tab),
       "Status documental": r.document_status_label ?? "", Documentos: r.documents_count ?? 0, Observação: r.notes ?? "",
-    })));
+    }));
+  };
+  const pdf = async () => {
+    const list = exportRows();
+    await exportPdf(tab === "payable" ? "contas-a-pagar" : "contas-a-receber", [listTable(tab === "payable" ? "Contas a pagar" : "Contas a receber", `${list.length} ${list.length === 1 ? "conta" : "contas"}, com os filtros da tela`, list,
+      ["Vencimento", "Descrição", "Contraparte", "Projeto", "Conta", "Previsto", "Realizado", "Em aberto", "Status", "Status documental"], ["Previsto", "Realizado", "Em aberto"])]);
+  };
+  const exportExcel = () => {
+    const ws = XLSX.utils.json_to_sheet(exportRows());
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, tab === "payable" ? "A pagar" : "A receber");
     XLSX.writeFile(wb, tab === "payable" ? "contas-a-pagar.xlsx" : "contas-a-receber.xlsx");
@@ -312,6 +321,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => confirmValues(selectedRows)}><CheckCheck className="h-3.5 w-3.5 mr-1" /> Conferir valores</Button>
           <Button size="sm" variant="secondary" onClick={() => { setEditForm({ competence: "", account_id: "", notes: "" }); setEditOpen(true); }}><PenLine className="h-3.5 w-3.5 mr-1" /> Editar em lote</Button>
           <Button size="sm" variant="secondary" onClick={exportExcel}><Download className="h-3.5 w-3.5 mr-1" /> Exportar</Button>
+          <Button size="sm" variant="secondary" onClick={() => void pdf().catch(e => fail("Não foi possível gerar o PDF", e))}><Download className="h-3.5 w-3.5 mr-1" /> PDF</Button>
           <Button size="sm" variant="ghost" className="text-white hover:bg-white/10 ml-auto" onClick={() => setSelected(new Set())}>Limpar seleção</Button>
         </div>
       )}
@@ -319,7 +329,7 @@ export default function AdminFinanceContas({ initialTab }: { initialTab: Payable
       <div className="bg-white rounded-[1.5rem] border border-admin-border/60 shadow-sm overflow-x-auto">
         <div className="flex items-center justify-between px-4 pt-3">
           <p className="text-[11px] font-bold text-muted-foreground">{total} conta(s){truncated ? " — mostrando as primeiras; use os filtros" : ""}</p>
-          {selected.size === 0 && <div className="flex items-center gap-2"><SavedFilters screen={`contas-${tab}`} current={filters} onApply={v => setFilters({ ...emptyFilters, ...v })} /><Button size="sm" variant="ghost" onClick={exportExcel} disabled={!rows.length}><Download className="h-3.5 w-3.5 mr-1" /> Exportar Excel</Button></div>}
+          {selected.size === 0 && <div className="flex items-center gap-2"><SavedFilters screen={`contas-${tab}`} current={filters} onApply={v => setFilters({ ...emptyFilters, ...v })} /><Button size="sm" variant="ghost" onClick={exportExcel} disabled={!rows.length}><Download className="h-3.5 w-3.5 mr-1" /> Exportar Excel</Button><Button size="sm" variant="ghost" disabled={!rows.length} onClick={() => void pdf().catch(e => fail("Não foi possível gerar o PDF", e))}><Download className="h-3.5 w-3.5 mr-1" /> PDF</Button></div>}
         </div>
         <Table className="w-full text-sm">
           <TableHeader>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { User, Globe, Save, ArrowLeft, CheckCircle } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { User, Globe, Save, CheckCircle } from "lucide-react";
 import Layout from "@/components/layout/Layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,11 @@ import { useLanguage, type Language } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import MyTrips from "@/components/trips/MyTrips";
 import AfterTrip from "@/components/trips/AfterTrip";
+import ProfileHeader from "@/components/profile/ProfileHeader";
+import ProfilePhotos from "@/components/profile/ProfilePhotos";
+import FavoritesBoard from "@/components/profile/FavoritesBoard";
+import { rpc } from "@/components/profile/collections";
+import { useTripCards } from "@/components/trips/MyTrips";
 
 const languageOptions: { code: Language; label: string; native: string }[] = [
   { code: "pt", label: "Português", native: "PT" },
@@ -18,7 +24,11 @@ const languageOptions: { code: Language; label: string; native: string }[] = [
   { code: "es", label: "Español", native: "ES" },
 ];
 
+const TABS = { viagens: "Minhas viagens", favoritos: "Favoritos", depois: "Depois da viagem", dados: "Meus dados" } as const;
+type TabKey = keyof typeof TABS;
+
 export default function Profile() {
+  const [params, setParams] = useSearchParams();
   const { user, loading } = useAuth();
   const { language, setLanguage, t } = useLanguage();
   const navigate = useNavigate();
@@ -35,6 +45,16 @@ export default function Profile() {
   const [emergencyPhone, setEmergencyPhone] = useState("");
   const [notifyBy, setNotifyBy] = useState<"" | "whatsapp" | "email">("");
   const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(null);
+
+  const { data: cards, isError: cardsError } = useTripCards(!!user);
+  const { data: after } = useQuery<{ trips: unknown[]; passport: { visited_on: string | null }[] } | null>({
+    queryKey: ["my-after-trip"], enabled: !!user, queryFn: () => rpc("my_after_trip"),
+  });
+  const hasAfter = !!after?.trips?.length;
+  // Abas do PDF do Perfil: abre em Minhas viagens quando há proposta ou viagem; senão, em Favoritos.
+  const asked = params.get("aba") as TabKey | null;
+  const tabs = (Object.keys(TABS) as TabKey[]).filter((k) => k !== "depois" || hasAfter);
+  const tab: TabKey | null = asked && tabs.includes(asked) ? asked : cards || cardsError ? (cards?.length ? "viagens" : "favoritos") : null;
 
   // Redirect if not logged in
   useEffect(() => {
@@ -112,30 +132,27 @@ export default function Profile() {
   return (
     <Layout>
       <div className="min-h-screen bg-background">
-        {/* Hero */}
-        <div className="bg-primary text-primary-foreground py-12">
-          <div className="container max-w-2xl">
-            <button
-              onClick={() => navigate(-1)}
-              className="flex items-center gap-2 text-primary-foreground/70 hover:text-primary-foreground transition-colors mb-6 text-sm"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              {t("profile.back")}
-            </button>
-            <div className="flex items-center gap-4">
-              <div className="h-16 w-16 rounded-full bg-primary-foreground/20 flex items-center justify-center text-2xl font-bold">
-                {fullName ? fullName.charAt(0).toUpperCase() : user.email?.charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold">{t("profile.title")}</h1>
-                <p className="text-primary-foreground/70 text-sm">{user.email}</p>
-              </div>
-            </div>
+        <ProfileHeader user={user} fullName={fullName} tripsCount={cards?.filter((c) => c.status === "confirmada" || c.status === "realizada").length ?? 0}
+          visited={after?.passport?.filter((p) => p.visited_on).length ?? 0} onEdit={() => setParams({ aba: "dados" })} />
+        <div className="container max-w-4xl">
+          <div role="tablist" aria-label="Perfil" className="flex gap-6 overflow-x-auto border-b border-border">
+            {tabs.map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams({ aba: k }, { replace: true })}
+                className={`shrink-0 border-b-2 py-4 text-sm font-semibold ${tab === k ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{TABS[k]}</button>
+            ))}
           </div>
         </div>
+        {tab && tab !== "dados" && (
+          <div className="container max-w-4xl py-10" role="tabpanel">
+            {tab === "viagens" && <MyTrips />}
+            {tab === "favoritos" && <FavoritesBoard />}
+            {tab === "depois" && <AfterTrip />}
+          </div>
+        )}
 
         {/* Form */}
-        <div className="container max-w-2xl py-10">
+        {tab === "dados" && <div className="container max-w-2xl py-10" role="tabpanel">
+          <ProfilePhotos userId={user.id} />
           <form onSubmit={handleSave} className="space-y-6">
             {/* Full Name */}
             <div className="space-y-1.5">
@@ -152,6 +169,11 @@ export default function Profile() {
                   autoComplete="name"
                 />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="profile-email">E-mail</Label>
+              <Input id="profile-email" type="email" value={user.email ?? ""} readOnly disabled />
             </div>
 
             {/* Phone */}
@@ -230,12 +252,7 @@ export default function Profile() {
                   if (!e2) setDeletionRequestedAt(now);
                 }}>Pedir a exclusão da minha conta</button>}
           </div>
-        </div>
-        {/* Decisão #38: Minhas viagens e "Quem vai com você" (fichas dos participantes). */}
-        <div className="container max-w-2xl pb-16">
-          <MyTrips />
-          <div className="mt-10"><AfterTrip /></div>
-        </div>
+        </div>}
       </div>
     </Layout>
   );
