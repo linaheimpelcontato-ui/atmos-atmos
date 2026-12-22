@@ -55,10 +55,10 @@ export function roomFigures(room: ProposalRoom, nights: number, paymentType: str
 const countsInTrip = (room: ProposalRoom) => room.available && room.units > 0;
 export const countedRooms = (units: ProposalUnit[]) => units.flatMap(unit => unit.rooms).filter(countsInTrip);
 
-/** Linhas das hospedagens selecionadas que ainda não tiveram o custo validado. */
+/** Linhas das hospedagens selecionadas que ainda não tiveram o custo validado. `direct` = o cliente paga ao hotel: não é custo da ATMOS. */
 export function pendingRooms(accommodations: ProposalAccommodation[]) {
   return accommodations.filter(a => a.is_selected).flatMap(a => a.unit_configs.flatMap(unit => unit.rooms.filter(r => countsInTrip(r) && !roomValidated(r))
-    .map(room => ({ name: [a.product_name, unit.unit_label].filter(Boolean).join(" · "), type: room.type, cost: roomFigures(room, a.num_nights, a.payment_type).cost }))));
+    .map(room => ({ direct: a.payment_type === "hospedagem", name: [a.product_name, unit.unit_label].filter(Boolean).join(" · "), type: room.type, cost: roomFigures(room, a.num_nights, a.payment_type).cost }))));
 }
 
 /** O que vai para o servidor: sem a data da validação (é ele que grava) e com o pedido de validar ou desmarcar. */
