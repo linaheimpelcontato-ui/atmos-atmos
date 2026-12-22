@@ -1226,8 +1226,9 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
   - **Defeitos achados e corrigidos (mais 3):**
     24. tirar um favorito (ou limpar a lista) não apagava do banco: a consulta era montada e nunca enviada, e o favorito voltava ao recarregar. Varredura no site: nenhum outro caso;
     25. ao arrastar o card para fora de "Perdido", o motivo só sumia depois de recarregar;
-    26. chave recusada ou ManyChat fora do ar aparecia como "Contato não achado"; agora fica "Falhou", com o motivo. **Precisa republicar a `finance-api`.**
+    26. chave recusada ou ManyChat fora do ar aparecia como "Contato não achado"; agora fica "Falhou", com o motivo. **`finance-api` republicada em 22/12** (site aceito, sem login recusado).
   - **Correção de registro:** a chave `MANYCHAT_API_KEY` **está** configurada em produção (as decisões #60, #61 e #63 a davam como ausente). As 17 linhas da fila, todas dos testes, terminaram em "Contato não achado"; nenhuma etiqueta, campo ou mensagem foi enviada. Se a chave é válida só se sabe com a versão nova da função.
   - **Efeito do teste num cadastro real:** o favorito de teste, feito na conta logada, pôs a etiqueta "Wishlist iniciada" no cadastro da Lina e uma linha na fila do ManyChat. A limpeza desfaz só isso.
-  - **Limpeza:** `scripts/prod-e2e-preview.sql` rodado pelo Gustavo: 18 registros, todos do teste. Falta rodar `scripts/prod-e2e-cleanup.sql`.
+  - **Limpeza:** `scripts/prod-e2e-preview.sql` rodado pelo Gustavo: 18 registros, todos do teste. `scripts/prod-e2e-cleanup.sql` rodado em seguida e **conferido no painel:** 41 clientes, pedidos só até ATM-0006, Descobrir vazio, B2B com "Melhor aos 50" em Proposta enviada e 22 em Mapeado, financeiro zerado (projetos, contas, documentos, pendências), fila do ManyChat vazia e etiqueta do cadastro da Lina retirada. O SQL não apaga arquivos: ficaram 4 no Storage, todos do teste (extrato, pacote de novembro, nota e comprovante), para apagar pelo painel do Supabase.
+  - **No ar (PR linaheimpelcontato-ui/atmos-atmos#31):** favorito tirado some do banco e não volta ao recarregar; reimportar o Excel exportado responde "Nada mudou" (375 linhas lidas).
   - **Testes:** Vitest 109 arquivos / 770 testes (novo `WishlistContext.test.tsx`, que falha sem a correção), SQL 34/34, Deno 47/47, `tsc` limpo, build OK.
