@@ -1,3 +1,4 @@
+import { proposalLockMessage } from "@/lib/proposalLock";
 import { whatsappNumber } from "@/lib/whatsapp";
 import { isSoldProposal } from "@/lib/proposalStatus";
 import { isProposalExpired } from "@/lib/dateRules";
@@ -332,6 +333,7 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
       qc.invalidateQueries({ queryKey: ["admin-proposals", segment] });
       toast({ title: "Proposta removida" });
     },
+    onError: (e: Error) => toast({ title: "A proposta não foi removida", description: proposalLockMessage(e.message), variant: "destructive" }),
   });
 
   const filtered = useMemo(() => {
@@ -347,10 +349,17 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
 
   const handleBulkDelete = async () => {
     const ids = [...selection.selectedIds];
-    for (const id of ids) await supabase.from("proposals").delete().eq("id", id);
+    const refused: string[] = [];
+    for (const id of ids) {
+      const { error } = await supabase.from("proposals").delete().eq("id", id);
+      if (error) refused.push(proposalLockMessage(error.message));
+    }
     selection.clear();
     qc.invalidateQueries({ queryKey: ["admin-proposals", segment] });
-    toast({ title: `${ids.length} proposta(s) removida(s)` });
+    toast({
+      title: `${ids.length - refused.length} proposta(s) removida(s)`,
+      ...(refused.length ? { description: `${refused.length} não removida(s): ${[...new Set(refused)].join(" ")}`, variant: "destructive" as const } : {}),
+    });
   };
 
   const handleBulkExport = () => {
@@ -437,7 +446,7 @@ export default function AdminProposals({ segment }: { segment: "b2c" | "b2b" }) 
     if (ids.length === 0) return;
     const { error } = await supabase.from("proposals").update({ [field]: value }).in("id", ids);
     if (error) {
-      toast({ title: "Erro ao atualizar propostas", description: error.message, variant: "destructive" });
+      toast({ title: "Erro ao atualizar propostas", description: proposalLockMessage(error.message), variant: "destructive" });
       return;
     }
     selection.clear();

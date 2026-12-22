@@ -82,3 +82,11 @@ describe("canShowPriceBreakdown", () => {
     expect(canShowPriceBreakdown(proposal, true)).toBe(true);
   });
 });
+
+describe("convidado da viagem (decisão #66)", () => {
+  it("marca o convidado e não inventa valores", () => {
+    const p = parsePublicProposal({ id: "1", guest: true, values_hidden: true, total: null, net_per_person: null, payment_terms: null })!;
+    expect([p.guest, p.values_hidden, p.net_per_person, p.payment_terms]).toEqual([true, true, null, null]);
+    expect(parsePublicProposal({ id: "1" })!.guest).toBe(false);
+  });
+});

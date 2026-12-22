@@ -13,8 +13,10 @@ INSERT INTO public.bank_accounts(id,name) SELECT bank_id,'Synthetic bank' FROM f
 INSERT INTO public.chart_of_accounts(id,code,name,type) SELECT account_id,'TEST.1','Synthetic account','income' FROM finance_fixture;
 INSERT INTO public.proposals(id,prospect_id,title,status,contract_status,total,subtotal,num_people,num_days,atmos_service)
 SELECT proposal_id,prospect_id,'Synthetic transfer proposal','approved','signed',2500,2500,1,1,'{"price_per_person_day":0,"internal_costs":[]}' FROM finance_fixture;
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste: a trava da decisão #66 não vale aqui
 INSERT INTO public.proposal_day_items(proposal_id,day_number,item_index,category,item_name,value,quantity,cost_price,commission_percent,supplier_id)
 SELECT proposal_id,1,0,'Transfer','Synthetic transfer',2500,1,2000,0,supplier_id FROM finance_fixture;
+SELECT set_config('atmos.system_write','off',true);
 GRANT SELECT,UPDATE ON finance_fixture TO authenticated;
 SELECT set_config('request.jwt.claim.sub',(SELECT admin_id::text FROM finance_fixture),true);
 SELECT set_config('request.jwt.claims',(SELECT jsonb_build_object('sub',admin_id,'role','authenticated')::text FROM finance_fixture),true);

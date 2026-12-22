@@ -85,6 +85,10 @@ export type PublicProposal = {
   summary_basis: "items" | "gross";
   /** Null (never a fabricated 0) when there's no valid paying headcount -- render as unavailable, not free. */
   net_per_person: number | null;
+  /** Aberta pelo código do convite (decisão #66): convidado da viagem, sem aprovar, assinar nem pedir ajustes. */
+  guest?: boolean;
+  /** Convidado sem permissão do organizador: o servidor não manda nenhum valor. */
+  values_hidden?: boolean;
 };
 
 /**
@@ -135,6 +139,8 @@ export function parsePublicProposal(raw: unknown): PublicProposal | null {
     // defensive) from an explicit null ("no valid paying headcount" -- must
     // stay null, not collapse into a fabricated free price).
     net_per_person: r.net_per_person === undefined ? 0 : r.net_per_person,
+    guest: r.guest === true,
+    values_hidden: r.values_hidden === true,
   };
 }
 

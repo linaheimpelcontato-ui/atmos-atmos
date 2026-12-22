@@ -43,7 +43,9 @@ DO $$ BEGIN IF (SELECT count(*) FROM public.finance_billing_messages WHERE templ
   THEN RAISE EXCEPTION 'ASSERT contrato assinado'; END IF; END $$;
 
 -- rotina diária: falta 1 mês no dia certo; repetir não duplica
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste: a trava da decisão #66 não vale aqui
 UPDATE public.proposals SET start_date = current_date + 30, end_date = current_date + 33 WHERE id = 'c3333333-3333-4333-8333-333333333333';
+SELECT set_config('atmos.system_write','off',true);
 SELECT public.notify_daily();
 SELECT public.notify_daily();
 DO $$ BEGIN IF (SELECT count(*) FROM public.finance_billing_messages WHERE template_key = 'falta_1_mes') <> 1 THEN RAISE EXCEPTION 'ASSERT falta 1 mês'; END IF; END $$;

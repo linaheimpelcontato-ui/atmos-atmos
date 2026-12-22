@@ -4,11 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ProposalFormDialog from "./ProposalFormDialog";
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), toast: vi.fn(), command: vi.fn(), tables: {} as Record<string, unknown[]> }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), toast: vi.fn(), command: vi.fn(), update: vi.fn(), tables: {} as Record<string, unknown[]> }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   from: (table: string) => {
     const result = { data: mocks.tables[table] ?? [], error: null };
-    const query = {
+    const query: any = {
+      single: () => Promise.resolve({ data: (mocks.tables[table] ?? [])[0] ?? null, error: null }),
+      update: (values: unknown) => { mocks.update(table, values); return query; },
       select: () => query, eq: () => query, order: () => query, maybeSingle: () => Promise.resolve({ data: null, error: null }),
       then: (resolve: (value: typeof result) => unknown) => Promise.resolve(result).then(resolve),
     };
@@ -253,5 +255,28 @@ describe("proposal editor scrolling and exit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Salvar Proposta" }));
     await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining("Alguém salvou esta proposta") })));
     expect(titleInput()).toHaveValue("Conflito");
+  });
+});
+
+describe("proposta com contrato assinado (decisão #66)", () => {
+  function open(contract: string | null) {
+    mocks.tables = { proposals: [{ id: "p1", title: "Viagem", status: "approved", contract_status: contract, payment_status: null, prospect_id: null, num_people: 2, num_days: 1, discount_percent: 0, discount_fixed: 0, tax_percent: 11, total: 100, finance_version: 3, atmos_service: { price_per_person_day: 50, internal_costs: [] } }] };
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ProposalFormDialog open segment="b2c" proposalId="p1" onOpenChange={vi.fn()} />
+    </QueryClientProvider>);
+  }
+  it("mostra o aviso, desliga o conteúdo e não manda a proposta de novo ao salvar", async () => {
+    open("signed");
+    expect(await screen.findByRole("note")).toHaveTextContent("Contrato assinado: o conteúdo desta proposta não muda mais.");
+    expect(titleInput()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar andamento" }));
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Proposta atualizada" })));
+    expect(mocks.command).not.toHaveBeenCalled();
+  });
+  it("sem contrato assinado continua editável", async () => {
+    open("sent");
+    await waitFor(() => expect(titleInput()).toHaveValue("Viagem"));
+    expect(titleInput()).toBeEnabled();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });

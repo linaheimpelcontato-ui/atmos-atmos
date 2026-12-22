@@ -14,9 +14,11 @@ INSERT INTO public.proposal_day_items(proposal_id,day_number,category,item_name,
 INSERT INTO public.proposals(id,title,status,contract_status,code,total) VALUES
 ('c1000000-0000-0000-0000-000000000003','PRIVATE CLIENT C','negotiating','signed','GUIDE-TEST-C',100),
 ('c1000000-0000-0000-0000-000000000004','PRIVATE CLIENT D','negotiating',NULL,'GUIDE-TEST-D',100);
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste: a trava da decisão #66 não vale aqui
 INSERT INTO public.proposal_day_items(proposal_id,day_number,category,item_name,value,catalog_item_id) VALUES
 ('c1000000-0000-0000-0000-000000000003',1,'Guia ATMOS','Guide B',500,'b1000000-0000-0000-0000-000000000002'),
 ('c1000000-0000-0000-0000-000000000004',1,'Guia ATMOS','Guide B',500,'b1000000-0000-0000-0000-000000000002');
+SELECT set_config('atmos.system_write','off',true);
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','a1000000-0000-0000-0000-000000000001',true);
 DO $$ DECLARE v jsonb; BEGIN

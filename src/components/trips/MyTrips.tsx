@@ -9,7 +9,7 @@ import TripPayments from "./TripPayments";
 type Slot = { slot: number; status: string; name: string | null; filled_by_organizer: boolean };
 type Trip = {
   proposal_id: string; title: string; start_date: string | null; end_date: string | null; slots: number;
-  is_organizer: boolean; invite_code: string | null; share_link: string | null; my_slot: number | null; my_status: string | null; group: Slot[] | null;
+  show_values?: boolean | null; is_organizer: boolean; invite_code: string | null; share_link: string | null; my_slot: number | null; my_status: string | null; group: Slot[] | null;
 };
 
 export const SLOT_STATUS: Record<string, { label: string; tone: string }> = {
@@ -39,6 +39,12 @@ export default function MyTrips() {
   const [editing, setEditing] = useState<{ proposalId: string; slot: number; byOrganizer: boolean } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  const [valuesError, setValuesError] = useState<string | null>(null);
+  const setValues = async (proposalId: string, show: boolean) => {
+    const { error } = await (supabase as any).rpc("trip_invite_set_values", { p_proposal: proposalId, p_show: show });
+    setValuesError(error ? proposalId : null);
+    qc.invalidateQueries({ queryKey: ["my-trips"] });
+  };
   // A ficha abre no fim do cartão, depois das vagas: leva a tela até ela.
   useEffect(() => { if (editing) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [editing]);
 
@@ -67,7 +73,7 @@ export default function MyTrips() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              {trip.share_link && <Button asChild size="sm" variant="outline"><a href={`/proposta/${trip.share_link}`} target="_blank" rel="noopener noreferrer">Ver proposta</a></Button>}
+              {trip.share_link && <Button asChild size="sm" variant="outline"><a href={`/proposta/${trip.share_link}`} target="_blank" rel="noopener noreferrer">{trip.is_organizer ? "Ver proposta" : "Ver o roteiro"}</a></Button>}
               {trip.my_slot && (
                 <Button size="sm" onClick={() => setEditing({ proposalId: trip.proposal_id, slot: trip.my_slot!, byOrganizer: false })}>
                   {trip.my_status === "completa" ? "Ver minha ficha" : "Preencher minha ficha"}
@@ -88,6 +94,13 @@ export default function MyTrips() {
                     </div>
                   )}
                 </div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={trip.show_values === true} onChange={(e) => setValues(trip.proposal_id, e.target.checked)} />
+                  <span>Mostrar os valores da viagem aos convidados
+                    <span className="block text-xs text-muted-foreground">{trip.show_values ? "Quem entra pelo convite vê a proposta com os valores." : "Quem entra pelo convite vê o roteiro sem nenhum valor. Para convidar, use o link do convite, não o da proposta."}</span>
+                  </span>
+                </label>
+                {valuesError === trip.proposal_id && <p role="alert" className="text-sm text-destructive">Não foi possível salvar. Tente de novo.</p>}
                 <ul className="divide-y divide-border rounded-xl border border-border">
                   {trip.group.map(s => {
                     const st = SLOT_STATUS[s.status] ?? SLOT_STATUS.livre;

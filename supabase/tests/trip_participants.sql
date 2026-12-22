@@ -34,4 +34,35 @@ DO $$ BEGIN PERFORM public.trip_join(current_setting('test.code')); RAISE EXCEPT
 DO $$ DECLARE n int; BEGIN SELECT count(*) INTO n FROM public.trip_participants; IF n > 0 THEN RAISE EXCEPTION 'ASSERT leitura direta'; END IF; END $$;
 RESET ROLE;
 DO $$ BEGIN IF (SELECT string_agg(public.trip_slot_status(t), ',' ORDER BY slot) FROM public.trip_participants t WHERE proposal_id='44444444-4444-4444-8444-444444444444') <> 'aguardando,completa,completa' THEN RAISE EXCEPTION 'ASSERT status das vagas'; END IF; END $$;
+
+-- Decisão #66: convidado abre pelo código do convite, sem nenhum valor, até o organizador ligar.
+SELECT set_config('atmos.system_write','on',true);
+UPDATE public.proposals SET published_at = now(), slug = 'viagem-teste-convidado', total = 7777, subtotal = 7777, discount_fixed = 11, notes = 'Total 7777', show_price_breakdown = true,
+  calculation_version = 'atmos-2026-09-v1', contract_url = 'https://contrato.example.invalid/7777',
+  atmos_service = '{"price_per_person_day":7777,"description":"Serviço"}', payment_terms = '{"installments":[{"label":"Sinal","percent":30,"due_rule":"on_booking"}]}'
+ WHERE id = '44444444-4444-4444-8444-444444444444';
+INSERT INTO public.proposal_day_items (proposal_id, day_number, item_index, category, item_name, value, value_text, quantity) VALUES ('44444444-4444-4444-8444-444444444444',1,0,'Experiências','Passeio',7777,'R$ 7777',1);
+SELECT set_config('atmos.system_write','off',true);
+SELECT set_config('request.jwt.claims','{"role":"anon"}',true), set_config('request.jwt.claim.sub','',true);
+SET LOCAL ROLE anon;
+DO $$ DECLARE r jsonb := public.get_public_proposal(current_setting('test.code')); x jsonb := public.get_public_proposal_extras(current_setting('test.code')); BEGIN
+  IF r IS NULL OR NOT (r->>'guest')::boolean OR NOT (r->>'values_hidden')::boolean OR r->'proposal_day_items'->0->>'item_name' <> 'Passeio' THEN RAISE EXCEPTION 'ASSERT convidado abre o roteiro: %', r; END IF;
+  IF (r || x)::text LIKE '%7777%' OR r->>'total' IS NOT NULL OR r->>'share_token' IS NOT NULL OR jsonb_typeof(r->'payment_terms') <> 'null' OR jsonb_array_length(x->'installment_methods') <> 0 THEN RAISE EXCEPTION 'ASSERT valor chegou ao convidado: % %', r, x; END IF;
+  IF (public.get_public_proposal('viagem-teste-convidado')->>'total')::numeric <> 7777 THEN RAISE EXCEPTION 'ASSERT página do cliente'; END IF;
+  IF public.trip_invite_info(current_setting('test.code'))::text LIKE '%viagem-teste-convidado%' THEN RAISE EXCEPTION 'ASSERT convite entrega o endereço da proposta'; END IF;
+END $$;
+DO $$ BEGIN PERFORM public.public_proposal_base('x'); RAISE EXCEPTION 'ASSERT função interna aberta'; EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"22222222-2222-4222-8222-222222222222","email":"conv@example.invalid","role":"authenticated"}',true), set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
+DO $$ BEGIN IF public.my_trips()->0->>'share_link' <> current_setting('test.code') THEN RAISE EXCEPTION 'ASSERT link do convidado'; END IF; END $$;
+DO $$ BEGIN PERFORM public.trip_invite_set_values('44444444-4444-4444-8444-444444444444', true); RAISE EXCEPTION 'ASSERT convidado ligou os valores'; EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
+SELECT set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","email":"org@example.invalid","role":"authenticated"}',true), set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+DO $$ DECLARE r jsonb; BEGIN
+  IF public.my_trips()->0->>'share_link' <> 'viagem-teste-convidado' THEN RAISE EXCEPTION 'ASSERT link do organizador'; END IF;
+  PERFORM public.trip_invite_set_values('44444444-4444-4444-8444-444444444444', true);
+  r := public.get_public_proposal(current_setting('test.code'));
+  IF (r->>'values_hidden')::boolean OR (r->>'total')::numeric <> 7777 OR r->>'contract_url' IS NOT NULL OR (r->'proposal_day_items'->0->>'value')::numeric <> 7777 THEN RAISE EXCEPTION 'ASSERT valores ligados: %', r; END IF;
+END $$;
+RESET ROLE;
 ROLLBACK;

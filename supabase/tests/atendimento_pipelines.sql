@@ -41,13 +41,19 @@ UPDATE public.proposals SET contract_status = 'signed' WHERE id = 'a3333333-3333
 DO $$ BEGIN IF pg_temp.stage_of('cliente.pipe@example.invalid') <> 'b2c_contrato' THEN RAISE EXCEPTION 'ASSERT contrato: %', pg_temp.stage_of('cliente.pipe@example.invalid'); END IF; END $$;
 
 -- 6) datas mandam: 30 dias antes → Pré-viagem; no início → Em viagem; depois do fim → Pós-viagem
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste: a trava da decisão #66 não vale aqui
 UPDATE public.proposals SET start_date = current_date + 10, end_date = current_date + 12 WHERE id = 'a3333333-3333-4333-8333-333333333333';
+SELECT set_config('atmos.system_write','off',true);
 SELECT public.pipeline_daily();
 DO $$ BEGIN IF pg_temp.stage_of('cliente.pipe@example.invalid') <> 'b2c_pre_viagem' THEN RAISE EXCEPTION 'ASSERT pré-viagem'; END IF; END $$;
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste: a trava da decisão #66 não vale aqui
 UPDATE public.proposals SET start_date = current_date - 1, end_date = current_date + 1 WHERE id = 'a3333333-3333-4333-8333-333333333333';
+SELECT set_config('atmos.system_write','off',true);
 SELECT public.pipeline_daily();
 DO $$ BEGIN IF pg_temp.stage_of('cliente.pipe@example.invalid') <> 'b2c_em_viagem' THEN RAISE EXCEPTION 'ASSERT em viagem'; END IF; END $$;
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste: a trava da decisão #66 não vale aqui
 UPDATE public.proposals SET start_date = current_date - 3, end_date = current_date - 1 WHERE id = 'a3333333-3333-4333-8333-333333333333';
+SELECT set_config('atmos.system_write','off',true);
 SELECT public.pipeline_daily();
 DO $$ BEGIN IF pg_temp.stage_of('cliente.pipe@example.invalid') <> 'b2c_pos_viagem' THEN RAISE EXCEPTION 'ASSERT pós-viagem'; END IF; END $$;
 
