@@ -352,11 +352,11 @@ export function ProjectResultsReport() {
 
   const tables = (): ExportTable[] => [{
     title: "Resultado por projeto", subtitle: "Previsto × realizado (margem de contribuição = receita − DAS rateado − custos)",
-    head: ["Projeto", "Situação", "Receita prev.", "Receita real.", "Custos prev.", "Custos real.", "Margem prev.", "Margem real.", "Margem % real.", "Lucro real."],
+    head: ["Projeto", "Situação", "Receita prev.", "Receita real.", "Custos prev.", "Custos real.", "Margem prev.", "Margem real.", "Margem % real.", "Lucro real."], textColumns: [1],
     rows: shown.filter(p => results[p.id]).map(p => { const r = results[p.id]; return [p.name, PSTATUS[p.status] ?? p.status, num(r.planned.revenue), num(r.realized.revenue),
       num(r.planned.costs), num(r.realized.costs), num(r.planned.contribution), num(r.realized.contribution), pct(r.realized.margin_percent), num(r.realized.profit)]; }),
   }, {
-    title: "Consolidado por conta", head: ["Tipo", "Conta", "Previsto", "Realizado", "Diferença"],
+    title: "Consolidado por conta", head: ["Tipo", "Conta", "Previsto", "Realizado", "Diferença"], textColumns: [1],
     rows: byAccount.map(a => [KIND[a.kind] ?? a.kind, a.label, num(a.planned), num(a.realized), num(a.realized - a.planned)]),
   }];
 

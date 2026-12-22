@@ -12,7 +12,7 @@ export default function TripPayments({ proposalId, tripTitle = "" }: { proposalI
   const downloadReceipt = async (i: Inst) => {
     const { exportPdf } = await import("@/pages/admin/finance/reports");
     await exportPdf(`recibo-atmos-${i.receipts!.at(-1)!.date}`, [{
-      title: "Recibo", subtitle: tripTitle ? `Viagem: ${tripTitle}` : undefined, head: ["Parcela", "Recebido em", "Forma", "Valor"],
+      title: "Recibo", subtitle: tripTitle ? `Viagem: ${tripTitle}` : undefined, head: ["Parcela", "Recebido em", "Forma", "Valor"], textColumns: [1, 2],
       rows: i.receipts!.map(r => [i.description, new Date(`${r.date}T12:00:00`).toLocaleDateString("pt-BR"), r.method || "-", brl(Number(r.amount))]),
     }]);
   };

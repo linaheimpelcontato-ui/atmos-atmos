@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { installmentAmounts } from "@/lib/proposalCalcs";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -54,7 +55,7 @@ export function contractVars(p: ContractInput, c: ContractorData | null): Record
     total: brl(p.total),
     por_pagante: brl(p.perPayer),
     parcelas: p.installments.length
-      ? p.installments.map((i) => `- ${i.label || "Parcela"}: ${i.percent}% (${brl((p.total * i.percent) / 100)})`).join("\n")
+      ? p.installments.map((i, n) => `- ${i.label || "Parcela"}: ${i.percent}% (${brl(installmentAmounts(p.total, p.installments.map((x) => x.percent))[n])})`).join("\n")
       : "Conforme combinado.",
     validade: p.validUntil ? `Válida até ${br(p.validUntil)}` : "Sem data",
   };
