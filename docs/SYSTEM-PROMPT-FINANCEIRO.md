@@ -1222,7 +1222,7 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
     - prévia do contrato sem datas escreve "de a definir a a definir" (texto do modelo provisório);
     - o coração dos cards não tem nome para leitor de tela.
 - **22/12/2026 — Verificação geral, reconferência em produção (decisão #65).** PR linaheimpelcontato-ui/atmos-atmos#30 mesclado; `supabase db push` aplicou as 5 migrations `20261219110000`–`20261219150000` sem erro.
-  - **Conferido no ar:** viagem cancelada fora do calendário e proposta "Viagem cancelada"; card cancelado em "Perdido" com o motivo, e motivo limpo ao sair; quadro B2B sem etapa duplicada; modelo de mensagem do Descobrir preenchido; preços com vírgula; exportar e reimportar o Excel de produtos não acusa nenhuma mudança; favorito de quem está logado gravado no banco.
+  - **Conferido no ar:** viagem cancelada fora do calendário e proposta "Viagem cancelada"; card cancelado em "Perdido" com o motivo, e motivo limpo ao sair; quadro B2B sem etapa duplicada; modelo de mensagem do Descobrir preenchido; preços com vírgula; exportar e reimportar o Excel de produtos (o aviso passou a dizer "Nada mudou" e quantas linhas foram lidas); favorito de quem está logado gravado no banco.
   - **Defeitos achados e corrigidos (mais 3):**
     24. tirar um favorito (ou limpar a lista) não apagava do banco: a consulta era montada e nunca enviada, e o favorito voltava ao recarregar. Varredura no site: nenhum outro caso;
     25. ao arrastar o card para fora de "Perdido", o motivo só sumia depois de recarregar;
