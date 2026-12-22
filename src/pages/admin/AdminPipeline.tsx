@@ -167,7 +167,7 @@ export default function AdminPipeline({ segment }: AdminPipelineProps) {
     }
 
     // Optimistic update
-    setProspects(prev => prev.map(p => p.id === prospectId ? { ...p, stage_id: newStageId } : p));
+    setProspects(prev => prev.map(p => p.id === prospectId ? { ...p, stage_id: newStageId, lost_reason: null } : p));
 
     const { error } = await db.from("prospects").update({ stage_id: newStageId }).eq("id", prospectId);
     if (error) {

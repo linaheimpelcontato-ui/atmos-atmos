@@ -23,7 +23,8 @@ insert into e2e_ids select 'b2b_form', id from public.imersao_leads where email 
 insert into e2e_ids select 'recurring', id from public.finance_recurring_costs where description like 'TESTE E2E%' and created_at >= (select ts from e2e_since);
 insert into e2e_ids select 'discover', id from public.discover_prospects where name like 'TESTE E2E%' and created_at >= (select ts from e2e_since);
 insert into e2e_ids select 'filter', id from public.finance_saved_filters where name like 'TESTE%' and created_at >= (select ts from e2e_since);
-insert into e2e_ids select 'package', id from public.finance_accounting_packages where created_at >= (select ts from e2e_since);
+insert into e2e_ids select 'package', id from public.finance_accounting_packages
+ where month = '2026-11-01' and created_at >= (select ts from e2e_since) and created_at < '2026-12-19 23:59:59-03';
 insert into e2e_ids select 'bank', id from public.bank_accounts where name = 'TESTE E2E';
 
 -- Trava: o número de cadastros tem de ser o do teste; senão, nada é apagado.
@@ -183,6 +184,18 @@ begin
   delete from public.imersao_leads where id in (select id from e2e_ids where kind='b2b_form');
   delete from public.proposals where id in (select id from e2e_ids where kind='proposal');
   delete from public.prospects where id in (select id from e2e_ids where kind='prospect');
+
+  -- Favorito de teste de 22/12 (13:28:45) na conta logada: pôs a etiqueta "Wishlist iniciada" num cadastro real e uma linha
+  -- na fila do ManyChat (não enviada). Desfaz só isso; o cadastro fica.
+  for r in select o.id, o.prospect_id, u.id user_id from public.manychat_outbox o
+             join public.prospects p on p.id = o.prospect_id left join auth.users u on lower(u.email) = lower(btrim(p.email))
+            where o.name = 'B2C_WISHLIST_INICIADA' and o.status <> 'sent'
+              and o.created_at between '2026-12-22 13:28:40-03' and '2026-12-22 13:28:50-03' loop
+    update public.prospects set tags = array_remove(tags, 'Wishlist iniciada') where id = r.prospect_id;
+    delete from public.wishlist_items where user_id = r.user_id and item_name = 'Água Fria'
+       and created_at between '2026-12-22 13:28:40-03' and '2026-12-22 13:28:50-03';
+    delete from public.manychat_outbox where id = r.id;
+  end loop;
 
   -- Conferência: nenhum id do teste em nenhuma tabela
   for r in select c.oid::regclass::text tbl from pg_class c join pg_namespace s on s.oid = c.relnamespace

@@ -222,6 +222,11 @@ export async function manychatDispatch(
           const phone = "+" + it.phone.replace(/\D/g, "");
           const found = await call(`/subscriber/findBySystemField?phone=${encodeURIComponent(phone)}`, { method: "GET" });
           contact = found.ok && found.out?.data?.id ? String(found.out.data.id) : null;
+          // Chave recusada, limite de chamadas ou ManyChat fora do ar não é "contato não achado": fica como falha, com o motivo.
+          if (!found.ok && (found.status === 401 || found.status === 403 || found.status === 429 || found.status >= 500)) {
+            results.push({ id: it.id, status: "failed", error: found.status === 401 || found.status === 403 ? "ManyChat recusou a chave da API." : `ManyChat respondeu ${found.status}` });
+            continue;
+          }
         }
         if (!contact) { results.push({ id: it.id, status: "skipped", error: "Contato não encontrado no ManyChat." }); continue; }
         const subscriber_id = /^\d+$/.test(contact) ? Number(contact) : contact;

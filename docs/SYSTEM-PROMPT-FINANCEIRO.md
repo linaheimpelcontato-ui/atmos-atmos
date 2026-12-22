@@ -1221,3 +1221,13 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
     - o cabeçalho do painel mostra "Administrador" para todos os perfis;
     - prévia do contrato sem datas escreve "de a definir a a definir" (texto do modelo provisório);
     - o coração dos cards não tem nome para leitor de tela.
+- **22/12/2026 — Verificação geral, reconferência em produção (decisão #65).** PR linaheimpelcontato-ui/atmos-atmos#30 mesclado; `supabase db push` aplicou as 5 migrations `20261219110000`–`20261219150000` sem erro.
+  - **Conferido no ar:** viagem cancelada fora do calendário e proposta "Viagem cancelada"; card cancelado em "Perdido" com o motivo, e motivo limpo ao sair; quadro B2B sem etapa duplicada; modelo de mensagem do Descobrir preenchido; preços com vírgula; exportar e reimportar o Excel de produtos não acusa nenhuma mudança; favorito de quem está logado gravado no banco.
+  - **Defeitos achados e corrigidos (mais 3):**
+    24. tirar um favorito (ou limpar a lista) não apagava do banco: a consulta era montada e nunca enviada, e o favorito voltava ao recarregar. Varredura no site: nenhum outro caso;
+    25. ao arrastar o card para fora de "Perdido", o motivo só sumia depois de recarregar;
+    26. chave recusada ou ManyChat fora do ar aparecia como "Contato não achado"; agora fica "Falhou", com o motivo. **Precisa republicar a `finance-api`.**
+  - **Correção de registro:** a chave `MANYCHAT_API_KEY` **está** configurada em produção (as decisões #60, #61 e #63 a davam como ausente). As 17 linhas da fila, todas dos testes, terminaram em "Contato não achado"; nenhuma etiqueta, campo ou mensagem foi enviada. Se a chave é válida só se sabe com a versão nova da função.
+  - **Efeito do teste num cadastro real:** o favorito de teste, feito na conta logada, pôs a etiqueta "Wishlist iniciada" no cadastro da Lina e uma linha na fila do ManyChat. A limpeza desfaz só isso.
+  - **Limpeza:** `scripts/prod-e2e-preview.sql` rodado pelo Gustavo: 18 registros, todos do teste. Falta rodar `scripts/prod-e2e-cleanup.sql`.
+  - **Testes:** Vitest 109 arquivos / 770 testes (novo `WishlistContext.test.tsx`, que falha sem a correção), SQL 34/34, Deno 47/47, `tsc` limpo, build OK.
