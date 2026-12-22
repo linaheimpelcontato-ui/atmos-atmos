@@ -66,11 +66,11 @@ export default function Footer() {
 
             <div className="flex items-center"> {/* Row 3: Follow-up Email */}
               <a
-                href="mailto:contato@atmoschapada.com"
+                href="mailto:atmosexperiencias@gmail.com"
                 className="flex items-center gap-3 text-lg font-sans font-light hover:opacity-100 transition-opacity whitespace-nowrap"
               >
                 <Mail className="h-4 w-4 opacity-50 flex-shrink-0" />
-                contato@atmoschapada.com
+                atmosexperiencias@gmail.com
               </a>
             </div>
           </div>
