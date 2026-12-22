@@ -110,6 +110,38 @@ DO $$ DECLARE r jsonb; BEGIN
 END $$;
 DO $$ BEGIN IF has_function_privilege('authenticated', 'public.manychat_inbound(jsonb)', 'EXECUTE') OR has_function_privilege('anon', 'public.pipeline_move(uuid,text,text,boolean)', 'EXECUTE') OR has_function_privilege('authenticated', 'public.manychat_enqueue(uuid,text,text,text,text)', 'EXECUTE') THEN RAISE EXCEPTION 'ASSERT função interna aberta'; END IF; END $$;
 
+-- 13) decisão #66: nomes do ManyChat, alteração com texto, TIPO_B2B, login de empresa sem card duplicado
+DO $$ DECLARE r jsonb; n int; BEGIN
+  IF (SELECT array_agg(m.name || '=' || coalesce(m.value, '')) FROM public.manychat_outbox m JOIN public.prospects p ON p.id = m.prospect_id
+       WHERE p.email = 'cliente.pipe@example.invalid' AND m.name = 'roteiro_escolhido') IS DISTINCT FROM ARRAY['roteiro_escolhido=Roteiro Jurássico'] THEN RAISE EXCEPTION 'ASSERT roteiro_escolhido'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.manychat_outbox m JOIN public.prospects p ON p.id = m.prospect_id WHERE p.email = 'cliente.pipe@example.invalid' AND m.name = 'pedido_numero' AND m.value LIKE 'ATM-%') THEN RAISE EXCEPTION 'ASSERT pedido_numero'; END IF;
+  IF (SELECT change_request FROM public.prospects WHERE email = 'cliente.pipe@example.invalid') IS NULL THEN RAISE EXCEPTION 'ASSERT texto da alteração (página da proposta)'; END IF;
+  r := public.manychat_inbound('{"name":"Zero Pipe","phone":"61988880003","tags":["B2C_AGUARDAND0_ATENDIMENTO"]}');
+  IF r->>'stage' <> 'b2c_aguardando' THEN RAISE EXCEPTION 'ASSERT aguardando com zero: %', r; END IF;
+  r := public.manychat_inbound('{"name":"Zero Pipe","phone":"61988880003","tags":["B2C_PEDIU_ALTERACAO"],"alteracao_pedido":"Trocar o dia 2","roteiro_escolhido":"3D Clássico"}');
+  IF r->>'stage' <> 'b2c_ajustes' OR (SELECT change_request FROM public.prospects WHERE id = (r->>'id')::uuid) <> 'Trocar o dia 2'
+     OR NOT (SELECT tags @> ARRAY['Pediu alteração','Roteiro pronto: 3D Clássico'] FROM public.prospects WHERE id = (r->>'id')::uuid) THEN RAISE EXCEPTION 'ASSERT alteração: %', r; END IF;
+  r := public.manychat_inbound('{"name":"Tipo Pipe","phone":"61988880004","email":"tipo.pipe@example.invalid","tags":["TIPO_B2B"]}');
+  IF r->>'stage' <> 'b2b_lead' THEN RAISE EXCEPTION 'ASSERT TIPO_B2B: %', r; END IF;
+END $$;
+INSERT INTO auth.users (id, email, aud, role) VALUES ('a4444444-4444-4444-8444-444444444444','tipo.pipe@example.invalid','authenticated','authenticated'),
+ ('a5555555-5555-4555-8555-555555555555','equipe.pipe@example.invalid','authenticated','authenticated');
+INSERT INTO public.user_roles (user_id, role) VALUES ('a5555555-5555-4555-8555-555555555555','admin');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"a4444444-4444-4444-8444-444444444444","email":"tipo.pipe@example.invalid","role":"authenticated"}',true), set_config('request.jwt.claim.sub','a4444444-4444-4444-8444-444444444444',true);
+DO $$ BEGIN IF NOT coalesce((public.pipeline_site_login()->>'b2b')::boolean, false) THEN RAISE EXCEPTION 'ASSERT login de empresa'; END IF; END $$;
+SELECT set_config('request.jwt.claims','{"sub":"a5555555-5555-4555-8555-555555555555","email":"equipe.pipe@example.invalid","role":"authenticated"}',true), set_config('request.jwt.claim.sub','a5555555-5555-4555-8555-555555555555',true);
+SELECT public.pipeline_assume(id), public.pipeline_schedule_meeting(id, '2027-01-10 15:30-03', 'https://meet.example.invalid/x') FROM public.prospects WHERE email = 'tipo.pipe@example.invalid';
+RESET ROLE;
+DO $$ DECLARE got text[]; BEGIN
+  IF EXISTS (SELECT 1 FROM public.prospects WHERE segment = 'b2c' AND email = 'tipo.pipe@example.invalid') THEN RAISE EXCEPTION 'ASSERT card B2C duplicado'; END IF;
+  SELECT array_agg(m.action || ':' || m.name || coalesce('=' || m.value, '') ORDER BY m.name) INTO got FROM public.manychat_outbox m JOIN public.prospects p ON p.id = m.prospect_id WHERE p.email = 'tipo.pipe@example.invalid';
+  IF NOT got @> ARRAY['add_tag:B2B_LOGIN_FEITO','remove_tag:B2B_AGUARDAND0_ATENDIMENTO','set_field:b2b_reuniao_data=10/01/2027','set_field:b2b_reuniao_hora=15:30','set_field:b2b_reuniao_link=https://meet.example.invalid/x'] THEN RAISE EXCEPTION 'ASSERT fila B2B: %', got; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.manychat_outbox m JOIN public.prospects p ON p.id = m.prospect_id WHERE p.email = 'login.pipe@example.invalid' AND m.name = 'B2C_LOGIN_FEITO') AND
+     (SELECT coalesce(phone, manychat_contact_id) FROM public.prospects WHERE email = 'login.pipe@example.invalid') IS NOT NULL THEN RAISE EXCEPTION 'ASSERT login de card novo'; END IF;
+END $$;
+SELECT set_config('request.jwt.claims','{"sub":"a2222222-2222-4222-8222-222222222222","email":"login.pipe@example.invalid","role":"authenticated"}',true), set_config('request.jwt.claim.sub','a2222222-2222-4222-8222-222222222222',true);
+
 -- 11) funções de equipe recusam quem não é admin
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN PERFORM public.pipeline_assume((SELECT id FROM public.prospects WHERE email = 'login.pipe@example.invalid')); RAISE EXCEPTION 'ASSERT assumir sem permissão';

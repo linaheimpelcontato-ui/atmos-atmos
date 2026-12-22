@@ -1832,7 +1832,7 @@ export default function ProposalPublic() {
                               />
                             ) : (
                               item.description && (
-                                <div className="mt-2 pl-4 py-2 pr-2 text-base italic border-l-2 border-[#c4a97d]" style={{ color: "#5c4a32" }}>
+                                <div className="mt-2 pl-4 py-2 pr-2 text-base italic whitespace-pre-line border-l-2 border-[#c4a97d]" style={{ color: "#5c4a32" }}>
                                   {item.description}
                                 </div>
                               )

@@ -13,7 +13,7 @@ import {
   productTypeLabels, regionLabels, type Product, slugify
 } from "./shared";
 import { ProductMediaTab } from "./ProductMediaTab";
-import { applyProductStatus, CATALOG_STATUS_LABELS, productStatus, type CatalogStatus } from "./catalogRules";
+import { applyProductStatus, CATALOG_STATUS_LABELS, productStatus, sharedTransportError, type CatalogStatus } from "./catalogRules";
 import { ProductVariationsTab } from "./ProductVariationsTab";
 import RoomModalitiesEditor, { normalizeRoomConfigs, type RoomConfig } from "./RoomModalitiesEditor";
 import { toast } from "sonner";
@@ -182,6 +182,8 @@ export function ProductDialog({
       toast.error("Para marcar \"Tem variações? = Não\", inative ou apague antes as opções ativas na aba Variações.");
       return;
     }
+    const transportError = sharedTransportError({ name: formName, category: formType === "service" ? formCategory : null, variables: formVars }, formVariations as any[]);
+    if (transportError) { toast.error(transportError); return; }
     const varsObj: Record<string, unknown> = {};
     const fields = [
       ...getDialogFields(formType, formCategory),

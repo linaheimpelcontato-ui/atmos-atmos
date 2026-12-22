@@ -20,6 +20,8 @@ export interface AttendanceProspect {
   human_attendance?: boolean | null;
   assigned_at?: string | null;
   suggested_dates?: string | null;
+  change_request?: string | null;
+  tags?: string[] | null;
   lost_reason?: string | null;
 }
 
@@ -120,6 +122,9 @@ export default function AttendancePanel({ prospect, assignedName, onChanged }: {
         </div>
       </div>
 
+      {prospect.change_request && prospect.tags?.includes("Pediu alteração") && (
+        <p className="text-xs whitespace-pre-line"><span className="font-semibold">Alteração pedida:</span> {prospect.change_request}</p>
+      )}
       {prospect.lost_reason && <p className="text-xs text-destructive">Motivo da perda: {prospect.lost_reason}</p>}
 
       {lostOpen && (

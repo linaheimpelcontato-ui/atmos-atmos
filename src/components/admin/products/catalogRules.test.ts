@@ -1,8 +1,30 @@
+import { composeAudiovisual, parseAudiovisual } from "@/lib/audiovisualLine";
 import { describe, expect, it } from "vitest";
 import {
   applyProductStatus, applyVariationStatus, differingFields, hasNoSupplier, inheritableFields, inheritedValues,
-  productStatus, publicVariations, showsVariations, variationStatus,
-} from "./catalogRules";
+  productStatus, publicVariations, showsVariations, variationStatus, belowMinGroup, sharedTransportError } from "./catalogRules";
+
+describe("regras que bloqueiam (decisão #66)", () => {
+  it("transporte compartilhado só no carro do aeroporto", () => {
+    const t = (name: string, veiculoPadrao: string, modalidade = "compartilhado") => sharedTransportError({ name, category: "transfer", variables: { modalidade, veiculoPadrao } });
+    expect(t("Transfer Aeroporto Carro", "carro_comum")).toBeNull();
+    expect(t("Transfer Aeroporto em Van", "van_comum")).toMatch(/carro no aeroporto/);
+    expect(t("Transfer Atrativos", "carro_comum")).toMatch(/carro no aeroporto/);
+    expect(t("Transfer Atrativos", "van_comum", "privativo")).toBeNull();
+    expect(sharedTransportError({ name: "Van", category: "transfer", variables: { modalidade: "privativo", veiculoPadrao: "van_comum" } }, [{ name: "Rota X", modalidade: "compartilhado" }])).toMatch(/Rota X/);
+  });
+  it("opção com pedido mínimo: 8 pessoas bloqueia, 12 libera, sem mínimo sempre vale", () => {
+    expect(belowMinGroup({ minGroup: 11 }, 8)).toBe(true);
+    expect(belowMinGroup({ minGroup: 11 }, 12)).toBe(false);
+    expect(belowMinGroup({}, 1)).toBe(false);
+  });
+  it("audiovisual: entregáveis e local vão e voltam do texto da linha", () => {
+    const text = composeAudiovisual({ deliverables: "20 fotos", place: "Água Fria", notes: "Sair às 8h" });
+    expect(text).toBe("Entregáveis: 20 fotos\nLocal: Água Fria\nSair às 8h");
+    expect(parseAudiovisual(text)).toEqual({ deliverables: "20 fotos", place: "Água Fria", notes: "Sair às 8h" });
+    expect(parseAudiovisual("texto antigo")).toEqual({ deliverables: "", place: "", notes: "texto antigo" });
+  });
+});
 
 describe("regras de cadastro, parte B (decisão #51)", () => {
   it("status do produto: ativo, inativo e a verificar (regra 25)", () => {

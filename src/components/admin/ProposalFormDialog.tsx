@@ -1,3 +1,4 @@
+import { composeAudiovisual, parseAudiovisual } from "@/lib/audiovisualLine";
 import { proposalLockMessage } from "@/lib/proposalLock";
 import { whatsappNumber } from "@/lib/whatsapp";
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
@@ -47,7 +48,7 @@ import { ptBR } from "date-fns/locale";
 import ProposalAccommodationsSection, { calcAccommodationTotals, getAccommodationVariants, type ProposalAccommodation, type ProposalRoom } from "@/components/admin/proposals/ProposalAccommodationsSection";
 import { normalizeRoomConfigs } from "@/components/admin/products/RoomModalitiesEditor";
 import { pricingTypeLabels } from "@/components/admin/products/shared";
-import { productStatus, variationStatus } from "@/components/admin/products/catalogRules";
+import { belowMinGroup, productStatus, variationStatus } from "@/components/admin/products/catalogRules";
 import ClientFavorites, { proposalRefs } from "@/components/admin/ClientFavorites";
 import SignatureReviewDialog from "@/components/admin/finance/SignatureReviewDialog";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -137,7 +138,8 @@ function SearchableCatalogCombobox({ value, onSelect, options, placeholder, clas
   );
 }
 
-function VariationSelect({ productId, value, onSelect, catalogItems, className }: {
+function VariationSelect({ productId, value, onSelect, catalogItems, className, numPeople }: {
+  numPeople: number;
   productId: string;
   value: string | null;
   onSelect: (vId: string) => void;
@@ -155,12 +157,25 @@ function VariationSelect({ productId, value, onSelect, catalogItems, className }
       </SelectTrigger>
       <SelectContent>
         {variations.map(v => (
-          <SelectItem key={v.id} value={v.id} className="text-xs">
-            {v.name} — {formatBRL(Number(v.unit_price))}
+          <SelectItem key={v.id} value={v.id} className="text-xs" disabled={belowMinGroup(v, numPeople)}>
+            {v.name} — {formatBRL(Number(v.unit_price))}{belowMinGroup(v, numPeople) ? ` · só para ${v.minGroup}+ pessoas` : ""}
           </SelectItem>
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/** Audiovisual: entregáveis e local definidos em cada proposta (decisão #66). */
+function AudiovisualFields({ value, onCommit }: { value: string | null | undefined; onCommit: (v: string) => void }) {
+  const d = parseAudiovisual(value);
+  const set = (patch: Partial<typeof d>) => onCommit(composeAudiovisual({ ...d, ...patch }));
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-1">
+      <TextCell className="h-7 text-[11px]" aria-label="Entregáveis" placeholder="Entregáveis (ex.: 20 fotos, vídeo de 1 min)" value={d.deliverables} onCommit={(v) => set({ deliverables: v })} />
+      <TextCell className="h-7 text-[11px]" aria-label="Local da execução" placeholder="Local da execução" value={d.place} onCommit={(v) => set({ place: v })} />
+      <TextCell className="h-7 text-[11px] text-muted-foreground" placeholder="Horários, observações..." value={d.notes} onCommit={(v) => set({ notes: v })} />
+    </div>
   );
 }
 
@@ -1289,6 +1304,7 @@ export default function ProposalFormDialog({
     });
   };
 
+  const isAudiovisual = (cell: { catalog_item_id: string | null }) => !!cell.catalog_item_id && catalogItems.find((c: any) => c.id === cell.catalog_item_id)?.category === "drone";
   const selectVariation = (dayNum: number, cat: string, itemIdx: number, vId: string) => {
     const current = grid.find(c => c.day_number === dayNum && c.category === cat && c.item_index === itemIdx);
     if (!current?.catalog_item_id) return;
@@ -1381,7 +1397,11 @@ export default function ProposalFormDialog({
         ...(general ? { account_id: defaultAccountFor(item) } : {}),
       };
       if (variations.length > 0) {
-        const v = variations[0];
+        const v = variations.find(x => !belowMinGroup(x, numPeople));
+        if (!v) {
+          toast({ title: "Ação bloqueada", description: `${item.name} só é vendido para grupos a partir de ${Math.min(...variations.map(x => Number(x.minGroup)))} pessoas.`, variant: "destructive" });
+          return;
+        }
         const cleanName = v.name.split(" - R$")[0];
         updateCell(dayNum, cat, itemIdx, {
           catalog_item_id: catalogId,
@@ -1705,7 +1725,7 @@ export default function ProposalFormDialog({
     return c.variation_id && product ? ((product.variables?.variations || []) as any[]).find(v => v.id === c.variation_id) ?? null : null;
   };
   const priceOnRequestLines = filledLines.filter(c => lineProduct(c)?.variables?.priceOnRequest === "sim" && !(c.value > 0));
-  const minGroupLines = filledLines.filter(c => { const min = Number(lineVariation(c)?.minGroup) || 0; return min > 0 && numPeople < min; });
+  const minGroupLines = filledLines.filter(c => belowMinGroup(lineVariation(c), numPeople));
   // Regra 25 (decisão #51): item que usa produto ou opção com o cadastro "A verificar".
   const toVerifyLines = filledLines.filter(c => {
     const product = lineProduct(c);
@@ -1734,6 +1754,9 @@ export default function ProposalFormDialog({
       }
       if (proposalId && identityLoadedFor !== proposalId) throw new Error("Os itens da proposta ainda não carregaram. Recarregue antes de salvar.");
       if (pricing.error) throw new Error(pricing.error);
+      if (minGroupLines.length > 0) {
+        throw new Error(`Troque ou tire antes de salvar: ${minGroupLines.map(c => `${itemPlace(c)}, ${lineVariation(c)?.name} (a partir de ${lineVariation(c)?.minGroup} pessoas)`).join("; ")}.`);
+      }
       splitGroupTotal(nfBase, numPeople, numCourtesies);
       // Generate slug from title
       const slugify = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -2238,6 +2261,7 @@ export default function ProposalFormDialog({
 
                                 {cell.catalog_item_id && (catalogItems.find(c => c.id === cell.catalog_item_id)?.variables?.variations || []).length > 0 ? (
                                   <VariationSelect
+                                    numPeople={numPeople}
                                     productId={cell.catalog_item_id}
                                     value={cell.variation_id}
                                     onSelect={(vId) => selectVariation(dayNum, cat, cell.item_index, vId)}
@@ -2348,12 +2372,12 @@ export default function ProposalFormDialog({
                                   </Button>
                                 </div>
                               </div>
-                              <TextCell
+                              {isAudiovisual(cell) ? <AudiovisualFields value={cell.description} onCommit={(v) => updateCell(dayNum, cat, cell.item_index, { description: v })} /> : <TextCell
                                 className="h-6 text-[11px] text-muted-foreground pl-10"
                                 placeholder="Horários, observações..."
                                 value={cell.description || ""}
                                 onCommit={(v) => updateCell(dayNum, cat, cell.item_index, { description: v })}
-                              />
+                              />}
                             </div>
                           </SortableItem>
                           );
@@ -2471,7 +2495,7 @@ export default function ProposalFormDialog({
                       : selectCatalogItem(GENERAL_DAY, cell.category, cell.item_index, v)}
                   />
                   {cell.catalog_item_id && (product?.variables?.variations || []).length > 0 ? (
-                    <VariationSelect productId={cell.catalog_item_id} value={cell.variation_id}
+                    <VariationSelect numPeople={numPeople} productId={cell.catalog_item_id} value={cell.variation_id}
                       onSelect={(vId) => selectVariation(GENERAL_DAY, cell.category, cell.item_index, vId)} catalogItems={catalogItems} />
                   ) : (
                     <TextCell className="h-8 text-xs" placeholder="Nome do item" value={cell.item_name} onCommit={(v) => upd({ item_name: v })} />
@@ -2524,7 +2548,8 @@ export default function ProposalFormDialog({
                     {costSuppliers.map((sup) => <SelectItem key={sup.id} value={sup.id}>{sup.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <TextCell className="h-7 text-[11px] text-muted-foreground" placeholder="Observações" value={cell.description || ""} onCommit={(v) => upd({ description: v })} />
+                {isAudiovisual(cell) ? <AudiovisualFields value={cell.description} onCommit={(v) => upd({ description: v })} />
+                  : <TextCell className="h-7 text-[11px] text-muted-foreground" placeholder="Observações" value={cell.description || ""} onCommit={(v) => upd({ description: v })} />}
               </div>
             </div>
           );
