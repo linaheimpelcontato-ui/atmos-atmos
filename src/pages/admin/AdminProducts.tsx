@@ -173,7 +173,13 @@ export default function AdminProducts() {
       const sheets = await readCatalogWorkbook(file);
       const plan = planCatalogImport(products, await fetchAllSuppliers(), sheets);
       if (!plan.creates.length && !plan.updates.length) {
-        toast({ title: "Nada para importar", description: plan.warnings[0] || "Não encontramos produtos ou opções no arquivo.", variant: "default" });
+        // Diz se o arquivo foi lido e está igual ao cadastro, ou se não tinha nada para ler.
+        const read = Object.values(sheets).reduce((n, rows) => n + rows.length, 0);
+        toast({
+          title: read && !plan.warnings.length ? "Nada mudou" : "Nada para importar",
+          description: plan.warnings[0] || (read ? `Lemos ${read} linha${read === 1 ? "" : "s"} e o arquivo está igual ao cadastro.` : "Não encontramos produtos ou opções no arquivo."),
+          variant: "default",
+        });
         return;
       }
       setImportPlan(plan);

@@ -194,11 +194,13 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setItems((prev) => prev.filter((i) => i.id !== id));
     
     if (user) {
-      supabase
+      // A consulta do supabase-js só é enviada com then/await.
+      void supabase
         .from("wishlist_items")
         .delete()
         .eq("user_id", user.id)
-        .eq("item_id", id);
+        .eq("item_id", id)
+        .then(({ error }) => { if (error) console.error("Supabase sync error:", error); });
     }
   }, [user, items]);
 
@@ -211,7 +213,8 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setItems([]);
     localStorage.removeItem("atmos_wishlist");
     if (user) {
-      supabase.from("wishlist_items").delete().eq("user_id", user.id);
+      void supabase.from("wishlist_items").delete().eq("user_id", user.id)
+        .then(({ error }) => { if (error) console.error("Supabase sync error:", error); });
     }
   }, [user]);
 

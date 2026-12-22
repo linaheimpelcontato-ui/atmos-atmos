@@ -111,7 +111,7 @@ Deno.test("rotas do registro e da configuração da cobrança", async () => {
 });
 
 Deno.test("ManyChat: sem chave fica simulado; com chave procura pelo telefone e põe a etiqueta", async () => {
-  const run = async (manychatApiKey?: string) => {
+  const run = async (manychatApiKey?: string, lookup?: () => Response) => {
     const calls: string[] = [];
     let marked: Record<string, unknown>[] = [];
     let claims = 0;
@@ -122,6 +122,7 @@ Deno.test("ManyChat: sem chave fica simulado; com chave procura pelo telefone e 
         if (u.startsWith("https://api.manychat.com/fb/")) {
           calls.push(`${init?.method} ${u.replace("https://api.manychat.com/fb", "")} ${init?.body ?? ""}`);
           assert((init?.headers as Record<string, string>).Authorization === "Bearer mc_fixture");
+          if (u.includes("findBySystemField") && lookup) return lookup();
           if (u.includes("findBySystemField")) return Response.json({ status: "success", data: { id: 123 } });
           return Response.json({ status: "success" });
         }
@@ -148,4 +149,9 @@ Deno.test("ManyChat: sem chave fica simulado; com chave procura pelo telefone e 
   assert(on.calls[1] === 'POST /subscriber/addTagByName {"subscriber_id":123,"tag_name":"B2C_LOGIN_FEITO"}', on.calls[1]);
   assert(on.calls[2] === 'POST /subscriber/setCustomFieldByName {"subscriber_id":77,"field_name":"link_proposta","field_value":"https://a/p"}', on.calls[2]);
   assert(on.marked[0].contact_id === "123", JSON.stringify(on.marked));
+  // Chave recusada é falha (com o motivo), não "contato não achado"; busca sem resultado continua "não achado".
+  const refused = await run("mc_fixture", () => Response.json({ status: "error" }, { status: 401 }));
+  assert(refused.marked[0].status === "failed" && String(refused.marked[0].error).includes("chave"), JSON.stringify(refused.marked));
+  const missing = await run("mc_fixture", () => Response.json({ status: "success", data: [] }));
+  assert(missing.marked[0].status === "skipped", JSON.stringify(missing.marked));
 });
