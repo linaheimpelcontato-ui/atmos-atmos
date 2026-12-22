@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
+import { exportPdf, listTable } from "./finance/reports";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -127,13 +128,17 @@ export default function AdminFinancePendencias() {
     finally { setBusy(false); }
   };
 
-  const exportExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(rows.map(p => ({
+  const exportRows = () => rows.map(p => ({
       Prioridade: priorityLabel(p.priority), Competência: monthBr(p.competence_date), Item: p.item, Valor: p.amount ? Number(p.amount) : "",
       Tipo: pendencyKindLabel(p.kind), "Próxima ação": p.next_action ?? "", "Responsável / validação": responsibleLabel(p.responsible),
       Situação: situationLabel(p.situation), Projeto: p.project_name ?? "", Lançamento: p.transaction_description ?? "",
       Origem: p.automatic ? "Automática" : "Manual", Observações: p.notes ?? "",
-    })));
+    }));
+  const pdf = async () => {
+    await exportPdf(tab === "abertas" ? "pendencias" : "arquivo-pendencias", [listTable(tab === "abertas" ? "Pendências" : "Arquivo de pendências", `${rows.length} ${rows.length === 1 ? 'pendência' : 'pendências'}, com os filtros da tela`, exportRows(), ["Prioridade", "Competência", "Item", "Valor", "Tipo", "Próxima ação", "Responsável / validação", "Situação", "Projeto"], ["Valor"])]);
+  };
+  const exportExcel = () => {
+    const ws = XLSX.utils.json_to_sheet(exportRows());
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, tab === "abertas" ? "Pendências" : "Arquivo-Pendências");
     XLSX.writeFile(wb, tab === "abertas" ? "pendencias.xlsx" : "arquivo-pendencias.xlsx");
@@ -155,6 +160,7 @@ export default function AdminFinancePendencias() {
         <div className="flex gap-2">
           <SavedFilters screen="pendencias" current={filters} onApply={v => setFilters({ ...emptyFilters, ...v })} />
           <Button variant="outline" onClick={exportExcel} disabled={!rows.length}><Download className="h-4 w-4 mr-1" /> Exportar Excel</Button>
+          <Button variant="outline" onClick={() => void pdf().catch(e => toast({ title: "Não foi possível gerar o PDF", description: e instanceof Error ? e.message : undefined, variant: "destructive" }))} disabled={!rows.length}><Download className="h-4 w-4 mr-1" /> PDF</Button>
           <Button onClick={openNew}><Plus className="h-4 w-4 mr-1" /> Nova pendência</Button>
         </div>
       </div>

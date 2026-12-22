@@ -27,7 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import ProposalFeedbackDialog from "@/components/proposal/ProposalFeedbackDialog";
 import ContractorDialog from "@/components/proposal/ContractorDialog";
 import GalleryLightbox from "@/components/proposal/GalleryLightbox";
-import { IncludedSection, PaymentTimeline, applyPhotoPrefs, nightsLabel, paymentMethodLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard, type PhotoPref } from "@/components/proposal/ProposalVisualBlocks";
+import { IncludedSection, PaymentTimeline, applyPhotoPrefs, dayHighlights, lightDay, nightsLabel, paymentMethodLabel, proposalDayTitle, visibleIncludedCards, type IncludedCard, type PhotoPref } from "@/components/proposal/ProposalVisualBlocks";
 import { PhotoPrefsStrip } from "@/components/proposal/PhotoPrefsStrip";
 import StayUnits, { type StayLine } from "@/components/proposal/StayUnits";
 import { parseMapCoords } from "@/lib/mapCoords";
@@ -323,7 +323,7 @@ export default function ProposalPublic() {
   const [dayObservations, setDayObservations] = useState<Record<number, string>>({});
   const [dayDescriptions, setDayDescriptions] = useState<Record<number, string>>({});
   // Decisão #36: itinerário editável por dia e textos padrão da proposta.
-  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; texts: Record<string, string>; included?: IncludedCard[]; photos?: Record<string, PhotoPref>; installment_methods?: { name: string | null; card_installments: string | null }[]; segment?: string | null; contract_signed?: boolean; stay?: StayLine[] } | null>(null);
+  const [extras, setExtras] = useState<{ itinerary: { day_number: number; time: string | null; text: string }[]; edited_days: number[]; days?: { day_number: number; title: string | null; highlights: string[] | null }[]; texts: Record<string, string>; included?: IncludedCard[]; photos?: Record<string, PhotoPref>; installment_methods?: { name: string | null; card_installments: string | null }[]; segment?: string | null; contract_signed?: boolean; stay?: StayLine[] } | null>(null);
   const [savingPhotos, setSavingPhotos] = useState<string | null>(null);
   // Decisão #46: dias abertos no "Dia a dia" (lista que abre e fecha). null = ainda não mexeu: abre o primeiro.
   const [openDays, setOpenDays] = useState<Set<number> | null>(null);
@@ -1005,6 +1005,7 @@ export default function ProposalPublic() {
       .filter(i => (i.item_name || "").trim() && i.category !== "Guia ATMOS" && !seen.has(i.item_name!.trim()) && seen.add(i.item_name!.trim()))
       .map(i => ({ day_number: dayNum, time: null as string | null, text: i.item_name!.trim() }));
   };
+  const approveLabel = lang === "en" ? "Approve proposal and sign contract" : lang === "es" ? "Aprobar propuesta y firmar contrato" : "Aprovar proposta e assinar contrato";
   const currency = lang === "en" ? "USD" : "BRL";
   const fmt = (v: number) => v.toLocaleString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR", { style: "currency", currency });
   const atmos = proposal.atmos_service;
@@ -1119,6 +1120,12 @@ export default function ProposalPublic() {
     if (error) toast({ title: "Não foi possível gravar as fotos", description: error.message, variant: "destructive" });
   };
   const photoPref = (scope: string) => extras?.photos?.[scope] ?? null;
+  // Decisão #66: capa, título do dia e "Neste dia" escolhidos para esta proposta.
+  const chosenCover = photoPref("cover")?.order?.[0];
+  // Capa escolhida que não carrega mais (foto tirada do catálogo) volta para a automática.
+  const coverUrl = chosenCover && !brokenGalleries.has(`cover:${chosenCover}`) ? chosenCover : undefined;
+  const ownDay = (d: number) => extras?.days?.find(x => x.day_number === d);
+  const ownTitle = (d: number, label: string | null | undefined) => ownDay(d)?.title?.trim() || label;
 
   const getDayGallery = (dayNum: number, showHidden = false): string[] =>
     applyPhotoPrefs(getDayGalleryRaw(dayNum), photoPref(`day:${dayNum}`), showHidden);
@@ -1230,8 +1237,8 @@ export default function ProposalPublic() {
       { k: lang === "pt" ? "Veículo" : lang === "es" ? "Vehículo" : "Vehicle", v: vehicle(w.vehicleType) },
     ] : [];
     const date = proposal?.start_date ? (() => { const x = new Date(proposal.start_date + "T12:00:00"); x.setDate(x.getDate() + d - 1); return x.toLocaleDateString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR", { day: "2-digit", month: "short" }); })() : null;
-    const highlights = [...new Set(dayItems.filter(i => i.item_name && !/(guia|monitor|servi[cç]o atmos)/i.test(i.category)).map(i => i.item_name as string))].slice(0, 5);
-    return { num: d, label: proposalDayTitle(dayItems.find(i => i.day_label)?.day_label, dayItems, `${t.day} ${d}`), date, img: getDayGallery(d)[0] || null, stats, highlights, points };
+    const highlights = dayHighlights(ownDay(d)?.highlights, dayItems);
+    return { num: d, label: proposalDayTitle(ownTitle(d, dayItems.find(i => i.day_label)?.day_label), dayItems, `${t.day} ${d}`), date, img: getDayGallery(d)[0] || null, stats, highlights, points };
   });
   const showMap = mapDays.some(d => d.points.length > 0);
 
@@ -1264,15 +1271,12 @@ export default function ProposalPublic() {
               <button
                 onClick={askContractor}
                 disabled={approving}
+                aria-label={approveLabel}
                 className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest transition-all hover:scale-105 shadow-lg"
                 style={{ background: "#16a34a", color: "#fff", boxShadow: "0 4px 20px rgba(22,163,74,0.3)" }}
               >
                 <Check className="w-4 h-4" />
-                <span className="hidden sm:inline">
-                  {approving
-                    ? "..."
-                    : lang === "en" ? "Approve Proposal" : lang === "es" ? "Aprobar Propuesta" : "Aprovar Proposta"}
-                </span>
+                <span className="hidden sm:inline">{approving ? "..." : approveLabel}</span>
               </button>
             )}
             {!contractSigned && ["sent", "negotiating"].includes(proposal.status) && proposalExpired && (
@@ -1453,13 +1457,30 @@ export default function ProposalPublic() {
       {/* ══════════════════════ 1. ABERTURA (decisão #46) ══════════════════════ */}
       <section className="proposal-public-hero relative flex flex-col justify-end overflow-hidden bg-[#2E1F1A]" data-testid="opening">
         <img
-          key={heroImageUrl}
-          src={heroImageUrl}
+          key={coverUrl || heroImageUrl}
+          src={coverUrl ? optimizedUrl(coverUrl, IMAGE_PRESETS.large) : heroImageUrl}
           alt="Hero"
+          onError={() => { if (coverUrl) markBroken(`cover:${coverUrl}`); }}
           className="absolute inset-0 w-full h-full object-cover"
           style={{ filter: "saturate(0.75)" }}
           fetchPriority="high"
         />
+        {editMode && isAdmin && (() => {
+          const options = [...new Set(days.flatMap(d => getDayGalleryRaw(d)))].slice(0, 60);
+          return options.length > 0 ? (
+            <div className="absolute left-[5vw] right-[5vw] top-40 z-20 rounded-xl bg-black/60 p-3 text-white" data-testid="cover-picker">
+              <p className="mb-2 text-xs">Foto de capa desta proposta{savingPhotos === "cover" ? " · gravando…" : ""}</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                <button type="button" aria-pressed={!coverUrl} onClick={() => savePhotoPrefs("cover", { order: [], hidden: [] })} className={`h-16 w-24 shrink-0 rounded border text-xs ${coverUrl ? "border-white/40" : "border-white bg-white/20"}`}>Automática</button>
+                {options.map((u, i) => (
+                  <button key={u} type="button" aria-label={`Usar a foto ${i + 1} como capa da proposta`} aria-pressed={coverUrl === u} onClick={() => savePhotoPrefs("cover", { order: [u], hidden: [] })} className={`h-16 w-24 shrink-0 overflow-hidden rounded border-2 ${coverUrl === u ? "border-white" : "border-transparent"}`}>
+                    <img src={u} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.parentElement!.style.display = "none"; }} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null;
+        })()}
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(46,31,26,0.35) 0%, rgba(46,31,26,0) 28%, rgba(46,31,26,0.55) 70%, #2E1F1A 100%)" }} />
         <div className="absolute top-24 left-[5vw] right-[5vw] flex justify-between items-center gap-5 flex-wrap text-[13px] text-[#F3EFE8] z-10">
           <nav className="hidden prop:flex gap-6 opacity-90">
@@ -1482,7 +1503,7 @@ export default function ProposalPublic() {
               </div>
             )}
             <div className="flex gap-5 flex-wrap text-[13px] opacity-90">
-              <span>{nightsLabel(Math.max(0, (proposal.num_days || 1) - 1), lang)} | {proposal.num_days} {t.days}</span>
+              <span>{nightsLabel(Math.max(0, (proposal.num_days || 1) - 1), lang)} | {proposal.num_days} {proposal.num_days === 1 ? (lang === "en" ? "day" : lang === "es" ? "día" : "dia") : t.days}</span>
               <span>{proposal.num_people} {t.people.toLowerCase()}</span>
               {accommodations[0] && <span>{lang === "pt" ? "Base" : "Base"}: {accommodations[0].name}</span>}
               {proposal.prospects?.name && <span>{proposal.prospects.name}</span>}
@@ -1518,7 +1539,7 @@ export default function ProposalPublic() {
           return (
             <div className="flex gap-6 items-start flex-wrap justify-center">
               {tops.map(({ d, w }, i) => {
-                const label = proposalDayTitle(items.find(it => it.day_number === d && it.day_label)?.day_label, items.filter(it => it.day_number === d), `${t.day} ${d}`);
+                const label = proposalDayTitle(ownTitle(d, items.find(it => it.day_number === d && it.day_label)?.day_label), items.filter(it => it.day_number === d), `${t.day} ${d}`);
                 const img = getDayGallery(d)[0];
                 return (
                   <button key={d} type="button" data-testid="curation-day"
@@ -1572,7 +1593,7 @@ export default function ProposalPublic() {
         const dayItemsSorted = items
           .filter(i => i.day_number === dayNum)
           .sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
-        const dayLabel = proposalDayTitle(dayItemsSorted[0]?.day_label, dayItemsSorted, `${t.day} ${dayNum}`);
+        const dayLabel = proposalDayTitle(ownTitle(dayNum, dayItemsSorted[0]?.day_label), dayItemsSorted, `${t.day} ${dayNum}`);
         const gallery = getDayGallery(dayNum);
         const isEven = dayIdx % 2 === 0;
         const wInfo = getDayWaterfallInfo(dayNum);
@@ -1587,11 +1608,15 @@ export default function ProposalPublic() {
           return v || "";
         };
         const LEVEL_COLORS: Record<string, [string, string]> = { muito_facil: ["#E2E6D3", "#4F5D3A"], facil: ["#E2E6D3", "#4F5D3A"], moderado: ["#F1E2C6", "#8A5A1C"], moderado_dificil: ["#EED6D2", "#7A2E2E"], dificil: ["#EED6D2", "#7A2E2E"] };
+        const light = lightDay(dayItemsSorted);
         const facts: { k: string; v: string; bg?: string; fg?: string }[] = wInfo ? [
           ...(wInfo.difficulty && DIFFICULTY_CONFIG[wInfo.difficulty] ? [{ k: lang === "pt" ? "Nível" : lang === "es" ? "Nivel" : "Level", v: DIFFICULTY_CONFIG[wInfo.difficulty][lang] || wInfo.difficulty, bg: LEVEL_COLORS[wInfo.difficulty]?.[0], fg: LEVEL_COLORS[wInfo.difficulty]?.[1] }] : []),
           ...(wInfo.distanceKm ? [{ k: lang === "pt" ? "Trilha" : lang === "es" ? "Sendero" : "Trail", v: `${wInfo.distanceKm} km` }] : []),
           ...(wInfo.distanceCarKm ? [{ k: lang === "pt" ? "Estrada" : lang === "es" ? "Ruta" : "Road", v: `${wInfo.distanceCarKm} km` }] : []),
           { k: lang === "pt" ? "Veículo" : lang === "es" ? "Vehículo" : "Vehicle", v: vehicleLabel(wInfo.vehicleType) },
+        ] : light ? [
+          { k: lang === "pt" ? "Ritmo" : lang === "es" ? "Ritmo" : "Pace", v: lang === "pt" ? "Dia leve" : lang === "es" ? "Día ligero" : "Light day", bg: "#E2E6D3", fg: "#4F5D3A" },
+          ...(light.route ? [{ k: lang === "pt" ? "Trecho" : lang === "es" ? "Trayecto" : "Route", v: light.route }] : []),
         ] : [];
 
         return (
@@ -1694,7 +1719,7 @@ export default function ProposalPublic() {
                         <div className="flex flex-wrap gap-1 justify-start">
                           {wInfo.difficulty && DIFFICULTY_CONFIG[wInfo.difficulty] && (
                             <span className="inline-flex items-center gap-2 px-4 py-2 text-[10px] uppercase tracking-widest font-black"
-                              style={{ background: "#556952", color: "#fff" }}>
+                              style={{ background: LEVEL_COLORS[wInfo.difficulty]?.[0] ?? "#556952", color: LEVEL_COLORS[wInfo.difficulty]?.[1] ?? "#fff" }}>
                               <Mountain className="w-3.5 h-3.5" />
                               {DIFFICULTY_CONFIG[wInfo.difficulty][lang] || wInfo.difficulty}
                             </span>
@@ -1750,6 +1775,14 @@ export default function ProposalPublic() {
                         {dayDescriptions[dayNum]}
                       </p>
                     </div>
+                  )}
+
+                  {/* "Neste dia" escrito para esta proposta (sem coordenadas, o cartão do mapa ainda não aparece). */}
+                  {!!ownDay(dayNum)?.highlights?.length && (
+                    <p className="mb-8 text-sm leading-relaxed text-[#5c4a32]" data-testid="day-highlights">
+                      <span className="block text-[11px] uppercase tracking-[2px] text-[#7A6555]">{lang === "pt" ? "Neste dia" : lang === "es" ? "En este día" : "On this day"}</span>
+                      {dayHighlights(ownDay(dayNum)?.highlights, dayItemsSorted).join(" · ")}
+                    </p>
                   )}
 
                   {/* Itinerário do dia (decisão #36): desktop horário à esquerda; mobile horário pequeno em cima. */}
@@ -1990,7 +2023,7 @@ export default function ProposalPublic() {
                 const dayItemsSorted = items
                   .filter(i => i.day_number === dayNum)
                   .sort((a, b) => (a.item_index ?? 0) - (b.item_index ?? 0));
-                const dayLabel = proposalDayTitle(dayItemsSorted[0]?.day_label, dayItemsSorted, `${t.day} ${dayNum}`);
+                const dayLabel = proposalDayTitle(ownTitle(dayNum, dayItemsSorted[0]?.day_label), dayItemsSorted, `${t.day} ${dayNum}`);
                 const isExpanded = expandedDays.includes(dayNum);
                 
                 return (
@@ -2232,6 +2265,13 @@ export default function ProposalPublic() {
                   : t.contractButton}
               </button>
             )
+          ) : ["sent", "negotiating"].includes(proposal.status) && !proposalExpired ? (
+            <button type="button" onClick={askContractor} disabled={approving} data-testid="approve-and-sign"
+              className="inline-flex items-center gap-4 px-8 py-5 text-[12px] font-black uppercase tracking-[0.2em] shadow-2xl transition-all hover:scale-105 disabled:opacity-50"
+              style={{ background: "#2e2019", color: "#fff" }}>
+              <FileSignature className="w-4 h-4 shrink-0" />
+              {approving ? "..." : approveLabel}
+            </button>
           ) : proposal.status !== "approved" ? (
             <span
               className="inline-flex items-center gap-4 px-10 py-5 text-[12px] font-black uppercase tracking-[0.4em] opacity-40 cursor-not-allowed"

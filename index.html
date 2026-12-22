@@ -86,11 +86,13 @@
     <div id="root"></div>
     <script>
       window.__handling_error = false;
+      // A tela técnica de erro é só para desenvolvimento: no site, o visitante nunca a vê (o erro fica no console).
+      window.__show_errors = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
       window.onerror = function(message, source, lineno, colno, error) {
         console.error("Runtime error caught:", message, source, lineno, colno, error);
         
         // Prevent infinite recursive rendering loops under any circumstances
-        if (window.__handling_error) return;
+        if (window.__handling_error || !window.__show_errors) return;
         window.__handling_error = true;
         
         try {
@@ -132,7 +134,7 @@
         console.error("Unhandled promise rejection:", event.reason);
         
         // Prevent infinite recursive rendering loops under any circumstances
-        if (window.__handling_error) return;
+        if (window.__handling_error || !window.__show_errors) return;
         window.__handling_error = true;
         
         try {

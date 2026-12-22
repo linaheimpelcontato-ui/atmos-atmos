@@ -1239,3 +1239,18 @@ Este doc pede para **remover** o campo "Nº de dias", a visualização em grade,
   - **Corrigido junto:** excluir em massa dizia "removidas" mesmo com recusa do banco; excluir pelo cadastro do cliente apagava checklist e itens antes de saber se a proposta podia ser excluída.
   - **Testes:** Vitest 773/773, SQL 35/35 (nova `signed_proposal_lock`; `trip_participants` com o convidado), `tsc` limpo. Conferido no navegador, ambiente isolado: convidado sem nenhum "R$", cliente com os valores. **Não conferido no navegador:** o editor travado (coberto pelo teste) e o botão do organizador.
   - **Para a Lina:** remarcar a data de uma viagem já assinada também fica travado (a regra dela trava os dados aprovados). Se precisar mudar só a data, combinar como.
+- **22/12/2026 — Pedidos que faltavam, partes 3 a 11 (decisão #66), prontas no ambiente isolado.** Migrations `20261222120000_manychat_names_forms`, `20261222130000_profile_collections_trips` e `20261222140000_proposal_day_display_visits`.
+  - **ManyChat (3):** etiquetas e campos com os nomes do doc; na entrada valem as duas grafias; "Pediu alteração" chega com o texto e aparece no card.
+  - **Perfil (4):** abas Minhas viagens, Favoritos, Depois da viagem e Meus dados; foto, capa, "Viajante ATMOS desde", etiquetas e números; página pública `/u/…` que a pessoa liga e desliga.
+  - **Coleções (5):** criar, organizar, link público `/c/…` e coleção coletiva.
+  - **Minhas viagens (6):** propostas em negociação, canceladas e realizadas, recibo da parcela em PDF, contato da ATMOS e convite por e-mail. O contrato em PDF espera a plataforma de assinatura.
+  - **Fichas (7):** lembrete para cada convidado pendente (modelo desligado, como os outros) e alerta no card quando o prazo vence.
+  - **Proposta visual (8):** no modo de edição, foto de capa; no editor, título do dia e "Neste dia"; no Incluso, subtexto por card (com subtexto escrito, o card aparece mesmo sem item). "Dia leve" com o trecho no dia sem cachoeira nem experiência; selo do nível com a cor do nível; botão "Aprovar proposta e assinar contrato" no topo e no bloco do contrato. Título, "Neste dia" travam na assinatura; as fotos continuam livres.
+  - **Financeiro (9):** botão PDF em Contas, Pendências e Documentos, com os filtros da tela; saldo de crédito no cadastro do cliente, só para quem tem acesso ao financeiro.
+  - **Regras de produtos (10):** opção abaixo do grupo mínimo bloqueada; transporte compartilhado só no carro do aeroporto, no cadastro e na importação do Excel; entregáveis e local do audiovisual na linha da proposta.
+  - **Visitas sem login (11):** card "Visitantes sem login" no Dashboard B2C. Só contagens por dia e página, sem IP nem identificador, e só no site oficial. Conta a partir da publicação.
+  - **Corrigido junto:** a tela técnica de erro do `index.html` podia aparecer para qualquer visitante do site; agora só aparece em desenvolvimento.
+  - **Testes:** Vitest 789/789, SQL 37/37 (novas `profile_collections_trips` e `proposal_day_display_visits`), Deno 47/47, `tsc` limpo, build OK.
+  - **Conferido no navegador, ambiente isolado:** perfil, coleção pública e Minhas viagens (também em 375 px); título do dia, "Neste dia", "Dia leve", escolha da capa e botão do contrato; card de visitas; PDF de Contas gerado.
+  - **Não conferido no navegador:** envio de foto do perfil, PDF do recibo, página `/u/…`, amigo acrescentando favorito na coleção, o card do Incluso com subtexto próprio depois da correção, PDF de Pendências e Documentos, crédito no cadastro e os alertas novos do card. As regras têm teste; a contagem de visitas só funciona no site oficial.
+  - **Para a Lina:** os textos das etiquetas de viajante são provisórios; as telas de perfil e coleções estão só em português.

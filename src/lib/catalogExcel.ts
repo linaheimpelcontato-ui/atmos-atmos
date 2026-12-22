@@ -1,6 +1,6 @@
 // Exportação e importação completa do catálogo (regra 22 da planilha v3.3, decisão #51).
 // Duas abas: Produtos e Variações. IDs e vínculos mantidos; coluna ausente ou célula vazia não apaga nada.
-import { applyProductStatus, applyVariationStatus, CATALOG_STATUS_LABELS, productStatus, variationStatus, type CatalogStatus } from "@/components/admin/products/catalogRules";
+import { applyProductStatus, applyVariationStatus, CATALOG_STATUS_LABELS, productStatus, variationStatus, type CatalogStatus, sharedTransportError } from "@/components/admin/products/catalogRules";
 import type { Product, ProductVariation } from "@/components/admin/products/shared";
 
 type Supplier = { id: string; name: string };
@@ -193,6 +193,10 @@ export function planCatalogImport(existing: Product[], suppliers: Supplier[], sh
   const creates: Row[] = [];
   const updates: { id: string; patch: Row }[] = [];
   for (const d of drafts.values()) {
+    const before = byId.get(d.id);
+    const merged = { name: String(d.row.name ?? before?.name ?? ""), category: String(d.row.category ?? before?.category ?? "") };
+    const shared = sharedTransportError({ ...merged, variables: d.vars });
+    if (shared) { warnings.push(`${merged.name}: ${shared} O produto não será gravado.`); if (d.isNew) productsCreated--; continue; }
     if (d.isNew) creates.push({ id: d.id, segment: "b2c", unit_price: 0, cost_price: 0, is_active: false, ...d.row, variables: d.vars });
     else {
       // Só conta e grava o que é diferente do cadastro.

@@ -182,7 +182,7 @@ export function ProductDialog({
       toast.error("Para marcar \"Tem variações? = Não\", inative ou apague antes as opções ativas na aba Variações.");
       return;
     }
-    const transportError = sharedTransportError({ name: formName, category: formType === "service" ? formCategory : null, variables: formVars }, formVariations as any[]);
+    const transportError = sharedTransportError({ name: formName, variables: formVars }, formVariations as any[]);
     if (transportError) { toast.error(transportError); return; }
     const varsObj: Record<string, unknown> = {};
     const fields = [

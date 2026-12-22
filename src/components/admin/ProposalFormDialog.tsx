@@ -1,3 +1,4 @@
+import { dayHighlights, proposalDayTitle } from "@/components/proposal/ProposalVisualBlocks";
 import { composeAudiovisual, parseAudiovisual } from "@/lib/audiovisualLine";
 import { proposalLockMessage } from "@/lib/proposalLock";
 import { whatsappNumber } from "@/lib/whatsapp";
@@ -492,6 +493,9 @@ export default function ProposalFormDialog({
   // Decisão #36: itinerário editável por dia (só os dias que a ATMOS editou; os outros mostram as linhas sugeridas).
   const [itineraryLines, setItineraryLines] = useState<Record<number, ItineraryLine[]>>({});
   const [itineraryDirty, setItineraryDirty] = useState(false);
+  // Decisão #66: título do dia e "Neste dia" (uma linha por destaque) só desta proposta.
+  const [dayDisplay, setDayDisplay] = useState<Record<number, { title: string; highlights: string }>>({});
+  const [dayDisplayDirty, setDayDisplayDirty] = useState(false);
   // Decisão #36: textos da proposta (vazio = usa o padrão de Configurações).
   const { data: textDefaults = [] } = useProposalTextDefaults();
   const [proposalTexts, setProposalTexts] = useState<Record<string, string>>({});
@@ -958,6 +962,9 @@ export default function ProposalFormDialog({
         (itLines || []).forEach((l: any) => { (map[l.day_number] ||= []).push(lineOf(l.text, l.item_id ?? null, l.time_label ?? "")); });
         setItineraryLines(map);
         setItineraryDirty(false);
+        const { data: display } = await db.from("proposal_day_display").select("day_number, title, highlights").eq("proposal_id", proposalId);
+        setDayDisplay(Object.fromEntries((display || []).map((d: any) => [d.day_number, { title: d.title ?? "", highlights: (d.highlights ?? []).join("\n") }])));
+        setDayDisplayDirty(false);
         const { data: texts } = await db.from("proposal_texts").select("key, text").eq("proposal_id", proposalId);
         setProposalTexts(Object.fromEntries((texts || []).map((x: any) => [x.key, x.text])));
         setTextsDirty(false);
@@ -1839,6 +1846,14 @@ export default function ProposalFormDialog({
         if (editedDays.length) itErr(await db.from("proposal_itinerary_days").insert(editedDays.map(d => ({ proposal_id: savedProposalId, day_number: d }))));
         if (rows.length) itErr(await db.from("proposal_itinerary_lines").insert(rows));
       }
+      if (savedProposalId && dayDisplayDirty) {
+        const rows = Object.entries(dayDisplay).map(([d, v]) => ({ proposal_id: savedProposalId, day_number: Number(d), title: v.title.trim() || null, highlights: v.highlights.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 12) }))
+          .filter(r => r.day_number <= numDays && (r.title || r.highlights.length))
+          .map(r => ({ ...r, highlights: r.highlights.length ? r.highlights : null }));
+        const { error: delErr } = await db.from("proposal_day_display").delete().eq("proposal_id", savedProposalId);
+        const { error: insErr } = !delErr && rows.length ? await db.from("proposal_day_display").insert(rows) : { error: null };
+        if (delErr || insErr) throw new Error(`Proposta salva, mas o título dos dias não foi gravado: ${(delErr || insErr).message}`);
+      }
       if (savedProposalId && textsDirty) {
         const overrides = textDefaults
           .map(d => ({ key: d.key, text: (proposalTexts[d.key] ?? "").trim() }))
@@ -2153,6 +2168,22 @@ export default function ProposalFormDialog({
                 value={dayDescriptions[dayNum] || ""}
                 onChange={(e) => setDayDescriptions(prev => ({ ...prev, [dayNum]: e.target.value }))}
               />
+
+              <details className="text-sm" open={!!(dayDisplay[dayNum]?.title || dayDisplay[dayNum]?.highlights) || undefined}>
+                <summary className="cursor-pointer text-xs text-muted-foreground">Título do dia e "Neste dia" na página do cliente</summary>
+                <div className="mt-2 grid gap-2 md:grid-cols-2">
+                  {(["title", "highlights"] as const).map(k => {
+                    const cells = dayItems as { category: string; item_name: string }[];
+                    const props = {
+                      value: dayDisplay[dayNum]?.[k] ?? "",
+                      onChange: (e: { target: { value: string } }) => { const v = e.target.value; setDayDisplay(prev => ({ ...prev, [dayNum]: { title: "", highlights: "", ...prev[dayNum], [k]: v } })); setDayDisplayDirty(true); setIsDirty(true); },
+                    };
+                    return k === "title"
+                      ? <Input key={k} {...props} maxLength={120} aria-label={`Título do dia ${dayNum}`} placeholder={`Automático: ${proposalDayTitle(null, cells, `Dia ${dayNum}`)}`} className="h-9 text-sm" />
+                      : <Textarea key={k} {...props} rows={2} aria-label={`Neste dia, dia ${dayNum}`} placeholder={dayHighlights(null, cells).length ? `Automático (um por linha):\n${dayHighlights(null, cells).join("\n")}` : "Destaques do dia, um por linha"} className="min-h-[36px] text-sm" />;
+                  })}
+                </div>
+              </details>
 
               <ItineraryLinesEditor
                 dayNumber={dayNum}

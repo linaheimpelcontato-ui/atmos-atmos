@@ -1,7 +1,7 @@
 // Decisão #46 (proposta visual, parte B): blocos da prévia "Melhor aos 50".
 // Só apresentação: valores e regras de cálculo continuam vindo da proposta.
 
-export type IncludedCard = { key: string; title: string; detail: string | null; icon: string; auto: string | null };
+export type IncludedCard = { key: string; title: string; detail: string | null; icon: string; auto: string | null; /** Subtexto escrito nesta proposta: vale no lugar do automático. */ own_detail?: boolean };
 
 export type IncludedItem = { category: string; item_name?: string | null; vehicle_type?: string | null };
 
@@ -36,7 +36,7 @@ export function autoIncludedDetail(auto: string, items: IncludedItem[], lang = "
   let list: string[] = [];
   switch (auto) {
     case "guides": list = names(i => has(i.category, "guia")); break;
-    case "transfer": list = names(i => has(i.category, "transfer", "transporte") || has(i.item_name || "", "transfer")); break;
+    case "transfer": list = names(i => has(i.category, "transfer", "transporte") || has(i.item_name || "", "transfer", "aeroporto")); break;
     case "vehicle4x4": {
       const v = new Set(items.map(i => i.vehicle_type || ""));
       if (v.has("4x4Atmos")) list.push("4×4 ATMOS");
@@ -55,7 +55,8 @@ export function autoIncludedDetail(auto: string, items: IncludedItem[], lang = "
 /** Cards que o cliente vê: os ligados; os automáticos só com item, e com o detalhe pelos itens. */
 export function visibleIncludedCards(cards: IncludedCard[], items: IncludedItem[], lang = "pt"): IncludedCard[] {
   return cards.flatMap(c => {
-    if (!c.auto) return [c];
+    // Subtexto escrito nesta proposta: a ATMOS quer o card, mesmo sem item que o preencha sozinho.
+    if (!c.auto || c.own_detail) return [c];
     const detail = autoIncludedDetail(c.auto, items, lang);
     return detail ? [{ ...c, detail }] : [];
   });
@@ -117,6 +118,19 @@ export function proposalDayTitle(label: string | null | undefined, items: { cate
     .map(i => (i.item_name || "").trim())
     .filter(Boolean))].slice(0, 3);
   return names.length ? names.join(" · ") : (own || fallback);
+}
+
+/** "Neste dia" (destaques): o que a ATMOS escreveu ou, sem isso, os itens principais do dia. */
+export function dayHighlights(own: string[] | null | undefined, items: { category: string; item_name?: string | null }[]): string[] {
+  const written = (own || []).map(x => x.trim()).filter(Boolean);
+  if (written.length) return written;
+  return uniq(items.filter(i => i.item_name && !/(guia|monitor|servi[cç]o atmos)/i.test(i.category)).map(i => i.item_name as string)).slice(0, 5);
+}
+
+/** Dia sem trilha (chegada, retorno): "Dia leve" e o trecho do transporte. null = dia com atrativo ou sem itens. */
+export function lightDay(items: { category: string; item_name?: string | null }[]): { route: string | null } | null {
+  if (!items.length || items.some(i => /cachoeira|ingresso|experi/i.test(i.category))) return null;
+  return { route: uniq(items.filter(i => /transfer|transporte/i.test(i.category) || /\b(transfer|translado|van)\b/i.test(i.item_name || "")).map(i => i.item_name || ""))[0] ?? null };
 }
 
 /** "1 noite" / "2 noites" (o texto saía "1 noites"). */

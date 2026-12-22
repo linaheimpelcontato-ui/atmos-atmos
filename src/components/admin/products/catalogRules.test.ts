@@ -11,7 +11,7 @@ describe("regras que bloqueiam (decisão #66)", () => {
     expect(t("Transfer Aeroporto em Van", "van_comum")).toMatch(/carro no aeroporto/);
     expect(t("Transfer Atrativos", "carro_comum")).toMatch(/carro no aeroporto/);
     expect(t("Transfer Atrativos", "van_comum", "privativo")).toBeNull();
-    expect(sharedTransportError({ name: "Van", category: "transfer", variables: { modalidade: "privativo", veiculoPadrao: "van_comum" } }, [{ name: "Rota X", modalidade: "compartilhado" }])).toMatch(/Rota X/);
+    expect(sharedTransportError({ name: "Van", category: "transfer", variables: { modalidade: "privativo", veiculoPadrao: "van_comum" } }, [{ name: "Rota X", fields: { modalidade: "compartilhado" } }])).toMatch(/Rota X/);
   });
   it("opção com pedido mínimo: 8 pessoas bloqueia, 12 libera, sem mínimo sempre vale", () => {
     expect(belowMinGroup({ minGroup: 11 }, 8)).toBe(true);

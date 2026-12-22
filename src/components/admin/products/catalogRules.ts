@@ -112,13 +112,15 @@ export function differingFields(p: ProductLike, fields: Record<string, unknown> 
 
 /** Transporte compartilhado só existe para carro no aeroporto (planilha, regra "Transportes"). Devolve o motivo da recusa ou null. */
 export function sharedTransportError(p: ProductLike & { name?: string | null }, variations?: { name?: string | null; is_active?: boolean | null; [k: string]: unknown }[]): string | null {
-  if (p.category !== "transfer") return null;
+  // Só transporte usa "compartilhado" (a experiência usa "compartilhada"); a categoria do produto nem sempre está preenchida.
   const vars = (p.variables || {}) as Record<string, unknown>;
   const allowed = (vehicle: unknown, name: string) => String(vehicle ?? "").startsWith("carro") && /aeroporto/i.test(name);
   const base = String(p.name ?? "");
   if (vars.modalidade === "compartilhado" && !allowed(vars.veiculoPadrao, base)) return "Transporte compartilhado só existe para carro no aeroporto. Mude a modalidade para Privativo, ou confira o veículo e o nome.";
   const list = variations ?? ((vars.variations || []) as { name?: string | null }[]);
-  const wrong = list.find((v: any) => v?.modalidade === "compartilhado" && !allowed(v.veiculoPadrao || vars.veiculoPadrao, `${base} ${v.name ?? ""}`));
+  // Os campos próprios da opção ficam em "fields" (herdados do produto na criação).
+  const field = (v: any, k: string) => v?.fields?.[k] ?? v?.[k];
+  const wrong = list.find((v) => field(v, "modalidade") === "compartilhado" && !allowed(field(v, "veiculoPadrao") || vars.veiculoPadrao, `${base} ${v?.name ?? ""}`));
   return wrong ? `A opção "${wrong.name ?? ""}" está como compartilhada, e isso só existe para carro no aeroporto.` : null;
 }
 

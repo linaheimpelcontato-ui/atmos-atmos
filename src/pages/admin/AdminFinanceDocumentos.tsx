@@ -2,6 +2,7 @@
 // data, tipo, emitente, documento, valor, projeto, situação e link — com envio direto de arquivo.
 import { useCallback, useEffect, useState } from "react";
 import * as XLSX from "xlsx";
+import { exportPdf, listTable } from "./finance/reports";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,13 +79,17 @@ export default function AdminFinanceDocumentos() {
     finally { setBusy(false); }
   };
 
-  const exportExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(rows.map(d => ({
+  const exportRows = () => rows.map(d => ({
       Data: dateBr(d.issue_date ?? isoDateSp(d.created_at)), Tipo: d.direction === "emitido" ? "Emitida" : d.kind === "guia" ? "Guia" : d.kind === "extrato" ? "Extrato" : "Recebida",
       Documento: `${kindLabel(d.kind)}${d.number ? ` ${d.number}` : ""}`, Emitente: d.direction === "emitido" ? "ATMOS" : d.issuer_name ?? "",
       Valor: d.amount ? Number(d.amount) : "", Projeto: d.project_name ?? "", Situação: situation(d),
       Lançamentos: d.links.map(l => l.description).join("; "), Arquivo: d.file_name, Observações: d.notes ?? "",
-    })));
+    }));
+  const pdf = async () => {
+    await exportPdf("arquivo-documentos", [listTable("Documentos", `${rows.length} ${rows.length === 1 ? 'documento' : 'documentos'}, com os filtros da tela`, exportRows(), ["Data", "Tipo", "Documento", "Emitente", "Valor", "Projeto", "Situação", "Lançamentos"], ["Valor"])]);
+  };
+  const exportExcel = () => {
+    const ws = XLSX.utils.json_to_sheet(exportRows());
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Arquivo-Documentos");
     XLSX.writeFile(wb, "arquivo-documentos.xlsx");
@@ -101,6 +106,7 @@ export default function AdminFinanceDocumentos() {
         <div className="flex gap-2">
           <SavedFilters screen="documentos" current={filters} onApply={v => setFilters({ ...emptyFilters, ...v })} />
           <Button variant="outline" onClick={exportExcel} disabled={!rows.length}><Download className="h-4 w-4 mr-1" /> Exportar Excel</Button>
+          <Button variant="outline" onClick={() => void pdf().catch(e => toast({ title: "Não foi possível gerar o PDF", description: e instanceof Error ? e.message : undefined, variant: "destructive" }))} disabled={!rows.length}><Download className="h-4 w-4 mr-1" /> PDF</Button>
           <Button onClick={() => setAdding(true)}><Upload className="h-4 w-4 mr-1" /> Enviar documento</Button>
         </div>
       </div>
