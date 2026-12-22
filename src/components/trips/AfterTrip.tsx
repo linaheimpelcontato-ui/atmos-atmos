@@ -108,7 +108,7 @@ export default function AfterTrip() {
   // Só aparece depois da primeira viagem realizada.
   if (!data || !data.trips?.length) return null;
   return (
-    <section className="space-y-8 border-t pt-10" data-testid="after-trip">
+    <section className="space-y-8" data-testid="after-trip">
       <h2 className="text-xl font-bold">Depois da viagem</h2>
       {data.trips.map(trip => (
         <div key={trip.proposal_id} className="space-y-6 rounded-xl border p-5">

@@ -31,6 +31,7 @@ import {
   Check
 } from "lucide-react";
 import { storageUrl } from "@/lib/storage";
+import { getWishlistImageSources } from "@/lib/favoriteImages";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import WishlistReservationForm from "@/components/wishlist/WishlistReservationForm";
 import { OptimizedImage } from "@/components/ui/OptimizedImage";
@@ -63,38 +64,6 @@ const groupOrder: WishlistItemType[] = [
   "accommodation",
   "service",
 ];
-
-const wishlistBuckets: Partial<Record<WishlistItemType, string>> = {
-  waterfall: "cachoeiras",
-  experience: "experiencias",
-  accommodation: "hospedagens",
-  service: "servicos",
-  itinerary: "cachoeiras",
-};
-
-function getWishlistImageSources(item: { id: string; type: WishlistItemType; imageUrl?: string }) {
-  const bucket = wishlistBuckets[item.type] || "cachoeiras";
-  const storageId = item.type === "waterfall"
-    ? item.id.replace("macacão", "macacao").replace("canions-cariocas", "cariocas")
-    : item.id;
-  const canonicalBase = `produtos/${bucket}/${storageId}/${storageId}-1`;
-  const localFallbacks: Record<WishlistItemType, string> = {
-    waterfall: storageUrl("home/waterfall-placeholder-1.jpg"),
-    experience: storageUrl("home/exp-astro.jpg"),
-    accommodation: storageUrl("home/acc-placeholder-1.jpg"),
-    service: storageUrl("home/svc-especial.jpg"),
-    itinerary: storageUrl("home/waterfall-placeholder-1.jpg"),
-  };
-
-  return [
-    item.imageUrl,
-    storageUrl(`${canonicalBase}.jpg`),
-    storageUrl(`${canonicalBase}.jpeg`),
-    storageUrl(`${canonicalBase}.png`),
-    storageUrl(`${canonicalBase}.webp`),
-    localFallbacks[item.type] || localFallbacks.waterfall,
-  ].filter((source): source is string => Boolean(source));
-}
 
 const DAY_OPTIONS = [2, 3, 4, 5, 7] as const;
 
@@ -288,6 +257,9 @@ const Wishlist = () => {
                 <h2 className="text-2xl font-display text-[#1A261B]">{txt(language, "Meus favoritos", "My favorites", "Mis favoritos")}</h2>
                 <p className="text-sm text-[#2C3E2D]/50 mt-1 uppercase tracking-widest font-bold">{count}</p>
               </div>
+              <Link to="/perfil?aba=favoritos" className="ml-auto mr-6 text-[10px] uppercase tracking-widest font-bold text-[#1A261B] underline underline-offset-4">
+                {txt(language, "Organizar em coleções", "Organize in collections", "Organizar en colecciones")}
+              </Link>
               <button onClick={clearWishlist} className="text-[10px] uppercase tracking-widest font-bold text-red-800 hover:text-red-600 transition-colors flex items-center gap-2">
                 <Trash2 className="h-3 w-3" />
                 {txt(language, "Remover todos", "Remove all", "Eliminar todos")}

@@ -6,6 +6,8 @@ Disallow: /guia
 Disallow: /perfil
 Disallow: /proposta/
 Disallow: /viagem/
+Disallow: /c/
+Disallow: /u/
 Disallow: /wishlist
 
 Sitemap: https://atmos.tur.br/sitemap.xml
