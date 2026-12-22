@@ -1,4 +1,4 @@
-import { accommodationAmounts } from "@/lib/accommodationCalcs";
+import { accommodationAmounts, countedRooms, patchRoom, roomFigures, roomValidated } from "@/lib/accommodationCalcs";
 import { money, moneyProduct, moneySum } from "@/lib/proposalCalcs";
 import { formatBRL } from "@/lib/currency";
 import { useMemo, useState } from "react";
@@ -21,8 +21,7 @@ import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { MODALITY_LABELS as LODGING_MODALITY_LABELS, bedsLabel, perPersonValue, type UnitBeds } from "@/lib/lodgingUnits";
 import { normalizeRoomConfigs, type RoomConfig } from "@/components/admin/products/RoomModalitiesEditor";
-import { AccommodationCostChecklistButton } from "./AccommodationCostChecklist";
-import AccommodationCostChecklist from "./AccommodationCostChecklist";
+import { Checkbox } from "@/components/ui/checkbox";
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -35,6 +34,11 @@ export type ProposalRoom = {
   pricing_type: "per_person" | "per_room";
   available: boolean;
   commission_percent?: number;
+  /** Decisão #67: a validação do custo fica no ID da linha. */
+  id?: string;
+  validated_at?: string | null;
+  validated_by?: string | null;
+  validation_change?: "new" | "clear";
 };
 
 export type ProposalUnit = {
@@ -263,19 +267,19 @@ export default function ProposalAccommodationsSection({
   catalogItems,
   numPeople,
   startDate,
-  proposalId,
   segment,
+  issuesInvoice,
 }: {
+  /** Emite NF? do fornecedor da hospedagem (null = a verificar). */
+  issuesInvoice?: (productId: string) => boolean | null;
   segment?: string | null;
   accommodations: ProposalAccommodation[];
   onChange: (accs: ProposalAccommodation[]) => void;
   catalogItems: any[];
   numPeople: number;
   startDate?: string;
-  proposalId?: string | null;
 }) {
   const [openCards, setOpenCards] = useState<Record<number, boolean>>({});
-  const [costCheckOpen, setCostCheckOpen] = useState<number | null>(null);
 
   const accommodationProducts = useMemo(
     () => catalogItems.filter((c: any) => c.type === "accommodation" && c.is_active),
@@ -301,7 +305,7 @@ export default function ProposalAccommodationsSection({
     const arr = [...accommodations];
     const units = [...arr[accIdx].unit_configs];
     const rooms = [...units[unitIdx].rooms];
-    rooms[roomIdx] = { ...rooms[roomIdx], ...patch };
+    rooms[roomIdx] = patchRoom(rooms[roomIdx], patch);
     units[unitIdx] = { ...units[unitIdx], rooms };
     arr[accIdx] = { ...arr[accIdx], unit_configs: units };
     onChange(arr);
@@ -352,6 +356,7 @@ export default function ProposalAccommodationsSection({
     if (!catalogModality) return;
 
     const newRoom: ProposalRoom = {
+      id: crypto.randomUUID(),
       type: catalogModality.type,
       capacity: catalogModality.capacity,
       units: 1,
@@ -458,6 +463,9 @@ export default function ProposalAccommodationsSection({
       {/* Accommodation cards */}
       {accommodations.map((acc, accIdx) => {
         const accPeople = accTotalPeople(acc);
+        const rooms = countedRooms(acc.unit_configs);
+        const validatedRooms = rooms.filter(roomValidated).length;
+        const nf = issuesInvoice?.(acc.product_id) ?? null;
         let accTotal = 0;
         let accCost = 0;
         for (const unit of acc.unit_configs) {
@@ -504,13 +512,9 @@ export default function ProposalAccommodationsSection({
                         <span className="font-medium text-foreground tabular-nums">{formatBRL(accTotal)}</span>
                       </>
                     )}
-                    <AccommodationCostChecklistButton
-                      proposalId={proposalId || null}
-                      accommodation={acc}
-                      accIndex={accIdx}
-                      numPeople={numPeople}
-                      onClick={() => setCostCheckOpen(accIdx)}
-                    />
+                    {rooms.length > 0 && (
+                      <span className={validatedRooms < rooms.length ? "text-amber-700" : "text-green-700"}>{validatedRooms}/{rooms.length} validados</span>
+                    )}
                   </div>
                 </div>
               </CollapsibleTrigger>
@@ -671,6 +675,23 @@ export default function ProposalAccommodationsSection({
                             <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-destructive shrink-0" onClick={() => removeRoom(accIdx, unitIdx, rIdx)}>
                               <Trash2 className="h-3 w-3" />
                             </Button>
+                            {room.available && room.units > 0 && (() => {
+                              const f = roomFigures(room, acc.num_nights, acc.payment_type);
+                              return (
+                                <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-1.5 text-[11px] text-muted-foreground" data-testid="room-figures">
+                                  <span>Custo total <span className="tabular-nums text-foreground">{formatBRL(f.cost)}</span></span>
+                                  <span>Venda total <span className="tabular-nums text-foreground">{formatBRL(f.revenue)}</span></span>
+                                  <span>{acc.payment_type === "hospedagem" ? "Comissão" : "Lucro"} <span className={cn("tabular-nums font-medium", f.profit > 0 ? "text-green-600" : f.profit < 0 ? "text-red-600" : "")}>{formatBRL(f.profit)}{f.pct != null ? ` (${f.pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%)` : ""}</span></span>
+                                  {acc.payment_type === "atmos" && f.profit < 0 && <span className="flex items-center gap-1 text-amber-700"><AlertTriangle className="h-3 w-3" />custo maior que a venda</span>}
+                                  <span title={nf === true ? "Fornecedor emite NF" : nf === false ? "Fornecedor não emite NF" : "NF: a verificar"}>NF: {nf === true ? "Sim" : nf === false ? "Não" : "a verificar"}</span>
+                                  <label className="ml-auto flex cursor-pointer items-center gap-1.5">
+                                    <Checkbox aria-label={`Custo validado: ${[acc.product_name, unit.unit_label, MODALITY_LABELS[room.type] || room.type].filter(Boolean).join(" · ")}`} checked={roomValidated(room)}
+                                      onCheckedChange={(v) => updateRoom(accIdx, unitIdx, rIdx, v === true ? { validation_change: "new" } : { validation_change: "clear", validated_at: null })} />
+                                    Validado
+                                  </label>
+                                </div>
+                              );
+                            })()}
                           </div>
                         ))}
 
@@ -784,19 +805,6 @@ export default function ProposalAccommodationsSection({
           </div>
         </div>
       )}
-
-      {/* Accommodation cost checklist sheets */}
-      {accommodations.map((acc, accIdx) => (
-        <AccommodationCostChecklist
-          key={accIdx}
-          proposalId={proposalId || null}
-          accommodation={acc}
-          accIndex={accIdx}
-          numPeople={numPeople}
-          open={costCheckOpen === accIdx}
-          onOpenChange={(v) => setCostCheckOpen(v ? accIdx : null)}
-        />
-      ))}
     </div>
   );
 }

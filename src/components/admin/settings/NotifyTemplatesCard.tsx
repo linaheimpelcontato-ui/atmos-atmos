@@ -23,7 +23,7 @@ export const GROUP_LABEL: Record<string, string> = {
   viagem: "Perto e depois da viagem", equipe: "Internos (equipe)",
 };
 
-export const FIELDS = "{nome} {numero_pedido} {empresa} {link_proposta} {validade} {data_reuniao} {link_reuniao} {roteiro} {inicio} {fim} {link_perfil} {link_ficha} {faltam} {o_que_mudou} {segmento}";
+export const FIELDS = "{nome} {numero_pedido} {empresa} {link_proposta} {validade} {data_reuniao} {link_reuniao} {link_agenda} {parcelas} {roteiro} {inicio} {fim} {link_perfil} {link_ficha} {faltam} {o_que_mudou} {segmento}";
 
 const STATUS_LABEL: Record<string, string> = {
   pendente: "Na fila", enviando: "Enviando", enviado: "Enviado", simulado: "Simulado (sem provedor)", falhou: "Falhou", ignorado: "Não enviado",

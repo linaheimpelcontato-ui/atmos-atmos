@@ -16,14 +16,16 @@ export function visitPage(path: string): string | null {
 }
 
 /** Marca a página de hoje e diz se é a primeira do dia e a primeira daquela página. */
-export function markVisit(page: string, today: string, store: Pick<Storage, "getItem" | "setItem">): { firstToday: boolean; firstPage: boolean } {
+export function markVisit(page: string, today: string, store: Pick<Storage, "getItem" | "setItem">, key = KEY): { firstToday: boolean; firstPage: boolean } {
   let seen: { day: string; pages: string[] } | null = null;
-  try { seen = JSON.parse(store.getItem(KEY) || "null"); } catch { /* valor antigo */ }
+  try { seen = JSON.parse(store.getItem(key) || "null"); } catch { /* valor antigo */ }
   const same = seen?.day === today && Array.isArray(seen.pages);
   const pages = same ? seen!.pages : [];
   const firstPage = !pages.includes(page);
-  store.setItem(KEY, JSON.stringify({ day: today, pages: firstPage ? [...pages, page] : pages }));
+  store.setItem(key, JSON.stringify({ day: today, pages: firstPage ? [...pages, page] : pages }));
   return { firstToday: !same, firstPage };
 }
+/** Endereço do roteiro aberto (decisão #67): a visita dele é contada com e sem login, menos a da equipe. */
+export const itinerarySlug = (path: string) => decodeURIComponent(path.match(/^\/roteiros\/([^/]+)\/?$/)?.[1] ?? "") || null;
 /** Só no site oficial: prévias e cópias locais usam o mesmo banco e não podem contar. */
 export const countsVisits = (host: string) => host === "atmos.tur.br" || host === "www.atmos.tur.br";

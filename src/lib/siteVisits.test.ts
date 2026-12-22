@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countsVisits, markVisit, visitPage } from "./siteVisits";
+import { countsVisits, itinerarySlug, markVisit, visitPage } from "./siteVisits";
 
 describe("visitas sem login (decisão #66)", () => {
   it("agrupa as páginas públicas e ignora painel, proposta e perfil", () => {
@@ -15,5 +15,6 @@ describe("visitas sem login (decisão #66)", () => {
     expect(markVisit("inicio", "2026-12-23", store)).toEqual({ firstToday: true, firstPage: true });
     expect(JSON.parse([...m.values()][0])).toEqual({ day: "2026-12-23", pages: ["inicio"] });
   });
+  it("reconhece a página de um roteiro (decisão #67)", () => expect(["/roteiros/2d-classico", "/roteiros/2d-classico/", "/roteiros", "/"].map(itinerarySlug)).toEqual(["2d-classico", "2d-classico", null, null]));
   it("só conta no site oficial", () => expect(["atmos.tur.br", "www.atmos.tur.br", "localhost", "atmos-git-x.vercel.app"].map(countsVisits)).toEqual([true, true, false, false]));
 });
