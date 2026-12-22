@@ -31,6 +31,7 @@ import { IncludedSection, PaymentTimeline, applyPhotoPrefs, dayHighlights, light
 import { PhotoPrefsStrip } from "@/components/proposal/PhotoPrefsStrip";
 import StayUnits, { type StayLine } from "@/components/proposal/StayUnits";
 import { parseMapCoords } from "@/lib/mapCoords";
+import { installmentAmounts } from "@/lib/proposalCalcs";
 import type { MapDay } from "@/components/proposal/ProposalMap";
 // Decisão #47: a biblioteca do mapa só carrega quando a proposta tem pontos com coordenadas.
 const ProposalMap = lazy(() => import("@/components/proposal/ProposalMap"));
@@ -2191,6 +2192,7 @@ export default function ProposalPublic() {
                 "5_days_before": { pt: "5 dias antes", en: "5 days before", es: "5 días antes" },
                 "1_days_before": { pt: "1 dia antes", en: "1 day before", es: "1 día antes" },
               };
+              const amounts = installmentAmounts(grandTotal, proposal.payment_terms!.installments!.map((i) => i.percent));
               return (
                 <PaymentTimeline
                   title={lang === "pt" ? "Como pagar" : lang === "es" ? "Cómo pagar" : "How to pay"}
@@ -2198,7 +2200,7 @@ export default function ProposalPublic() {
                     percent: inst.percent,
                     label: inst.label,
                     when: dueLabels[inst.due_rule]?.[lang] || inst.due_rule,
-                    value: fmt(grandTotal * (inst.percent / 100)),
+                    value: fmt(amounts[idx]),
                     method: paymentMethodLabel(extras?.installment_methods?.[idx]?.name, Number(extras?.installment_methods?.[idx]?.card_installments) || null, lang),
                   }))}
                 />

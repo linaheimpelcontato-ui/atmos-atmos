@@ -140,6 +140,14 @@ export function installmentRate(method: PaymentMethodRates, cardInstallments: nu
   return k === 1 ? optionalNumber(method.fee_percent) : optionalNumber(method.installment_fees?.[String(k)]);
 }
 
+/** Valor de cada parcela, como no financeiro: a última leva os centavos que faltam para fechar o total. */
+export function installmentAmounts(total: number, percents: number[]): number[] {
+  const cents = percents.map(p => Math.round(roundedMoney(divide(multiply(decimal(total), decimal(p || 0)), decimal(100))) * 100));
+  if (percents.length > 1 && Math.abs(percents.reduce((s, p) => s + (p || 0), 0) - 100) < 1e-6)
+    cents[cents.length - 1] = Math.round(total * 100) - cents.slice(0, -1).reduce((s, c) => s + c, 0);
+  return cents.map(c => c / 100);
+}
+
 export function proposalPaymentFees(total: number, installments: InstallmentFeeInput[], methods: PaymentMethodRates[]) {
   let atmosFees = 0, clientSurcharges = 0, missingRates = 0, undefinedPayer = 0;
   const lines: InstallmentFee[] = installments.map(inst => {

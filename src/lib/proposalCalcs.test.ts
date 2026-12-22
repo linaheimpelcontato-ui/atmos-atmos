@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALC_V2, money, moneySum, moneyProduct, proposalDiscount, proposalPaymentFees, lineTotal, operatingProfit, proposalPriceTotals, proposalResultV2, resizeFixedPrice, splitGroupTotal, supplierCommission } from "./proposalCalcs";
+import { CALC_V2, installmentAmounts, money, moneySum, moneyProduct, proposalDiscount, proposalPaymentFees, lineTotal, operatingProfit, proposalPriceTotals, proposalResultV2, resizeFixedPrice, splitGroupTotal, supplierCommission } from "./proposalCalcs";
 import { calcProposalProfit, calcCategoryBreakdown, calcProductRanking, calcGuideRanking } from "@/pages/admin/finance/financeCalcs";
 import type { Proposal, DayItem } from "@/pages/admin/finance/useFinanceData";
 
@@ -210,5 +210,17 @@ describe("proposalPaymentFees (Etapa 2.3)", () => {
     expect(r.atmosFees).toBe(27.45);
     expect(r.undefinedPayer).toBe(2);
     expect(r.lines[3].status).toBe("no_method");
+  });
+});
+
+describe("installmentAmounts", () => {
+  it("fecha o total na última parcela, como no financeiro", () => {
+    expect(installmentAmounts(3685.39, [50, 50])).toEqual([1842.7, 1842.69]);
+    expect(installmentAmounts(100, [33.33, 33.33, 33.34])).toEqual([33.33, 33.33, 33.34]);
+    expect(installmentAmounts(84980, [10, 40, 50])).toEqual([8498, 33992, 42490]);
+  });
+  it("não completa quando os percentuais não somam 100", () => {
+    expect(installmentAmounts(1000, [30, 30])).toEqual([300, 300]);
+    expect(installmentAmounts(1000, [30])).toEqual([300]);
   });
 });
