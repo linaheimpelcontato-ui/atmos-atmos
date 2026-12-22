@@ -3,7 +3,8 @@ import { composeAudiovisual, parseAudiovisual } from "@/lib/audiovisualLine";
 import { proposalLockMessage } from "@/lib/proposalLock";
 import { whatsappNumber } from "@/lib/whatsapp";
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
-import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
+import { modalityLabel } from "@/lib/lodgingUnits";
+import { normalizeSavedRooms, hasMissingCommission, pendingRooms, roomsPayload } from "@/lib/accommodationCalcs";
 import { financeApiCommand, FinanceApiException } from "@/lib/financeApi";
 import ItineraryLinesEditor, { lineOf, type ItineraryLine } from "@/components/admin/proposals/ItineraryLinesEditor";
 import { useProposalTextDefaults } from "@/components/admin/settings/ProposalTextsCard";
@@ -414,7 +415,7 @@ const VehicleReplicatePopover = ({
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary">
-          <Route className="h-3 w-3" />
+          <Copy className="h-3 w-3" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-56 p-3 space-y-3" align="end">
@@ -1695,6 +1696,10 @@ export default function ProposalFormDialog({
   const isValidated = (c: DayItem) => c.validation_change === "new" || (!!c.validated_at && c.validation_change !== "clear");
   const filledLines = grid.filter(isFilledLine);
   const pendingValidation = filledLines.filter(c => !isValidated(c));
+  // Decisão #67: a hospedagem selecionada também precisa ter o custo validado.
+  const pendingLodging = pendingRooms(proposalAccommodations);
+  const pendingCount = pendingValidation.length + pendingLodging.length;
+  const pendingCost = () => moneySum(...pendingValidation.map(c => lineFigures(c).cost), ...pendingLodging.map(r => r.cost));
   const toggleValidated = (c: DayItem, on: boolean) => updateCell(c.day_number, c.category, c.item_index,
     on ? { validation_change: "new" } : { validation_change: "clear", validated_at: null });
   // Preço/custo unitário do cadastro, para destacar quando a linha difere (guia fica de fora: tarifa própria).
@@ -1740,7 +1745,7 @@ export default function ProposalFormDialog({
     const variation = lineVariation(c);
     return productStatus(product) === "to_verify" || (!!variation && variationStatus(variation) === "to_verify");
   });
-  const approvingWithPending = !contentLocked && (pendingValidation.length > 0 || priceOnRequestLines.length > 0) && (
+  const approvingWithPending = !contentLocked && (pendingCount > 0 || priceOnRequestLines.length > 0) && (
     (status === "approved" && loadedLifecycle?.status !== "approved")
     || (!!contractStatus && ["sent", "signed"].includes(contractStatus) && contractStatus !== loadedLifecycle?.contract));
 
@@ -1823,7 +1828,7 @@ export default function ProposalFormDialog({
         id: a.id ?? crypto.randomUUID(), product_id: a.product_id,
         checkin_date: a.checkin_date || null, checkout_date: a.checkout_date || null,
         num_nights: a.num_nights, notes: a.notes || "", is_selected: a.is_selected,
-        payment_type: a.payment_type, rooms: a.unit_configs,
+        payment_type: a.payment_type, rooms: roomsPayload(a.unit_configs),
         // Fornecedor do produto do catálogo (decisão #25): sem ele a assinatura abre "Fornecedor a verificar".
         // Sem produto conhecido, a chave não vai e o servidor mantém o que já estava gravado.
         ...(catalogItems.find((p: any) => p.id === a.product_id)?.supplier_id ? { supplier_id: catalogItems.find((p: any) => p.id === a.product_id).supplier_id } : {}),
@@ -3557,6 +3562,24 @@ export default function ProposalFormDialog({
                 ))}
               </div>
             </div>
+            {/* §5.14 2.1: o valor do Serviço ATMOS por pessoa/dia é dado geral; em cada dia ele aparece como linha automática. */}
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-5 pt-2" data-testid="atmos-service">
+              <div className="space-y-1.5 col-span-2 md:col-span-1">
+                <Label className="text-xs">Serviço ATMOS por pessoa/dia (R$) *</Label>
+                <CurrencyInput aria-label="Valor do serviço por pessoa/dia" className="h-8 text-sm tabular-nums" min={0} value={proposalId ? (atmosService.price_per_person_day ?? "") : (atmosService.price_per_person_day || "")} onValueChange={(value) => setAtmosService((s) => ({ ...s, price_per_person_day: value }))} required />
+                <p className="text-[11px] text-muted-foreground">{numPeople} pax × {numDays} dias × {formatBRL(Number(atmosService.price_per_person_day) || 0)} = <span className="font-medium text-foreground tabular-nums">{formatBRL(atmosRevenue)}</span></p>
+              </div>
+              <div className="space-y-1.5 col-span-2 md:col-span-5">
+                <Label className="text-xs">Descrição do Serviço ATMOS (visível na proposta)</Label>
+              <Textarea className="text-sm min-h-[60px]" placeholder="Curadoria 360, planejamento personalizado, suporte 24h..." value={atmosService.description} onChange={(e) => setAtmosService((s) => ({ ...s, description: e.target.value }))} />
+              </div>
+            </div>
+            {atmosInsufficient && (
+              <div className="mt-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-destructive text-sm flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                Serviço ATMOS precisa ser maior que custos operacionais + impostos (mínimo: R$ {(numPeople * numDays > 0 ? (totalCosts + taxValue) / (numPeople * numDays) : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /pessoa/dia)
+              </div>
+            )}
           </div>
 
 
@@ -3565,10 +3588,10 @@ export default function ProposalFormDialog({
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xs font-black text-foreground/80 uppercase tracking-widest">Itens do Roteiro</h3>
               <div className="flex items-center gap-3 ml-auto mr-3 text-xs">
-                <span className={pendingValidation.length > 0 ? "text-amber-700 font-medium" : "text-green-700"}>
-                  {pendingValidation.length > 0
-                    ? `${pendingValidation.length} ${pendingValidation.length === 1 ? "custo pendente" : "custos pendentes"} de validação (${formatBRL(moneySum(...pendingValidation.map(c => lineFigures(c).cost)))})`
-                    : filledLines.length > 0 ? "Todos os custos validados" : ""}
+                <span className={pendingCount > 0 ? "text-amber-700 font-medium" : "text-green-700"}>
+                  {pendingCount > 0
+                    ? `${pendingCount} ${pendingCount === 1 ? "custo pendente" : "custos pendentes"} de validação (${formatBRL(pendingCost())})`
+                    : filledLines.length > 0 || proposalAccommodations.some(a => a.is_selected) ? "Todos os custos validados" : ""}
                 </span>
                 {(pendingValidation.length > 0 || onlyPendingValidation) && (
                   <label className="flex items-center gap-1.5 cursor-pointer">
@@ -3593,40 +3616,9 @@ export default function ProposalFormDialog({
             catalogItems={catalogItems}
             numPeople={numPeople}
             startDate={startDate}
-            proposalId={proposalId}
+            issuesInvoice={(productId) => supplierIssuesInvoice({ catalog_item_id: productId } as DayItem)}
             segment={segment}
           />
-
-          {/* ── Section 4: Serviço ATMOS ───────────────────────── */}
-          <div className="rounded-[2rem] p-6 md:p-8 space-y-5 bg-gradient-to-br from-primary/[0.08] to-primary/[0.02] border border-primary/20 shadow-sm">
-            <h4 className="font-black text-sm uppercase tracking-widest flex items-center gap-2 mb-2">
-              <TrendingUp className="h-4 w-4 text-primary" />
-              Serviço ATMOS (obrigatório)
-            </h4>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Valor por pessoa/dia (R$) *</Label>
-                <CurrencyInput aria-label="Valor do serviço por pessoa/dia" className="h-8 text-sm tabular-nums" min={0} value={proposalId ? (atmosService.price_per_person_day ?? "") : (atmosService.price_per_person_day || "")} onValueChange={(value) => setAtmosService((s) => ({ ...s, price_per_person_day: value }))} required />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Receita Serviço</Label>
-                <p className="text-sm font-semibold mt-1 tabular-nums">{formatBRL(atmosRevenue)}</p>
-                <p className="text-xs text-muted-foreground">{numPeople} pax × {numDays} dias × R$ {atmosService.price_per_person_day.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 20 })}</p>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Descrição do Serviço ATMOS (visível na proposta)</Label>
-              <Textarea className="text-sm min-h-[60px]" placeholder="Curadoria 360, planejamento personalizado, suporte 24h..." value={atmosService.description} onChange={(e) => setAtmosService((s) => ({ ...s, description: e.target.value }))} />
-            </div>
-
-
-            {atmosInsufficient && (
-              <div className="mt-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-destructive text-sm flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                Serviço ATMOS precisa ser maior que custos operacionais + impostos (mínimo: R$ {(numPeople * numDays > 0 ? (totalCosts + taxValue) / (numPeople * numDays) : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /pessoa/dia)
-              </div>
-            )}
-          </div>
 
           {/* ── Itens gerais da viagem (§5.14 4.1, decisão #10) ── */}
           {renderGeneralItems()}
@@ -3836,15 +3828,16 @@ export default function ProposalFormDialog({
       <AlertDialog open={pendingValidationConfirm} onOpenChange={setPendingValidationConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{pendingValidation.length > 0 ? "Há custos não validados" : "Há itens com preço sob consulta"}</AlertDialogTitle>
+            <AlertDialogTitle>{pendingCount > 0 ? "Há custos não validados" : "Há itens com preço sob consulta"}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm">
-                {pendingValidation.length > 0 && <>
-                <p>{pendingValidation.length} {pendingValidation.length === 1 ? "item ainda não teve o custo validado" : "itens ainda não tiveram o custo validado"}:</p>
+                {pendingCount > 0 && <>
+                <p>{pendingCount} {pendingCount === 1 ? "item ainda não teve o custo validado" : "itens ainda não tiveram o custo validado"}:</p>
                 <ul className="list-disc list-inside max-h-48 overflow-y-auto text-xs">
                   {pendingValidation.map((c) => (
                     <li key={c._uid}>{itemPlace(c)} — {c.item_name || c.category} ({formatBRL(lineFigures(c).cost)})</li>
                   ))}
+                  {pendingLodging.map((r, i) => <li key={`h${i}`}>Hospedagem — {r.name} · {modalityLabel(r.type)} ({formatBRL(r.cost)})</li>)}
                 </ul>
                 </>}
                 {priceOnRequestLines.length > 0 && <>

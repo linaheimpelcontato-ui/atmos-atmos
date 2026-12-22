@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accommodationAmounts, hasMissingCommission, normalizeSavedRooms } from "./accommodationCalcs";
+import { accommodationAmounts, hasMissingCommission, normalizeSavedRooms, patchRoom, pendingRooms, roomFigures, roomsPayload, roomValidated } from "./accommodationCalcs";
 import { recordedCost, splitGroupTotal } from "./proposalCalcs";
 import { calcProposalProfit } from "@/pages/admin/finance/financeCalcs";
 import { calcAccommodationTotals } from "@/components/admin/proposals/ProposalAccommodationsSection";
@@ -61,5 +61,19 @@ describe("historical accommodation commissions", () => {
     expect(allocation.lowerCount).toBe(16);
     expect(allocation.upperCount).toBe(2);
     expect(allocation.lowerAmount * allocation.lowerCount + allocation.upperAmount * allocation.upperCount).toBeCloseTo(2000);
+  });
+  it("validates the lodging cost on its own line (decisão #67)", () => {
+    const done = { ...room, id: "r1", cost: 100, price: 150, units: 2, capacity: 2, pricing_type: "per_room", validated_at: "2026-12-22T10:00:00Z", validated_by: "u" } as any;
+    expect(roomValidated(done)).toBe(true);
+    expect(roomValidated(patchRoom(done, { units: 3 }))).toBe(true);
+    expect(roomValidated(patchRoom(done, { cost: 110 }))).toBe(false);
+    expect(roomFigures(done, 3, "atmos")).toMatchObject({ cost: 600, revenue: 900, profit: 300 });
+    expect(roomFigures({ ...done, commission_percent: 10 }, 3, "hospedagem").profit).toBe(60);
+    const units = [{ unit_label: "Suíte", total_units: 2, max_capacity: 2, rooms: [done, { ...done, id: "r2", validated_at: null }, { ...done, id: "r3", units: 0, validated_at: null }] }] as any;
+    const acc = { product_name: "Pousada", num_nights: 3, is_selected: true, payment_type: "atmos", unit_configs: units } as any;
+    expect(pendingRooms([acc])).toEqual([{ name: "Pousada · Suíte", type: done.type, cost: 600 }]);
+    expect(pendingRooms([{ ...acc, is_selected: false }])).toEqual([]);
+    const sent = roomsPayload([{ ...units[0], rooms: [done, { ...done, validation_change: "new" }, { ...done, validation_change: "clear" }] }])[0].rooms as any[];
+    expect(sent.map(r => ["cost_validation" in r, r.cost_validation, "validated_at" in r])).toEqual([[false, undefined, false], [true, "new", false], [true, null, false]]);
   });
 });

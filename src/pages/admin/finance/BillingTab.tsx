@@ -38,7 +38,7 @@ const STATUS_TONE: Record<Status, string> = {
   simulado: "bg-sky-50 text-sky-800", falhou: "bg-red-50 text-red-800", ignorado: "bg-amber-50 text-amber-900",
 };
 const PIX_TYPES: Record<string, string> = { cnpj: "CNPJ", cpf: "CPF", email: "E-mail", telefone: "Telefone", aleatoria: "Chave aleatória" };
-const PLACEHOLDERS = "{cliente} {valor} {vencimento} {descricao} {projeto} {pix} {dias} {data_pagamento} {data}";
+const PLACEHOLDERS = "{cliente} {valor} {vencimento} {descricao} {projeto} {pix} {dias} {data_pagamento} {falta_pagar} {data}";
 const TH = "text-admin-primary/40 font-black uppercase tracking-widest text-[10px] p-3";
 const LABEL = "text-[10px] font-black uppercase tracking-widest text-muted-foreground";
 const CARD = "bg-white rounded-[2rem] border border-admin-border/60 shadow-sm p-6 space-y-4";

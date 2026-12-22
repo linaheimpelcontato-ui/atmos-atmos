@@ -4,6 +4,7 @@ import hashlib
 import json
 import pathlib
 import subprocess
+import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -14,7 +15,11 @@ assert label.stdout.strip() == 'atmos_finance_backend'
 names = ['finance_v1_core','finance_v1_operations','finance_v1_safety','finance_v2_registry','finance_v2_suppliers_payments','finance_v2_proposal_calc','finance_v2_proposal_lines','finance_v2_proposal_payment_fees','finance_v2_proposal_editor','finance_v2_projects_signature','finance_v2_payables','finance_v2_recurring','finance_v2_documents','finance_v2_reconciliation','finance_v2_reports','finance_v2_roles', 'finance_v2_cancellation', 'finance_v2_cbs_ibs', 'finance_v2_accounting', 'finance_v2_billing',
          'approve_proposal_atomic','clicksign_webhook_atomic','request_pipeline_segments',
          'public_proposal_privacy','public_catalog_projection',
-         'guide_portal','prospects_city','admin_team_authorization','request_sync_email','trip_participants','atendimento_pipelines','notify_emails','contract_prep','favorites_ranking','signed_proposal_lock','profile_collections_trips','proposal_day_display_visits']
+         'guide_portal','prospects_city','admin_team_authorization','request_sync_email','trip_participants','atendimento_pipelines','notify_emails','contract_prep','favorites_ranking','signed_proposal_lock','profile_collections_trips','proposal_day_display_visits', 'original_docs_gaps']
+# Sem argumentos roda tudo; com nomes, roda só essas suítes (cada uma desfaz o que faz).
+if sys.argv[1:]:
+    assert set(sys.argv[1:]) <= set(names), 'suíte desconhecida'
+    names = sys.argv[1:]
 results = []
 for name in names:
     path = ROOT / 'supabase/tests' / (name + '.sql')

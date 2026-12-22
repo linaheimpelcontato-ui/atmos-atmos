@@ -416,10 +416,7 @@ export default function MonteSeuRoteiro() {
     heroTagline: language === "pt" ? "A sua viagem começa agora" : "Your journey starts now",
     introTitle: language === "pt" ? "SEJA BEM-VINDO À ATMOS" : "WELCOME TO ATMOS",
     introTagline: language === "pt" ? "CURADORIA EXCLUSIVA" : "EXCLUSIVE CURATION",
-    introSubtitle: language === "pt" 
-      ? "Sua jornada começa aqui. Explore nossa seleção de cachoeiras, hospedagens, experiências e serviços extras. Adicione o que deseja ao seu roteiro clicando no coração, usaremos suas escolhas como base para desenhar uma experiência personalizada na Chapada dos Veadeiros para você. Caso não saiba o que adicionar, consulte nossa página de sugestões" 
-      : "Your journey starts here. Explore our selection of waterfalls, accommodations, experiences, and extra services. Add what you want to your itinerary by clicking the heart — we will use your choices as a basis to design a personalized experience in Chapada dos Veadeiros for you. If you don't know what to add, consult our suggestions page",
-    sendWishlist: language === "pt" ? "Concluir & Enviar" : "Conclude & Send",
+    sendWishlist: language === "pt" ? "Ver roteiros para mim" : language === "es" ? "Ver itinerarios para mí" : "See itineraries for me",
   };
 
   const currentLang = language as "pt" | "en" | "es";
@@ -479,21 +476,13 @@ export default function MonteSeuRoteiro() {
             </h2>
             <div className="w-24 h-[1px] bg-[#1A261B]/20 mr-auto mb-8" />
             <p className="text-[#2C3E2D]/60 font-light text-xl max-w-3xl mr-auto leading-relaxed">
-              {language === "pt" ? (
-                <>
-                  Sua jornada começa aqui. Explore nossa seleção de cachoeiras, hospedagens, experiências e serviços extras. 
-                  Adicione o que deseja ao seu roteiro clicando no coração, usaremos suas escolhas como base para desenhar uma experiência 
-                  personalizada na Chapada dos Veadeiros para você. Caso não saiba o que adicionar, consulte nossa{" "}
-                  <Link to="/roteiros" className="underline hover:text-[#566952] transition-colors">página de sugestões</Link>
-                </>
-              ) : (
-                <>
-                  Your journey starts here. Explore our selection of waterfalls, accommodations, experiences, and extra services. 
-                  Add what you want to your itinerary by clicking the heart — we will use your choices as a basis to design a 
-                  personalized experience in Chapada dos Veadeiros for you. If you don't know what to add, consult our{" "}
-                  <Link to="/roteiros" className="underline hover:text-[#566952] transition-colors">suggestions page</Link>
-                </>
-              )}
+              {/* Decisão #67: texto provisório do guia "Favoritos e roteiros prontos", até a ATMOS aprovar. */}
+              {language === "pt"
+                ? "Sua jornada começa aqui. Explore nossa seleção de cachoeiras, hospedagens, experiências e serviços extras e salve nos favoritos o que mais te inspira. A partir dos seus favoritos, mostramos os roteiros Atmos que mais combinam com você: combinações que já testamos e que funcionam perfeitamente juntas."
+                : language === "es"
+                  ? "Tu viaje comienza aquí. Explora nuestra selección de cascadas, alojamientos, experiencias y servicios extra y guarda en favoritos lo que más te inspire. A partir de tus favoritos, te mostramos los itinerarios Atmos que más combinan contigo: combinaciones que ya probamos y que funcionan muy bien juntas."
+                  : "Your journey starts here. Explore our selection of waterfalls, accommodations, experiences and extra services, and save what inspires you most to your favorites. From your favorites, we show the Atmos itineraries that suit you best: combinations we have already tested and that work perfectly together."}{" "}
+              <Link to="/roteiros" className="underline hover:text-[#566952] transition-colors">{language === "pt" ? "Ver todos os roteiros" : language === "es" ? "Ver todos los itinerarios" : "See all itineraries"}</Link>
             </p>
           </div>
 
@@ -825,7 +814,7 @@ export default function MonteSeuRoteiro() {
           >
             <Button
               className="px-10 py-8 bg-[#1A261B] hover:bg-black text-white rounded-full font-bold uppercase tracking-[0.3em] text-[10px] shadow-2xl flex items-center gap-4 transition-all duration-500 transform hover:scale-105 border border-white/10"
-              onClick={() => navigate('/wishlist')}
+              onClick={() => navigate('/wishlist#combinam')}
             >
               <Heart className="w-4 h-4 fill-current text-rose-400" />
               {texts.sendWishlist}

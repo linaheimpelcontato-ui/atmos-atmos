@@ -98,6 +98,7 @@ DO $$ DECLARE f record; d jsonb; m public.finance_billing_messages; BEGIN SELECT
  SELECT * INTO m FROM pg_temp.msgs(f.t_nomail);
  PERFORM pg_temp.check_true(m.status='ignorado' AND m.reason='Cliente sem e-mail no cadastro.','sem e-mail: '||row_to_json(m)::text);
  SELECT * INTO m FROM pg_temp.msgs(f.t_paid) WHERE kind='recibo';
+ PERFORM pg_temp.check_true(m.body LIKE '%Falta pagar: %' AND m.body NOT LIKE '%{falta_pagar}%','recibo diz o que falta (decisão #67): '||m.body);
  PERFORM pg_temp.check_true(m.status='pendente' AND m.subject LIKE '%R$ 500,00%','recibo: '||row_to_json(m)::text);
  PERFORM pg_temp.check_true(NOT EXISTS(SELECT 1 FROM pg_temp.msgs(f.t_paid) WHERE kind='lembrete'),'parcela paga (dia 0) não recebe lembrete');
  m:=pg_temp.msg('resumo:'||pg_temp.today());
