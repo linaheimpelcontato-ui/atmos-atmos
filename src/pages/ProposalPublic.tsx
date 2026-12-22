@@ -332,7 +332,9 @@ export default function ProposalPublic() {
   const markBroken = useCallback((key: string) => setBrokenGalleries(prev => prev.has(key) ? prev : new Set(prev).add(key)), []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isStaff, setIsAdmin] = useState(false);
+  // Quem abre pelo código do convite vê a página do convidado, mesmo sendo da equipe (decisão #66).
+  const isAdmin = isStaff && !proposal?.guest;
   const pageRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const [editMode, setEditMode] = useState(false);
@@ -452,7 +454,7 @@ export default function ProposalPublic() {
       proposalIdRef.current = finalProp.id;
       if (token) void (supabase as any).rpc("get_public_proposal_extras", { p_token: token }).then(({ data }: any) => { if (request.isCurrent() && data) setExtras(data); }, () => {});
       // Decisão #34: registra que o cliente abriu a proposta (a equipe não conta; o servidor ignora admin).
-      if (finalProp.published_at && token) void (supabase as any).rpc("mark_proposal_opened", { p_token: token }).then(() => {}, () => {});
+      if (finalProp.published_at && token && !finalProp.guest) void (supabase as any).rpc("mark_proposal_opened", { p_token: token }).then(() => {}, () => {});
 
       // Itens gerais da viagem (dia 0) não viram um "Dia 0" no roteiro: aparecem num bloco próprio no investimento (§5.14 item 8).
       const sortedItems = (finalProp.proposal_day_items || [])
@@ -1021,6 +1023,10 @@ export default function ProposalPublic() {
   const proposalExpired = isProposalExpired(proposal.valid_until);
   // Assinado pela equipe ou pela Clicksign: não há mais o que aprovar nem assinar (decisão #64).
   const contractSigned = extras?.contract_signed === true || proposal.contract_status === "signed";
+  const isGuest = proposal.guest === true;
+  const showValues = !proposal.values_hidden;
+  // Contrato assinado: na edição da ATMOS só as fotos e o link do contrato mudam.
+  const editText = editMode && !contractSigned;
   const contractSignedLabel = lang === "en" ? "Contract Signed" : lang === "es" ? "Contrato Firmado" : "Contrato Assinado";
 
   // Public aggregates come from the RPC (get_public_proposal). There is no
@@ -1244,7 +1250,7 @@ export default function ProposalPublic() {
         <header ref={headerRef} className="proposal-public-header fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 prop:px-10 py-2"
           style={{ background: "rgba(0,0,0,0.08)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)" }}>
           <img loading="lazy" src={logoAtmos} alt="ATMOS" className="h-16 prop:h-20 brightness-0 invert drop-shadow-xl" />
-          <div className="min-w-0 flex flex-wrap items-center justify-end gap-2">
+          {!isGuest && <div className="min-w-0 flex flex-wrap items-center justify-end gap-2">
             {contractSigned && (
               <span
                 className="flex items-center gap-2 px-4 py-1.5 rounded-none text-xs font-black uppercase tracking-widest shadow-lg"
@@ -1313,7 +1319,7 @@ export default function ProposalPublic() {
                 {lang === "en" ? "Request Adjustments" : lang === "es" ? "Solicitar Ajustes" : "Solicitar Ajustes"}
               </span>
             </button>
-          </div>
+          </div>}
         </header>
       )}
 
@@ -1347,7 +1353,9 @@ export default function ProposalPublic() {
                   {proposal.contract_url ? <Check className="w-3.5 h-3.5" /> : <Link className="w-3.5 h-3.5" />}
                   {proposal.contract_url ? "Contrato" : "Vincular"}
                 </button>
-                <button
+                {contractSigned ? (
+                  <span className="px-3 py-1.5 text-[10px] font-bold self-center" style={{ color: "#8d7b63" }}>Contrato assinado: só as fotos mudam</span>
+                ) : <button
                   onClick={saveEdits}
                   disabled={saving}
                   className="px-3 py-1.5 text-[10px] uppercase tracking-widest font-bold transition-all flex items-center gap-1.5"
@@ -1355,7 +1363,7 @@ export default function ProposalPublic() {
                 >
                   <Save className="w-3.5 h-3.5" />
                   {saving ? "..." : "Salvar"}
-                </button>
+                </button>}
                 <button
                   onClick={togglePublish}
                   disabled={publishing}
@@ -1458,7 +1466,7 @@ export default function ProposalPublic() {
             {showMap && <a href="#b-mapa" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "en" ? "Map" : "Mapa"}</a>}
             <a href="#b-dias" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Dia a dia" : lang === "es" ? "Día a día" : "Day by day"}</a>
             {accommodations.length > 0 && <a href="#b-estadia" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Estadia" : lang === "es" ? "Estadía" : "Stay"}</a>}
-            <a href="#b-invest" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Investimento" : lang === "es" ? "Inversión" : "Investment"}</a>
+            {showValues && <a href="#b-invest" className="text-[#F3EFE8] no-underline hover:opacity-70">{lang === "pt" ? "Investimento" : lang === "es" ? "Inversión" : "Investment"}</a>}
           </nav>
           <span className="border border-[#F3EFE8]/60 rounded-full px-4 py-2 max-w-[60vw] truncate">{proposal.title}</span>
         </div>
@@ -1781,7 +1789,7 @@ export default function ProposalPublic() {
 
                       const inner = (
                         <>
-                          {editMode && (
+                          {editText && (
                             <div className="cursor-grab active:cursor-grabbing pt-1 touch-none" data-drag-handle>
                               <GripVertical className="w-4 h-4" style={{ color: "#8d7b63" }} />
                             </div>
@@ -1814,7 +1822,7 @@ export default function ProposalPublic() {
                                 <span className="ml-3 text-[10px] bg-[#c4a97d] text-white px-2 py-0.5 align-middle tracking-widest font-black">{freeLabel(item.category)}</span>
                               )}
                             </span>
-                            {editMode ? (
+                            {editText ? (
                               <input
                                 className="block w-full text-sm mt-2 bg-white border border-dashed px-3 py-2 outline-none"
                                 style={{ color: "#8d7b63", borderColor: "#e4dbcc" }}
@@ -1833,13 +1841,13 @@ export default function ProposalPublic() {
                         </>
                       );
 
-                      if (editMode) {
+                      if (editText) {
                         return <SortableDayItemWrapper key={sortableId} id={sortableId}>{inner}</SortableDayItemWrapper>;
                       }
                       return <div key={`${item.day_number}-${localIdx}`} className="flex items-start gap-4">{inner}</div>;
                     });
 
-                    if (editMode) {
+                    if (editText) {
                       return (
                         <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={handleDayDragEnd(dayNum)}>
                           <SortableContext items={visibleItems.map(i => `${dayNum}-${i.item_index}`)} strategy={verticalListSortingStrategy}>
@@ -1852,7 +1860,7 @@ export default function ProposalPublic() {
                   })()}
 
                   {/* Extra Observation at end of day */}
-                  {editMode ? (
+                  {editText ? (
                     <textarea
                       className="w-full text-sm leading-relaxed mt-10 bg-white border border-dashed p-4 outline-none resize-none min-h-[60px]"
                       style={{ color: "#5c4a32", borderColor: "#e4dbcc" }}
@@ -1949,6 +1957,7 @@ export default function ProposalPublic() {
       />
 
       {/* ══════════════════════ UNIFIED INVESTMENT ══════════════════════ */}
+      {showValues && (
       <motion.section
         id="b-invest" 
         initial={false}
@@ -2173,9 +2182,11 @@ export default function ProposalPublic() {
           </div>
         </div>
       </motion.section>
+      )}
 
 
       {/* ══════════════════════ CONTRACT (always visible) ══════════════════════ */}
+      {!isGuest && (
       <section id="contract-section" className="py-24 prop:py-32 px-6 bg-white">
         <div className="max-w-2xl mx-auto text-center">
           <FileSignature className="w-12 h-12 mx-auto mb-6" style={{ color: "#c4a97d" }} />
@@ -2232,6 +2243,7 @@ export default function ProposalPublic() {
           ) : null}
         </div>
       </section>
+      )}
 
       {/* ══════════════════════ NOTES ══════════════════════ */}
       {proposal.notes && (

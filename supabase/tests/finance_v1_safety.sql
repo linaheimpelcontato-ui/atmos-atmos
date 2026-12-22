@@ -13,8 +13,10 @@ INSERT INTO public.bank_accounts(id,name) SELECT bank_id,'Synthetic bank' FROM f
 INSERT INTO public.chart_of_accounts(id,code,name,type) SELECT account_id,'TEST.1','Synthetic account','income' FROM finance_fixture;
 INSERT INTO public.proposals(id,prospect_id,title,status,contract_status,total,subtotal,num_people,num_days,atmos_service)
 SELECT proposal_id,prospect_id,'Synthetic transfer proposal','approved','signed',2500,2500,1,1,'{"price_per_person_day":0,"internal_costs":[]}' FROM finance_fixture;
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste: a trava da decisão #66 não vale aqui
 INSERT INTO public.proposal_day_items(proposal_id,day_number,item_index,category,item_name,value,quantity,cost_price,commission_percent,supplier_id)
 SELECT proposal_id,1,0,'Transfer','Synthetic transfer',2500,1,2000,0,supplier_id FROM finance_fixture;
+SELECT set_config('atmos.system_write','off',true);
 CREATE TEMP TABLE safety(job uuid,cashjob uuid,hotel uuid DEFAULT gen_random_uuid(),legacy_hotel uuid DEFAULT gen_random_uuid(),legacy_paid uuid DEFAULT gen_random_uuid(),known uuid DEFAULT gen_random_uuid(),cancelled uuid DEFAULT gen_random_uuid(),second_supplier uuid DEFAULT gen_random_uuid());
 INSERT INTO safety(job,cashjob) VALUES(NULL,NULL);
 INSERT INTO public.user_roles(user_id,role) SELECT viewer_id,'admin' FROM finance_fixture;
@@ -26,8 +28,10 @@ INSERT INTO public.finance_settlements(transaction_id,amount,bank_account_id,eff
 SELECT t.id,t.amount,f.bank_id,'2026-11-10','synthetic',f.admin_id FROM public.financial_transactions t JOIN finance_fixture f ON t.proposal_id=f.proposal_id;
 INSERT INTO public.finance_settlements(transaction_id,amount,kind,reverses_id,bank_account_id,effective_date,payment_method,reason,created_by)
 SELECT s.transaction_id,0.01,'correction',s.id,s.bank_account_id,s.effective_date,'synthetic','Synthetic correction',f.admin_id FROM public.finance_settlements s JOIN public.financial_transactions t ON t.id=s.transaction_id JOIN finance_fixture f ON t.proposal_id=f.proposal_id WHERE t.amount<=1;
+SELECT set_config('atmos.system_write','on',true); -- montagem do teste (trava da decisão #66)
 INSERT INTO public.proposal_accommodations(id,proposal_id,product_id,supplier_id,num_nights,is_selected,payment_type,rooms)
 SELECT hotel,proposal_id,product_id,supplier_id,1,true,'hospedagem','[{"rooms":[{"units":1,"capacity":1,"price":1200,"cost":1000,"commission_percent":10,"available":true,"pricing_type":"per_room"}]}]' FROM safety CROSS JOIN finance_fixture;
+SELECT set_config('atmos.system_write','off',true);
 INSERT INTO public.financial_transactions(id,type,description,amount,due_date,status,proposal_id,prospect_id,source_key)
 SELECT legacy_hotel,'receivable','Synthetic historical hotel commission',100,'2026-11-10'::date,'pending',proposal_id,prospect_id,'accommodation:'||hotel FROM safety CROSS JOIN finance_fixture
 UNION ALL SELECT known,'receivable','Synthetic known principal',2500,'2026-11-10'::date,'pending',proposal_id,prospect_id,'proposal_approval' FROM safety CROSS JOIN finance_fixture;

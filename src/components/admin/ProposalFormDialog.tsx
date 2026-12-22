@@ -1,3 +1,4 @@
+import { proposalLockMessage } from "@/lib/proposalLock";
 import { whatsappNumber } from "@/lib/whatsapp";
 import { requestedPriceBreakdown } from "@/lib/proposalBundleContract";
 import { normalizeSavedRooms, hasMissingCommission } from "@/lib/accommodationCalcs";
@@ -536,12 +537,16 @@ export default function ProposalFormDialog({
   // Track items whose sale value was manually edited (key = `${day_number}_${item_index}`)
   const manualValueKeysRef = useRef<Set<string>>(new Set());
 
+  // Decisão #66: com o contrato assinado o conteúdo aprovado não muda (o banco também recusa); só o andamento é editável.
+  const contentLocked = !!proposalId && ["signed", "cancelled"].includes(loadedLifecycle?.contract ?? "");
+
   // Initialize days: open for new proposals, collapsed for existing
   useEffect(() => {
     const map: Record<number, boolean> = {};
-    for (let d = 1; d <= numDays; d++) map[d] = !proposalId;
+    // Proposta travada abre com os dias à mostra: o botão de recolher fica dentro do conteúdo desligado.
+    for (let d = 1; d <= numDays; d++) map[d] = !proposalId || contentLocked;
     setOpenDays(map);
-  }, [numDays, proposalId]);
+  }, [numDays, proposalId, contentLocked]);
 
   // Parâmetros da proposta (Configurações → Financeiro): imposto padrão e lucro mínimo.
   const { data: proposalParams } = useQuery({
@@ -1708,13 +1713,25 @@ export default function ProposalFormDialog({
     const variation = lineVariation(c);
     return productStatus(product) === "to_verify" || (!!variation && variationStatus(variation) === "to_verify");
   });
-  const approvingWithPending = (pendingValidation.length > 0 || priceOnRequestLines.length > 0) && (
+  const approvingWithPending = !contentLocked && (pendingValidation.length > 0 || priceOnRequestLines.length > 0) && (
     (status === "approved" && loadedLifecycle?.status !== "approved")
     || (!!contractStatus && ["sent", "signed"].includes(contractStatus) && contractStatus !== loadedLifecycle?.contract));
 
   // ─── Save ─────────────────────────────────────────────────────────
+  // Status, contrato e pagamento: gravação direta, como na edição em massa da lista.
+  const saveLifecycle = async (id: string) => {
+    const lifecycle = { status, contract_status: contractStatus || null, payment_status: paymentStatus || null };
+    const before = loadedLifecycle ?? { status: "draft", contract: null, payment: null };
+    if (lifecycle.status === before.status && lifecycle.contract_status === before.contract && lifecycle.payment_status === before.payment) return;
+    const { error } = await db.from("proposals").update(lifecycle).eq("id", id);
+    if (error) throw new Error(contentLocked ? proposalLockMessage(error.message) : `Proposta salva, mas o status/contrato/pagamento não foi gravado: ${error.message}`);
+  };
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (contentLocked && proposalId) {
+        await saveLifecycle(proposalId);
+        return { savedProposalId: proposalId, newlySigned: false };
+      }
       if (proposalId && identityLoadedFor !== proposalId) throw new Error("Os itens da proposta ainda não carregaram. Recarregue antes de salvar.");
       if (pricing.error) throw new Error(pricing.error);
       splitGroupTotal(nfBase, numPeople, numCourtesies);
@@ -1747,7 +1764,8 @@ export default function ProposalFormDialog({
           })),
         },
         // Preserve existing public links, including when renaming a proposal.
-        ...(!proposalId ? { slug: baseSlug || null } : {}),
+        // Sufixo aleatório (decisão #66): sem ele o convidado adivinha o endereço com valores pelo título da viagem.
+        ...(!proposalId ? { slug: `${baseSlug || "proposta"}-${crypto.randomUUID().slice(0, 6)}` } : {}),
         payment_terms: paymentTerms.length > 0 ? { installments: paymentTerms } : null,
       };
 
@@ -1786,13 +1804,6 @@ export default function ProposalFormDialog({
         proposal: payload, items: itemsPayload, costs: costsPayload, days: daysPayload, accommodations: accommodationsPayload,
       });
       const savedProposalId = data?.id || proposalId;
-      // Status, contrato e pagamento: gravação direta, como na edição em massa da lista.
-      const lifecycle = { status, contract_status: contractStatus || null, payment_status: paymentStatus || null };
-      const before = loadedLifecycle ?? { status: "draft", contract: null, payment: null };
-      if (savedProposalId && (lifecycle.status !== before.status || lifecycle.contract_status !== before.contract || lifecycle.payment_status !== before.payment)) {
-        const { error } = await db.from("proposals").update(lifecycle).eq("id", savedProposalId);
-        if (error) throw new Error(`Proposta salva, mas o status/contrato/pagamento não foi gravado: ${error.message}`);
-      }
       // Itinerário do dia (decisão #36): grava só os dias editados; linhas de item novo ficam sem ligação (item ainda sem id).
       if (savedProposalId && itineraryDirty) {
         const editedDays = Object.keys(itineraryLines).map(Number).filter(d => d >= 1 && d <= numDays);
@@ -1816,9 +1827,11 @@ export default function ProposalFormDialog({
           if (insErr) throw new Error(`Proposta salva, mas os textos não foram gravados: ${insErr.message}`);
         }
       }
+      // Por último: marcar "Assinado" trava o conteúdo, inclusive o itinerário e os textos gravados acima.
+      if (savedProposalId) await saveLifecycle(savedProposalId);
       if (data?.legacy_commissions) toast({ title: "Comissões históricas preservadas", description: "Recebíveis antigos sem vínculo de origem exigem conciliação manual. Nenhum foi apagado, recriado ou alterado." });
       // Contrato marcado como assinado agora → abre o resumo para o financeiro (§5.1, decisão #13).
-      const newlySigned = lifecycle.contract_status === "signed" && before.contract !== "signed";
+      const newlySigned = contractStatus === "signed" && loadedLifecycle?.contract !== "signed";
       return { savedProposalId, newlySigned };
     },
     onSuccess: (result) => {
@@ -3060,6 +3073,39 @@ export default function ProposalFormDialog({
     onOpenChange(nextOpen);
   };
 
+  const lifecycleFields = (
+    <>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Status</Label>
+        <Select value={status} onValueChange={setStatus}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {statusOptions.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Contrato</Label>
+        <Select value={contractStatus || "none"} onValueChange={(v) => setContractStatus(v === "none" ? null : v)}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {contractStatusOptions.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+            {contractStatus === "cancelled" && <SelectItem value="cancelled">Viagem cancelada</SelectItem>}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Pagamento</Label>
+        <Select value={paymentStatus || "none"} onValueChange={(v) => setPaymentStatus(v === "none" ? null : v)}>
+          <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {paymentStatusOptions.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+    </>
+  );
+
   return (
     <Dialog open={open} onOpenChange={handleDialogClose}>
       <DialogContent showCloseButton={false} aria-describedby={undefined} data-proposal-editor
@@ -3131,6 +3177,18 @@ export default function ProposalFormDialog({
         <div data-proposal-scroll className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 md:px-8 py-6 bg-stone-50">
         <form id={proposalFormId} ref={proposalFormRef} className="space-y-5" onChangeCapture={() => setIsDirty(true)} onSubmit={(e) => { e.preventDefault(); if (approvingWithPending) { setPendingValidationConfirm(true); return; } saveMutation.mutate(); }}>
 
+          {contentLocked && (
+            <div className="space-y-4 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-amber-300" data-proposal-locked>
+              <div role="note" className="text-sm text-foreground">
+                <p className="font-bold">{loadedLifecycle?.contract === "cancelled" ? "Viagem cancelada" : "Contrato assinado"}: o conteúdo desta proposta não muda mais.</p>
+                <p className="text-muted-foreground">
+                  Você pode mudar o status e o pagamento abaixo. Um extra ou item cancelado entra como lançamento novo no projeto (Financeiro → Projetos). Para refazer a proposta, duplique-a na lista.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-5">{lifecycleFields}</div>
+            </div>
+          )}
+          <fieldset disabled={contentLocked} className="contents">
           {/* ── Section 1: Dados Gerais ─────────────────────────── */}
           <div className="space-y-4 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-black/[0.04]">
             <h3 className="text-xs font-black text-foreground/80 uppercase tracking-widest mb-2">Dados Gerais</h3>
@@ -3175,34 +3233,7 @@ export default function ProposalFormDialog({
                   </PopoverContent>
                 </Popover>
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Status</Label>
-                <Select value={status} onValueChange={setStatus}>
-                  <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {statusOptions.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Contrato</Label>
-                <Select value={contractStatus || "none"} onValueChange={(v) => setContractStatus(v === "none" ? null : v)}>
-                  <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {contractStatusOptions.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                    {contractStatus === "cancelled" && <SelectItem value="cancelled">Viagem cancelada</SelectItem>}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Pagamento</Label>
-                <Select value={paymentStatus || "none"} onValueChange={(v) => setPaymentStatus(v === "none" ? null : v)}>
-                  <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {paymentStatusOptions.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
+              {!contentLocked && lifecycleFields}
               <div className="space-y-1.5">
                 <Label className="text-xs">Válida até</Label>
                 <DatePicker size="sm" value={validUntil} onChange={setValidUntil} />
@@ -3221,6 +3252,7 @@ export default function ProposalFormDialog({
             </div>
           </div>
 
+          </fieldset>
           {/* Share link — use slug if available */}
           {shareToken && (() => {
             const linkKey = savedSlug || shareToken;
@@ -3302,6 +3334,7 @@ export default function ProposalFormDialog({
             <TripParticipantsPanel proposalId={proposalId} slots={numPeople} startDate={startDate || null} />
           )}
 
+          <fieldset disabled={contentLocked} className="contents">
           {/* Textos da proposta (decisão #36): vazio = texto padrão de Configurações; a troca vale só para esta proposta. */}
           {textDefaults.length > 0 && (
             <details className="bg-white p-5 rounded-[2rem] shadow-sm border border-black/[0.04]">
@@ -3707,13 +3740,14 @@ export default function ProposalFormDialog({
             <Label>Observações</Label>
             <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
           </div>
+          </fieldset>
 
         </form>
         </div>
         <div data-proposal-footer className="relative shrink-0 flex gap-3 border-t border-border/50 bg-background px-4 md:px-8 py-3">
             <Button type="button" variant="outline" onClick={() => handleDialogClose(false)}>Cancelar</Button>
-            <Button type="submit" form={proposalFormId} className="flex-1" disabled={saveMutation.isPending || atmosInsufficient || !!pricing.error}>
-              {saveMutation.isPending ? "Salvando..." : "Salvar Proposta"}
+            <Button type="submit" form={proposalFormId} className="flex-1" disabled={saveMutation.isPending || (!contentLocked && (atmosInsufficient || !!pricing.error))}>
+              {saveMutation.isPending ? "Salvando..." : contentLocked ? "Salvar andamento" : "Salvar Proposta"}
             </Button>
         </div>
       </DialogContent>

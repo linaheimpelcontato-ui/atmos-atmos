@@ -1,3 +1,4 @@
+import { proposalLockMessage } from "@/lib/proposalLock";
 import ClientFavorites from "@/components/admin/ClientFavorites";
 import { isApprovedProposalStatus, proposalHistoryLabel } from "@/lib/proposalStatus";
 import { useState, useEffect, useCallback } from "react";
@@ -153,18 +154,10 @@ export default function ProspectDetailDialog({ open, onOpenChange, prospectId, s
   };
 
   const handleDeleteProposal = async (proposalId: string) => {
-    // Delete related items first, then the proposal
-    await Promise.all([
-      db.from("proposal_day_items").delete().eq("proposal_id", proposalId),
-      db.from("proposal_days").delete().eq("proposal_id", proposalId),
-      db.from("proposal_items").delete().eq("proposal_id", proposalId),
-      db.from("proposal_costs").delete().eq("proposal_id", proposalId),
-      db.from("proposal_cost_checks").delete().eq("proposal_id", proposalId),
-      db.from("itinerary_checklist").delete().eq("proposal_id", proposalId),
-    ]);
+    // Itens, dias, custos e checklist saem junto (ON DELETE CASCADE); assim, se a exclusão for recusada, nada se perde.
     const { error } = await db.from("proposals").delete().eq("id", proposalId);
     if (error) {
-      toast({ title: "Erro ao excluir proposta", description: error.message, variant: "destructive" });
+      toast({ title: "Erro ao excluir proposta", description: proposalLockMessage(error.message), variant: "destructive" });
     } else {
       toast({ title: "Proposta excluída" });
       fetchPurchaseHistory();
