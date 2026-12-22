@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { getWishlistImageSources } from "@/lib/favoriteImages";
-import { OptimizedImage } from "@/components/ui/OptimizedImage";
+import FavoritePhoto from "./FavoritePhoto";
 import type { WishlistItemType } from "@/contexts/WishlistContext";
 
 export const TYPE_LABEL: Record<WishlistItemType, string> = { waterfall: "Cachoeira", experience: "Experiência", accommodation: "Hospedagem", service: "Serviço", itinerary: "Roteiro" };
@@ -10,11 +9,10 @@ export default function FavoriteTile({ item, index, region, note, actions, child
   item: { id: string; type: WishlistItemType; name: string; imageUrl?: string };
   index: number; region?: string | null; note?: string | null; actions?: ReactNode; children?: ReactNode;
 }) {
-  const [src, ...fallback] = getWishlistImageSources(item);
   return (
     <li className="mb-3 break-inside-avoid overflow-hidden rounded-xl border border-border bg-white" data-favorite={item.id}>
       <div className={`relative bg-[#1A261B] ${index % 3 === 1 ? "aspect-square" : "aspect-[3/4]"}`}>
-        <OptimizedImage src={src} fallbackSrcs={fallback} alt={item.name} loading="lazy" containerClassName="h-full w-full" className="h-full w-full object-cover" />
+        <FavoritePhoto item={item} alt={item.name} className="h-full w-full" />
         {actions && <div className="absolute right-2 top-2 flex gap-1">{actions}</div>}
       </div>
       <div className="p-3">

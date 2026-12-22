@@ -5,8 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import TripForm from "./TripForm";
 import TripPayments from "./TripPayments";
-import { getWishlistImageSources } from "@/lib/favoriteImages";
-import { OptimizedImage } from "@/components/ui/OptimizedImage";
+import FavoritePhoto from "@/components/profile/FavoritePhoto";
 
 type Slot = { slot: number; status: string; name: string | null; filled_by_organizer: boolean };
 type Trip = {
@@ -109,14 +108,15 @@ export default function MyTrips() {
             </div>
           </article>
         );
-        const [coverSrc, ...coverFallback] = card.cover ? getWishlistImageSources(card.cover) : [];
+        // Organizador: só com a proposta publicada; convidado: o link do convite.
+        const link = trip.is_organizer ? card.share_link : trip.share_link;
         const days = tripDays(card.start_date, card.end_date);
         const left = daysUntil(trip.start_date);
         const inviteUrl = trip.invite_code ? `${window.location.origin}/viagem/${trip.invite_code}` : null;
         const inviteText = `Vamos juntos para a Chapada! Entre no link para fazer parte da viagem "${trip.title}" e preencher a sua ficha: ${inviteUrl}`;
         return (
           <article key={trip.proposal_id} className="overflow-hidden rounded-2xl border border-border bg-white" data-trip={trip.proposal_id} data-status={card.status}>
-            {coverSrc && <OptimizedImage src={coverSrc} fallbackSrcs={coverFallback} alt="" loading="lazy" containerClassName="h-48 w-full bg-[#1A261B] sm:h-60" className="h-full w-full object-cover" />}
+            {card.cover && <FavoritePhoto item={card.cover} alt="" className="h-48 w-full bg-[#1A261B] sm:h-60" />}
             <div className="space-y-4 p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -132,7 +132,7 @@ export default function MyTrips() {
             </div>
             {card.stay && <p className="text-sm"><span className="text-muted-foreground">Hospedagem:</span> {card.stay}</p>}
             <div className="flex flex-wrap gap-2">
-              {trip.share_link && <Button asChild size="sm" variant="outline"><a href={`/proposta/${trip.share_link}`} target="_blank" rel="noopener noreferrer">{trip.is_organizer ? "Ver proposta" : "Ver o roteiro"}</a></Button>}
+              {link && <Button asChild size="sm" variant="outline"><a href={`/proposta/${link}`} target="_blank" rel="noopener noreferrer">{trip.is_organizer ? "Ver proposta" : "Ver o roteiro"}</a></Button>}
               {trip.my_slot && (
                 <Button size="sm" onClick={() => setEditing({ proposalId: trip.proposal_id, slot: trip.my_slot!, byOrganizer: false })}>
                   {trip.my_status === "completa" ? "Ver minha ficha" : "Preencher minha ficha"}
